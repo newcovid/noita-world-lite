@@ -59,7 +59,8 @@ public static class NetworkWands
 		Reconcile(Main.player[buffer.whoAmI]);
 		int slot = buffer.readBuffer[start + 2] | buffer.readBuffer[start + 3] << 8;
 		return NetworkSpellMoves.Locked(buffer.whoAmI, slot) || NetworkPerkActions.Locked(buffer.whoAmI, slot) ||
-			NetworkPotionThrow.Locked(buffer.whoAmI, slot) || Runtime.NativeGoldWallet.Locked(buffer.whoAmI, slot);
+			NetworkPotionThrow.Locked(buffer.whoAmI, slot) || Runtime.NativeGoldWallet.Locked(buffer.whoAmI, slot) ||
+			NetworkPerkPouch.Locked(buffer.whoAmI, slot);
 	}
 	public static void AfterSlot(int sender, int slot)
 	{

@@ -119,6 +119,8 @@ public sealed class WandGamepad : ModSystem
 				for (int k = 0; k < layout.Panels[c].Slots.Count && k < SlotsPerCard; k++)
 					Active[SlotPoint(c, k)] = layout.Panels[c].Slots[k];
 		}
+		if (Active.Count > 0 && UILinkPointNavigator.CurrentPage == PageId && !Active.ContainsKey(_page.CurrentPoint))
+			_page.CurrentPoint = Active.ContainsKey(QuickPoint(0)) ? QuickPoint(0) : First();
 		if (LayoutUnchanged()) {
 			ApplyAmmoLinks();
 			return;

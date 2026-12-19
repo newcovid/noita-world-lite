@@ -55,6 +55,7 @@ public enum PacketKind : byte
 	GroundWandToServer, GroundWandToClient, CastOwnerGroundReply, HookPull,
 	BossSummonToServer, BossSummonToClient,
 	TabletThrowToServer, TabletThrowToClient, DpsCredit,
+	PerkPouchAction, PerkPouchResult,
 }
 
 public readonly record struct Packet(PacketKind Kind, uint Stream, uint Sequence, byte[] Body, Guid WorldSession = default, uint RunEpoch = 0);
@@ -65,7 +66,7 @@ public readonly record struct Packet(PacketKind Kind, uint Stream, uint Sequence
 /// </summary>
 public static class Protocol
 {
-	public const byte Version = 219;
+	public const byte Version = 221;
 	public const int MaxPacket = 32 * 1024 - 5, Header = 32, MaxBody = MaxPacket - Header;
 	public const int SequenceOffset = sizeof(byte) + sizeof(byte) + sizeof(uint);
 	private const int CompressedBody = 1 << 15, CompressFrom = 1024;
@@ -81,7 +82,7 @@ public static class Protocol
 		or PacketKind.FungalProfilesApplied or PacketKind.NativeWalletAck or PacketKind.PotionToServer or PacketKind.PotionThrowToServer or PacketKind.PotionStorageToServer or PacketKind.MagicCoreToServer
 		or PacketKind.CastCheckpointRequest or PacketKind.CastRecoilCheck or PacketKind.IslandApplied or PacketKind.CastOwnerGround or PacketKind.OwnerPosition
 		or PacketKind.CastMatterFrontier or PacketKind.BlastWandDig or PacketKind.GroundWandToServer or PacketKind.BossSummonToServer
-		or PacketKind.TabletThrowToServer;
+		or PacketKind.TabletThrowToServer or PacketKind.PerkPouchAction;
 
 	/// <summary>Kinds a client reads before it has a stream (in the loading screen between worlds).</summary>
 	public static bool Sessionless(PacketKind kind) => kind == PacketKind.TravelStatus;

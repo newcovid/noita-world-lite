@@ -11,6 +11,8 @@ namespace NoitaWorld.Core.Lite;
 public sealed class LiteItemRecipe
 {
 	public string Station { get; init; } = "";
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string[] Stations { get; init; }
 	public LiteAcquisitionIngredient[] Ingredients { get; init; } = Array.Empty<LiteAcquisitionIngredient>();
 }
 
@@ -65,6 +67,14 @@ public sealed class LiteItemAcquisitionCatalog
 				throw new InvalidDataException("Invalid Lite boss summon entry: " + item.Id);
 			if (item.Recipe is { } recipe && (recipe.Ingredients.Length == 0 ||
 				recipe.Ingredients.Any(i => string.IsNullOrWhiteSpace(i.Item) || i.Stack <= 0) ||
+				recipe.Ingredients.Any(i => i.Alternatives != null && (i.Alternatives.Length == 0 ||
+					i.Alternatives.Any(string.IsNullOrWhiteSpace) ||
+					i.Alternatives.Distinct(StringComparer.Ordinal).Count() != i.Alternatives.Length ||
+					!i.Alternatives.Contains(i.Item, StringComparer.Ordinal))) ||
+				(recipe.Stations != null && (recipe.Stations.Length == 0 ||
+					recipe.Stations.Any(string.IsNullOrWhiteSpace) ||
+					recipe.Stations.Distinct(StringComparer.Ordinal).Count() != recipe.Stations.Length ||
+					(recipe.Station.Length > 0 && !recipe.Stations.Contains(recipe.Station, StringComparer.Ordinal)))) ||
 				recipe.Ingredients.Select(i => i.Item).Distinct(StringComparer.Ordinal).Count() != recipe.Ingredients.Length))
 				throw new InvalidDataException("Invalid Lite item recipe: " + item.Id);
 		}

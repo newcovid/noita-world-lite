@@ -101,6 +101,9 @@ public sealed class NetworkPeer
 	internal LateSpriteDelivery LateSprites;
 	internal LateSpriteAssembly LateSpriteAssembly;
 	internal uint LateSpriteRevision;
+	internal long PerkPouchSeen;
+	internal readonly HashSet<int> PerkPouchLockedSlots = new();
+	internal long PerkPouchLockUntil;
 }
 
 internal sealed record PortalFlashReceipt(Vector2 Destination, long ExpiresAt);
@@ -185,6 +188,7 @@ public sealed class NetworkSession : ModSystem
 		WorldReplication.Clear(); ReplicationTraffic.Clear(); NetworkSpellMoves.Clear(); NetworkPerkActions.Clear(); MatterFlightReplica.Clear();
 		NetworkBossSummon.Clear();
 		NetworkTabletThrow.Clear();
+		NetworkPerkPouch.Clear();
 		TileBreakSounds.Clear();
 		WandPickupVisuals.Clear();
 		PotionChestOpening.Clear();
@@ -261,6 +265,7 @@ public sealed class NetworkSession : ModSystem
 					groundWand = WandPickupVisuals.BeforeSyncItem(self.whoAmI, slot);
 			}
 			if (Main.netMode == NetmodeID.Server && NetworkWands.InterceptSlot(self, start, length)) { messageType = MessageID.SyncEquipment; return; }
+			if (Main.netMode == NetmodeID.Server && NetworkPerkPouch.RejectVanillaWhileLocked(self, start, length, out messageType)) return;
 			if (Main.netMode == NetmodeID.Server && length >= 1 && self.readBuffer[start] == MessageID.PlayerMana && NetworkOwnerCasts.HasPendingInputs(self.whoAmI)) {
 				messageType = MessageID.PlayerMana;
 				return;
@@ -435,6 +440,8 @@ public sealed class NetworkSession : ModSystem
 				case PacketKind.BossSummonToClient: GamePacket(peer, p, r, NetworkBossSummon.ReceiveClient); return;
 				case PacketKind.TabletThrowToServer: GamePacket(peer, p, r, NetworkTabletThrow.ReceiveServer); return;
 				case PacketKind.TabletThrowToClient: GamePacket(peer, p, r, NetworkTabletThrow.ReceiveClient); return;
+				case PacketKind.PerkPouchAction: GamePacket(peer, p, r, NetworkPerkPouch.ReceiveAction); return;
+				case PacketKind.PerkPouchResult: GamePacket(peer, p, r, NetworkPerkPouch.ReceiveResult); return;
 				case PacketKind.PotionThrowToServer:
 				case PacketKind.PotionThrowToClient:
 					NetworkPotionThrow.Receive(peer, r); break;
@@ -539,6 +546,7 @@ public sealed class NetworkSession : ModSystem
 			if (Peers.Remove(sender, out var ended)) {
 				CastMatterDelivery.Disconnected(ended);
 				NetworkPerkActions.Disconnected(ended);
+				ended.PerkPouchLockedSlots.Clear();
 			}
 			PotionChestOpening.End(sender);
 			NetMessage.SendData(MessageID.Kick, sender, -1, NetworkText.FromKey("Mods.NoitaWorldLite.Multiplayer.ProtocolError"));

@@ -152,6 +152,15 @@ Items: {
 		DisplayName: Witch's Robe
 		Tooltip: A cave-dusted violet cloak. Wear with vanity visible to take the form of Minä.
 	}
+
+	PerkPouchItem: {
+		DisplayName: Holy Mountain Perk Pouch
+		Tooltip:
+			'''
+			Stores up to 8 accessory perks (2–8 active slots based on world progression); equip at most one per character.
+			Supports per-slot suspension and preserves stored perk prefixes.
+			'''
+	}
 }
 
 Configs: {
@@ -186,6 +195,11 @@ Configs: {
 		NativeStatusSidebar: {
 			Label: Noita status sidebar
 			Tooltip: Shows stains, satiety, ingestion effects, and active perks on the right. Hover icons for details.
+		}
+
+		ClosedQuickBarMode: {
+			Label: Closed-inventory wand quick bar
+			Tooltip: Controls when the wand quick bar appears while your inventory is closed. Can still be toggled with the keybind.
 		}
 
 		NativePotionFill: {
@@ -473,6 +487,11 @@ Configs: {
 			Tooltip: In Master difficulty, naturally spawned Noita enemies can carry random perks or wands.
 		}
 
+		SpellDefenseRule: {
+			Label: Spell defense resolution
+			Tooltip: Controls how Terraria and modded enemy armor mitigates Noita spell hits. Each damage channel carries its own natural armor penetration, while Noita creatures keep zero panel defense.
+		}
+
 		NativeBiomeGameplay: {
 			Label: Noita biome rules
 			Tooltip: Enables matching Noita biome rules, such as Crimson healing limits. Requires a mod reload.
@@ -560,12 +579,52 @@ Configs: {
 			Tooltip: ""
 		}
 	}
+
+	SpellDefenseMode: {
+		Tooltip: ""
+
+		BalancedTerraria: {
+			Label: Balanced Terraria (Recommended)
+			Tooltip: Uses a smooth armor curve when pre-defense damage is below twice the effective armor mitigation, preserving at least 20% damage, and transitions smoothly to standard subtraction above that threshold.
+		}
+
+		StrictVanilla: {
+			Label: Strict Vanilla
+			Tooltip: Applies Terraria's standard flat armor subtraction directly while still honoring player armor penetration and per-channel percentage armor penetration.
+		}
+	}
+
+	QuickBarVisibilityMode: {
+		Tooltip: ""
+
+		Auto: {
+			Label: Auto (Default)
+			Tooltip: Shows the quick bar whenever a wand is in your hotbar.
+		}
+
+		HeldOnly: {
+			Label: Held wand only
+			Tooltip: Shows the closed-inventory quick bar only while holding a wand.
+		}
+
+		Hidden: {
+			Label: Always hidden
+			Tooltip: Hides the quick bar while your inventory is closed; opening your inventory still opens the editor.
+		}
+	}
 }
 
 Death.OwnSpell: "{0} was undone by their own spell."
 SpellsRefreshed: ✦ Dawn breaks. Limited spells are restored.
 FirstTip: Open your inventory to arrange spells on hotbar wands. Limited spells refill at every dawn.
 WandCardsNoRoom: Not enough screen space to open the wand editor. Try lowering UI scale.
+
+WandEditor: {
+	ModeAll: Wands: All cards (LMB drag header, RMB reset)
+	ModeHeldOnly: Wands: Held wand only (LMB drag header, RMB reset)
+	ModeCollapsed: Wands: Collapsed (Click button to expand, LMB drag, RMB reset)
+	ToggleHint: Cycle wand view (All / Held only / Collapsed)
+}
 
 Gamepad: {
 	Take: Take / Place
@@ -961,6 +1020,31 @@ PerkState: {
 	Inactive: Inactive
 	Satiety: Satiety {0}%
 	MorePerks: +{0} more
+}
+
+PerkPouch: {
+	Title: Holy Mountain Perk Pouch
+	CapacityLine: Active: {0} / {1} (Max {2})
+	OverCapTooltip: "{0} stored perk(s) exceed the current progression limit (take-only)."
+	SlotActiveShort: Active
+	SlotSuspendedShort: Suspended
+	SlotOverCapShort: Over-cap
+	OpenHint: Right-click in your inventory or an accessory slot to open.
+	CloseHint: Close perk pouch panel
+	HeaderDragHint: LMB drag to move window, RMB to reset position.
+	EmptySlotTitle: Empty Perk Slot
+	EmptySlotDesc: Left-click with an accessory perk to insert, or Shift+Left-click one in your inventory.
+	OverCapSlotTitle: Over Progression Limit
+	OverCapSlotDesc: Defeat stronger bosses to unlock this slot; stored perks stay safe and take-only.
+	SlotActiveDesc: Status: Active (LMB take/swap, RMB or Shift+LMB withdraw)
+	SlotSuspendedDesc: Status: Suspended (inactive; LMB take/swap, RMB or Shift+LMB withdraw)
+	SlotOverCapDesc: Status: Over current limit, inactive (take-only)
+	ToggleOn: ON
+	ToggleOff: OFF
+	SuspendTitle: Suspend Perk
+	ResumeTitle: Resume Perk
+	SuspendHint: Left-click to toggle whether this slot is active.
+	InventoryFull: Inventory is full; cannot withdraw perk from pouch.
 }
 
 BossSummon: {

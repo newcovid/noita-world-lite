@@ -53,6 +53,8 @@ public sealed class LiteAcquisitionIngredient
 {
 	/// <summary>Terraria ItemID name or Spell_ACTION_ID for another Lite spell card.</summary>
 	public string Item { get; init; } = "";
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string[] Alternatives { get; init; }
 	public int Stack { get; init; }
 }
 

@@ -366,6 +366,11 @@ public static class NativeDamage
 			return;
 		}
 
+		if (target is NpcProxy takenNpc) {
+			float takenMultiplier = Math.Max(0f, takenNpc.Npc.takenDamageMultiplier);
+			if (takenMultiplier <= 0f) return;
+			amount *= takenMultiplier;
+		}
 		DamageFlashKind kind = target is PlayerProxy ? DamageFlashPulse.KindOf(type) : DamageFlashKind.Ordinary;
 		double hpBefore = Hp(target);
 		Fractions[target] = Fractions.GetValueOrDefault(target).Add(amount * Units(target), kind, out int whole, out var flashKind);
@@ -391,7 +396,8 @@ public static class NativeDamage
 			case NpcProxy n:
 				Perks.LitePerkOathKills.Observe(n.Npc, owner);
 				if (owner != null) n.Npc.PlayerInteraction(owner.whoAmI);
-				var hit = new NPC.HitInfo { Damage = whole, HitDirection = 0, Knockback = 0 };
+				int strikeDamage = n.Npc.SuperArmor ? 1 : whole;
+				var hit = new NPC.HitInfo { Damage = strikeDamage, HitDirection = 0, Knockback = 0 };
 				int dealt = Damage.Struck(n.Npc, () => n.Npc.StrikeNPC(hit, noPlayerInteraction: true), blow);
 				Damage.DealtToNpcs += dealt;
 				Damage.RecordDps(owner, n.Npc, dealt);

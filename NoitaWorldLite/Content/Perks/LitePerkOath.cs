@@ -12,6 +12,8 @@ public sealed class LitePerkOath : ModPlayer
 	internal static bool EditingBlocked(Player player) => player.GetModPlayer<LitePerkPlayer>().Has("NO_WAND_EDITING");
 	internal Guid Commitment { get; private set; }
 
+	internal void ResetCommitment() => Commitment = Guid.Empty;
+
 	public override void PostUpdateEquips()
 	{
 		if (EditingBlocked(Player)) {

@@ -60,6 +60,68 @@ public static class NoitaGui
 		Smooth.Clear();
 	}
 
+	public enum WindowButtonGlyph
+	{
+		CollapseMinus,
+		ExpandPlus,
+		SingleBox,
+		CloseX,
+	}
+
+	public static (float AnchorX, float AnchorY) ToNormalizedAnchor(int x, int y, int screenW, int screenH, int margin = WandUiLayout.Pad)
+	{
+		int usableW = Math.Max(1, screenW - 2 * margin);
+		int usableH = Math.Max(1, screenH - 2 * margin);
+		return (Math.Clamp((x - margin) / (float)usableW, 0f, 1f), Math.Clamp((y - margin) / (float)usableH, 0f, 1f));
+	}
+
+	public static (int X, int Y) FromNormalizedAnchor(float anchorX, float anchorY, int screenW, int screenH, int margin = WandUiLayout.Pad)
+	{
+		int usableW = Math.Max(1, screenW - 2 * margin);
+		int usableH = Math.Max(1, screenH - 2 * margin);
+		float nx = float.IsFinite(anchorX) ? Math.Clamp(anchorX, 0f, 1f) : 0f;
+		float ny = float.IsFinite(anchorY) ? Math.Clamp(anchorY, 0f, 1f) : 0f;
+		return (margin + (int)MathF.Round(nx * usableW), margin + (int)MathF.Round(ny * usableH));
+	}
+
+	public static void DrawHeaderButton(SpriteBatch sb, UiRect box, WindowButtonGlyph glyph, bool hovered)
+	{
+		NinePiece(sb, hovered ? WandUiFiles.FrameSelected : WandUiFiles.Frame, box);
+		DrawButtonGlyph(sb, box, glyph, hovered ? Value : Label);
+	}
+
+	public static void DrawButtonGlyph(SpriteBatch sb, UiRect box, WindowButtonGlyph glyph, Color color)
+	{
+		Texture2D pixel = TextureAssets.MagicPixel.Value;
+		if (pixel == null)
+			return;
+		int cx = box.X + box.W / 2;
+		int cy = box.Y + box.H / 2;
+		int arm = Math.Max(Px, Math.Min(box.W, box.H) / 4);
+		switch (glyph) {
+			case WindowButtonGlyph.CollapseMinus:
+				sb.Draw(pixel, new Rectangle(cx - arm, cy - Px / 2, arm * 2, Px), color);
+				break;
+			case WindowButtonGlyph.ExpandPlus:
+				sb.Draw(pixel, new Rectangle(cx - arm, cy - Px / 2, arm * 2, Px), color);
+				sb.Draw(pixel, new Rectangle(cx - Px / 2, cy - arm, Px, arm * 2), color);
+				break;
+			case WindowButtonGlyph.SingleBox:
+				int half = Math.Max(Px, arm - Px / 2);
+				sb.Draw(pixel, new Rectangle(cx - half, cy - half, half * 2, Px), color);
+				sb.Draw(pixel, new Rectangle(cx - half, cy + half - Px, half * 2, Px), color);
+				sb.Draw(pixel, new Rectangle(cx - half, cy - half, Px, half * 2), color);
+				sb.Draw(pixel, new Rectangle(cx + half - Px, cy - half, Px, half * 2), color);
+				break;
+			case WindowButtonGlyph.CloseX:
+				for (int d = -arm; d <= arm - Px; d += Px) {
+					sb.Draw(pixel, new Rectangle(cx + d, cy + d, Px, Px), color);
+					sb.Draw(pixel, new Rectangle(cx + d, cy - d - Px, Px, Px), color);
+				}
+				break;
+		}
+	}
+
 	/// <summary>Restarts the interface batch with point sampling (pixel art at whole Noita pixels).</summary>
 	public static void Begin(SpriteBatch sb) => Begin(sb, CompactFontSize);
 
@@ -199,5 +261,142 @@ public static class NoitaGui
 			return;
 		int frame = (int)(Main.GlobalTimeWrappedHourly / 0.23f) % 2;
 		sb.Draw(tex, new Vector2(box.X + (box.W - 18 * Px) / 2, box.Y + (box.H - 18 * Px) / 2), new Rectangle(frame * 19, 1, 18, 18), Color.White, 0, Vector2.Zero, Px, SpriteEffects.None, 0);
+	}
+}
+
+/// <summary>
+/// Reusable draggable Noita-styled window helper managing normalized anchor persistence via
+/// <see cref="UiStateStorage"/>, LMB header drag, RMB header reset, screen clamping, optional header action button,
+/// and <see cref="Player.mouseInterface"/> capture.
+/// </summary>
+public sealed class NoitaWindow
+{
+	public readonly record struct Layout(
+		UiRect Bounds,
+		UiRect Header,
+		UiRect? ActionButton,
+		bool Hovered,
+		bool ActionHovered,
+		bool ActionClicked,
+		bool ResetTriggered,
+		bool Dragging);
+
+	private int _dragOffsetX;
+	private int _dragOffsetY;
+
+	public NoitaWindow(string windowId)
+	{
+		WindowId = windowId ?? throw new ArgumentNullException(nameof(windowId));
+	}
+
+	public string WindowId { get; }
+	public bool Dragging { get; private set; }
+	public bool HasAnchor => UiStateStorage.GetWindow(WindowId).HasAnchor;
+	public bool Collapsed => UiStateStorage.GetWindow(WindowId).Collapsed;
+
+	public void ResetDrag() => Dragging = false;
+
+	public Layout UpdateAndLayout(
+		int width,
+		int height,
+		int defaultX,
+		int defaultY,
+		int headerHeight = 26,
+		bool hasActionButton = true,
+		int buttonSize = 18,
+		bool allowRmbReset = true,
+		int margin = WandUiLayout.Pad)
+	{
+		int screenW = Math.Max(width + 2 * margin, Main.screenWidth);
+		int screenH = Math.Max(height + 2 * margin, Main.screenHeight);
+		int usableW = Math.Max(0, screenW - width - 2 * margin);
+		int usableH = Math.Max(0, screenH - height - 2 * margin);
+		int maxX = margin + usableW;
+		int maxY = margin + usableH;
+
+		UiStateStorage.WindowUiState stored = UiStateStorage.GetWindow(WindowId);
+		int x = stored.HasAnchor
+			? Math.Clamp(margin + (int)MathF.Round(stored.AnchorX * usableW), margin, maxX)
+			: Math.Clamp(defaultX, margin, maxX);
+		int y = stored.HasAnchor
+			? Math.Clamp(margin + (int)MathF.Round(stored.AnchorY * usableH), margin, maxY)
+			: Math.Clamp(defaultY, margin, maxY);
+
+		UiRect BuildHeader(int bx, int by) => new(bx, by, width, Math.Min(height, Math.Max(WandUiLayout.Line, headerHeight)));
+		UiRect? BuildButton(UiRect hdr) => hasActionButton
+			? new UiRect(hdr.Right - margin - buttonSize, hdr.Y + (hdr.H - buttonSize) / 2, buttonSize, buttonSize)
+			: null;
+
+		var bounds = new UiRect(x, y, width, height);
+		var header = BuildHeader(x, y);
+		var actionButton = BuildButton(header);
+		var mouse = new Point(Main.mouseX, Main.mouseY);
+		bool hovered = bounds.Contains(mouse.X, mouse.Y);
+		bool actionHovered = actionButton is { } ab && ab.Contains(mouse.X, mouse.Y);
+		bool actionClicked = false;
+		bool resetTriggered = false;
+
+		if (hovered || Dragging)
+			Main.LocalPlayer.mouseInterface = true;
+
+		if (Dragging) {
+			if (Main.mouseLeft) {
+				int nxPx = Math.Clamp(mouse.X - _dragOffsetX, margin, maxX);
+				int nyPx = Math.Clamp(mouse.Y - _dragOffsetY, margin, maxY);
+				float nx = usableW > 0 ? Math.Clamp((nxPx - margin) / (float)usableW, 0f, 1f) : 0f;
+				float ny = usableH > 0 ? Math.Clamp((nyPx - margin) / (float)usableH, 0f, 1f) : 0f;
+				UiStateStorage.UpdateWindowAnchorTransient(WindowId, nx, ny);
+				bounds = new UiRect(nxPx, nyPx, width, height);
+				header = BuildHeader(nxPx, nyPx);
+				actionButton = BuildButton(header);
+				actionHovered = actionButton is { } abDrag && abDrag.Contains(mouse.X, mouse.Y);
+				hovered = bounds.Contains(mouse.X, mouse.Y);
+			}
+			else {
+				Dragging = false;
+				UiStateStorage.Save();
+			}
+		}
+		else if (actionHovered && Main.mouseLeft && Main.mouseLeftRelease) {
+			Main.mouseLeftRelease = false;
+			actionClicked = true;
+		}
+		else if (header.Contains(mouse.X, mouse.Y) && !actionHovered) {
+			if (Main.mouseLeft && Main.mouseLeftRelease) {
+				Main.mouseLeftRelease = false;
+				Dragging = true;
+				_dragOffsetX = mouse.X - bounds.X;
+				_dragOffsetY = mouse.Y - bounds.Y;
+			}
+			else if (allowRmbReset && Main.mouseRight && Main.mouseRightRelease) {
+				Main.mouseRightRelease = false;
+				UiStateStorage.ResetWindowAnchor(WindowId);
+				resetTriggered = true;
+				int rx = Math.Clamp(defaultX, margin, maxX);
+				int ry = Math.Clamp(defaultY, margin, maxY);
+				bounds = new UiRect(rx, ry, width, height);
+				header = BuildHeader(rx, ry);
+				actionButton = BuildButton(header);
+				actionHovered = actionButton is { } abReset && abReset.Contains(mouse.X, mouse.Y);
+				hovered = bounds.Contains(mouse.X, mouse.Y);
+			}
+		}
+
+		return new Layout(bounds, header, actionButton, hovered, actionHovered, actionClicked, resetTriggered, Dragging);
+	}
+
+	public void DrawChrome(
+		SpriteBatch sb,
+		Layout layout,
+		string title,
+		string framePath = WandUiFiles.Frame,
+		NoitaGui.WindowButtonGlyph actionGlyph = NoitaGui.WindowButtonGlyph.CloseX,
+		int lineHeight = WandUiLayout.Line)
+	{
+		NoitaGui.NinePiece(sb, framePath, layout.Bounds);
+		if (!string.IsNullOrEmpty(title))
+			NoitaGui.Text(sb, title, layout.Header.X + WandUiLayout.Pad, layout.Header.Y + (layout.Header.H - lineHeight) / 2, NoitaGui.Value);
+		if (layout.ActionButton is { } btn)
+			NoitaGui.DrawHeaderButton(sb, btn, actionGlyph, layout.ActionHovered);
 	}
 }

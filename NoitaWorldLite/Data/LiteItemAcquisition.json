@@ -816,6 +816,40 @@
           }
         ]
       }
+    },
+    {
+      "id": "perk_pouch",
+      "modItem": "PerkPouchItem",
+      "category": "accessory",
+      "nameZh": "圣山天赋袋",
+      "nameEn": "Holy Mountain Perk Pouch",
+      "noteZh": "饰品容器（至多装备 1 个）。随世界进度开放 2–8 个天赋槽位（开局 2 槽，击败克苏鲁之眼后 3 槽，骷髅王后 4 槽，困难模式 5 槽，一机械 Boss 后 6 槽，世纪之花后 7 槽，石巨人后 8 槽）；仅接受饰品类天赋且同袋不重复；支持单槽暂停并保留原天赋词缀（袋中不额外生效），超出当前上限的槽位仅可取出并完整保留。",
+      "noteEn": "Accessory container (equip at most 1). Unlocks 2–8 perk slots with world progression (2 initially, 3 after Eye of Cthulhu, 4 after Skeletron, 5 in Hardmode, 6 after a mechanical boss, 7 after Plantera, 8 after Golem). Accepts unique accessory perks only, supports per-slot suspend, isolates and preserves stored perk prefixes, and keeps over-cap slots take-only without loss.",
+      "recipe": {
+        "station": "Loom",
+        "stations": [
+          "Loom",
+          "Anvils"
+        ],
+        "ingredients": [
+          {
+            "item": "Silk",
+            "stack": 10
+          },
+          {
+            "item": "GoldBar",
+            "alternatives": [
+              "GoldBar",
+              "PlatinumBar"
+            ],
+            "stack": 5
+          },
+          {
+            "item": "FallenStar",
+            "stack": 5
+          }
+        ]
+      }
     }
   ]
 }

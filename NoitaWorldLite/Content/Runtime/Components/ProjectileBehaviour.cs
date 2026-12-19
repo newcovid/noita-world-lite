@@ -1626,12 +1626,30 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 
 	public float TotalDamage() => TotalDamage(PrimaryDamage());
 
+	[ThreadStatic] private static (string Type, float Amount)[] t_channelBuffer;
+
 	private float TotalDamage(float primary)
 	{
 		float d = primary;
 		foreach (string t in DamageModelRules.Types)
 			if (t is not ("projectile" or "healing")) d += OF("damage_by_type", t);
 		return d;
+	}
+
+	private float WeightedChannelPenetration(float primary)
+	{
+		if (!TryPeekObject("damage_by_type", out var values) || values.Count == 0)
+			return SpellDefenseRules.ChannelPenetration("projectile");
+		var buffer = t_channelBuffer ??= new (string Type, float Amount)[DamageModelRules.Types.Length];
+		int count = 0;
+		foreach (string t in DamageModelRules.Types) {
+			if (t is "projectile" or "healing") continue;
+			float amount = OF("damage_by_type", t);
+			if (amount > 0f) buffer[count++] = (t, amount);
+		}
+		return count == 0
+			? SpellDefenseRules.ChannelPenetration("projectile")
+			: SpellDefenseRules.WeightedChannelPenetration(primary, "projectile", buffer.AsSpan(0, count));
 	}
 
 	private bool OnHitEntity(NoitaEntity target, Vector2 v, bool push = true, Vector2? payloadOrigin = null, Vector2? hitPoint = null,
@@ -1717,7 +1735,10 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		}
 		else if (damageAllowed) {
 			float damage = TotalDamage(primary), healing = OF("damage_by_type", "healing");
-			if (damage > 0) DeliverHit(target, dir, blow, hitboxScale, responsible, hostChance, in critical, damage, "projectile", null);
+			if (damage > 0) {
+				var mergedBlow = blow with { ChannelPenetration = WeightedChannelPenetration(primary) };
+				DeliverHit(target, dir, mergedBlow, hitboxScale, responsible, hostChance, in critical, damage, "projectile", null);
+			}
 			if (healing < 0 || damage < 0)
 				Damage.Apply(target, -Math.Min(healing, damage) * Balance.NoitaDamageUnit, Entity, dir, false, healing: true);
 		}

@@ -113,6 +113,7 @@ public static class Damage
 		internal NoitaEntity Responsible { get; init; }
 		internal NoitaEntity Recipient { get; init; }
 		internal NoitaComponent Projectile { get; init; }
+		internal float? ChannelPenetration { get; init; }
 
 		/// <summary>A projectile's: its velocity × ragdoll_force_multiplier, scaled by √(0.005 / ragdoll_force_multiplier).</summary>
 		public static Blow Of(NoitaComponent projectile, Vector2 velocity, Vector2 at)
@@ -372,8 +373,25 @@ public static class Damage
 		player.ApplyBannerOffenseBuff(target, ref modifiers);
 		return modifiers.TargetDamageMultiplier.Value;
 	}
+	internal static void ApplySmoothDefense(float baseDamage, ref NPC.HitModifiers modifiers)
+	{
+		if (modifiers.SuperArmor || !(baseDamage > 0f) || !float.IsFinite(baseDamage))
+			return;
+		float preDefense = modifiers.SourceDamage.ApplyTo(baseDamage);
+		preDefense += modifiers.FlatBonusDamage.Value + modifiers.ScalingBonusDamage.Value * preDefense;
+		preDefense *= modifiers.TargetDamageMultiplier.Value;
+		float defense = MathF.Max(modifiers.Defense.ApplyTo(0f), 0f);
+		float effectiveDefense = SpellDefenseRules.EffectiveDefense(
+			defense,
+			modifiers.ScalingArmorPenetration.Value,
+			modifiers.ArmorPenetration.Value,
+			modifiers.DefenseEffectiveness.Value);
+		if (preDefense > 0f && effectiveDefense > 0f && preDefense < 2f * effectiveDefense)
+			modifiers.DefenseEffectiveness *= SpellDefenseRules.ComputeEffectivenessScale(preDefense, effectiveDefense);
+	}
+
 	internal static int StrikeNative(NPC npc, float amount, Player owner, int direction, bool crit, float knockback, bool variation,
-		string damageType = "projectile", NoitaComponent projectile = null, bool bypassDefense = false)
+		string damageType = "projectile", NoitaComponent projectile = null, bool bypassDefense = false, bool summon = false)
 	{
 		NpcProxy target = null;
 		if (Authority.IsOwner && !npc.immortal)
@@ -382,10 +400,23 @@ public static class Damage
 				global::NoitaWorld.Content.Creatures.PhysicsCreature creature => creature.Proxy,
 				_ => null,
 			};
+		bool nativeNpc = target != null || npc.ModNPC is global::NoitaWorld.Content.Creatures.NoitaCreature or global::NoitaWorld.Content.Creatures.PhysicsCreature;
 		bool nativePush = target is CreatureProxy && projectile is ProjectileBehaviour && Current?.ProjectileVelocity != null;
-		var modifiers = npc.GetIncomingStrikeModifiers(DamageClass.Magic, direction);
+		var modifiers = npc.GetIncomingStrikeModifiers(summon ? DamageClass.Summon : DamageClass.Magic, direction);
 		owner?.ApplyBannerOffenseBuff(npc, ref modifiers);
-		if (bypassDefense) modifiers.DefenseEffectiveness *= 0f;
+		if (bypassDefense) {
+			modifiers.DefenseEffectiveness *= 0f;
+		}
+		else if (!nativeNpc) {
+			if (owner != null) {
+				float flatPen = owner.GetTotalArmorPenetration(summon ? DamageClass.Summon : DamageClass.Magic);
+				if (flatPen != 0f) modifiers.ArmorPenetration += flatPen;
+			}
+			float channelPen = Math.Clamp(Current?.ChannelPenetration ?? SpellDefenseRules.ChannelPenetration(damageType), 0f, 1f);
+			if (channelPen > 0f) modifiers.ScalingArmorPenetration += channelPen;
+			if (NoitaWorldConfig.SpellDefenseRule == SpellDefenseMode.BalancedTerraria)
+				ApplySmoothDefense(amount, ref modifiers);
+		}
 		// Native impact messages carry authored damage. Host modifiers still resolve the strike.
 		bool nativeImpact = target != null && IsFixedNativeImpact(projectile, Current);
 		if (nativeImpact) modifiers.HideCombatText();
@@ -580,9 +611,10 @@ public static class Damage
 			return;
 		// The retaliation tentacle supplies its own one-unit tip message, separate from its fractional point hits.
 		bool retaliationTip = projectile?.Entity?.FilePath == VerletPhysicsBehaviour.RevengeTentacle;
+		bool summon = Perks.LitePerkCompanions.IsSummonDamage(source);
 		float dmg = damage;
 		if (owner != null && !retaliationTip)
-			dmg = owner.GetTotalDamage(DamageClass.Magic).ApplyTo(dmg);
+			dmg = owner.GetTotalDamage(summon ? DamageClass.Summon : DamageClass.Magic).ApplyTo(dmg);
 		// Bosses take thrown tablet hits solely through rigid-body kinetic contact (BodyCharacterContacts -> NativeDamage),
 		// never through base_book.xml's passive ProjectileComponent touch.
 		if (projectile?.Entity?.HasTag("lite_thrown_tablet") == true && BodyCharacterContacts.IsBossNpc(npc))
@@ -590,14 +622,12 @@ public static class Damage
 		float final = ragdollTarget != null && IsFixedNativeImpact(projectile, blow)
 			? dmg : Math.Max(1, (int)Math.Round(dmg));
 		int hitDir = dir.X == 0 ? (owner != null && owner.Center.X > npc.Center.X ? -1 : 1) : Math.Sign(dir.X);
-		bool bypassDefense = (playerSpell || IsPlayerProjectile(projectile)) && !npc.friendly && !npc.townNPC && !npc.CountsAsACritter &&
-			npc.ModNPC is not global::NoitaWorld.Content.Creatures.NoitaCreature;
 		int dealt;
 		Blow? outer = Current;
 		Current = blow ?? new Blow(Vector2.Zero, 1, 1, npc.Center / NoitaScale.Px);
 		try {
 			dealt = StrikeNative(npc, final, owner, hitDir, crit, knockback, variation: !retaliationTip,
-				damageType, projectile, bypassDefense);
+				damageType, projectile, bypassDefense: false, summon: summon);
 		}
 		finally {
 			Current = outer;

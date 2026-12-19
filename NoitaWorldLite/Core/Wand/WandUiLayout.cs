@@ -13,6 +13,13 @@ public readonly record struct UiRect(int X, int Y, int W, int H)
 	public bool Contains(int px, int py) => px >= X && px < Right && py >= Y && py < Bottom;
 }
 
+public enum WandPanelMode
+{
+	All,
+	HeldOnly,
+	Collapsed,
+}
+
 /// <summary>What the wand interface shows this frame, measured in UI pixels by the renderer's fonts.</summary>
 public sealed class WandUiInput
 {
@@ -43,6 +50,14 @@ public sealed class WandUiInput
 	public UiRect? Chat { get; init; }
 	/// <summary>Lines the note saying no card fits takes when wrapped at a width (null: no note).</summary>
 	public Func<int, int> NoteLines { get; init; }
+	/// <summary>User-dragged anchor in UI pixels (null: automatic placement).</summary>
+	public (int X, int Y)? CustomAnchor { get; init; }
+	/// <summary>Additional obstacle rectangles in UI pixels to avoid under automatic placement.</summary>
+	public IReadOnlyList<UiRect> ExtraObstacles { get; init; }
+	/// <summary>True when an external modal overlay covers the screen and the wand interface should yield.</summary>
+	public bool ExternalModalOpen { get; init; }
+	/// <summary>Requested open-inventory panel mode.</summary>
+	public WandPanelMode PanelMode { get; init; } = WandPanelMode.All;
 }
 
 /// <summary>One wand's card: frame, picture, stat columns, the always-casts line and the spell slots.</summary>
@@ -73,6 +88,14 @@ public sealed class WandUiLayoutResult
 	public bool HeldOnly { get; set; }
 	/// <summary>The inventory is open and not even the held wand's card fits: where the note saying so goes, its text wrapped to the width (null: none).</summary>
 	public UiRect? Note { get; set; }
+	/// <summary>Interactive header/title bar rect for open-inventory dragging and RMB reset.</summary>
+	public UiRect? HeaderRect { get; set; }
+	/// <summary>Mode-cycle / collapse button rect on the header or collapsed badge.</summary>
+	public UiRect? CollapseButtonRect { get; set; }
+	/// <summary>Compact "WANDS" mini-badge rect when <see cref="PanelMode"/> is <see cref="WandPanelMode.Collapsed"/>.</summary>
+	public UiRect? CollapsedBadgeRect { get; set; }
+	/// <summary>Active panel mode resolved for this frame.</summary>
+	public WandPanelMode PanelMode { get; set; }
 
 	/// <summary>Everything the interface covers (titles excluded): what must stay clear of Terraria's own interface.</summary>
 	public IEnumerable<UiRect> Covered()
@@ -85,6 +108,8 @@ public sealed class WandUiLayoutResult
 			yield return p.Frame;
 		if (Note is { } n)
 			yield return n;
+		if (CollapsedBadgeRect is { } b)
+			yield return b;
 	}
 }
 
@@ -206,22 +231,174 @@ public static class WandUiLayout
 	/// </summary>
 	public static WandUiLayoutResult Compute(WandUiInput input)
 	{
-		if (input.Capacities.Count == 0)
+		if (input.ExternalModalOpen || input.Capacities.Count == 0)
 			return new WandUiLayoutResult();
-		var clear = (input.InventoryOpen ? TerrariaOpen(input.ScreenW, input.ScreenH, input.ChestOpen) : TerrariaClosed(input.ScreenW, input.ScreenH))
-			.Select(t => t.Rect).ToList();
-		bool Fits(WandUiLayoutResult r) => r != null && Clear(input, r, clear);
+		if (!input.InventoryOpen)
+			return ComputeClosed(input);
+		if (input.PanelMode == WandPanelMode.Collapsed)
+			return ComputeCollapsed(input);
+		if (input.CustomAnchor is { } customOpen)
+			return ComputeCustomOpen(input, customOpen);
+		return ComputeAutoOpen(input);
+	}
 
-		var tops = new List<Column>();
-		if (!input.InventoryOpen) {
-			WandUiLayoutResult best = null;
-			foreach (int x in new[] { Left, ClosedLeft }) {
-				WandUiLayoutResult r = TopRows(input, false, new Column(x, Top, y => input.ScreenW - (y < TopBand ? 330 : RightReserve)));
-				if (Fits(r) && (best == null || r.QuickBar.H < best.QuickBar.H))
-					best = r;
-			}
-			return best ?? new WandUiLayoutResult();
+	private static List<UiRect> BuildObstacles(WandUiInput input, bool open)
+	{
+		var clear = (open ? TerrariaOpen(input.ScreenW, input.ScreenH, input.ChestOpen) : TerrariaClosed(input.ScreenW, input.ScreenH))
+			.Select(t => t.Rect).ToList();
+		if (input.ExtraObstacles != null) {
+			for (int i = 0; i < input.ExtraObstacles.Count; i++)
+				clear.Add(input.ExtraObstacles[i]);
 		}
+		return clear;
+	}
+
+	private static WandUiLayoutResult ComputeClosed(WandUiInput input)
+	{
+		if (input.PanelMode == WandPanelMode.Collapsed)
+			return new WandUiLayoutResult { PanelMode = WandPanelMode.Collapsed };
+		if (input.CustomAnchor is { } custom) {
+			int wands = input.Capacities.Count;
+			int minW = Box + 2 * BarPad;
+			int minH = Box + 2 * BarPad;
+			if (input.ScreenW < minW + 2 * Pad || input.ScreenH < minH + 2 * Pad)
+				return new WandUiLayoutResult();
+			int ax = Math.Clamp(custom.X, Pad, Math.Max(Pad, input.ScreenW - minW - Pad));
+			int availW = Math.Max(minW, input.ScreenW - Pad - ax);
+			int perRow = Math.Clamp((availW - 2 * BarPad) / Box, 1, wands);
+			int barH = (wands + perRow - 1) / perRow * Box + 2 * BarPad;
+			int ay = Math.Clamp(custom.Y, Pad, Math.Max(Pad, input.ScreenH - barH - Pad));
+			var r = new WandUiLayoutResult {
+				QuickBar = BarFor(ax, ay, wands, perRow),
+			};
+			r.QuickBoxes.AddRange(Boxes(ax, ay, wands, perRow));
+			return Clear(input, r, null, allowBottomMargin: false) ? r : new WandUiLayoutResult();
+		}
+		List<UiRect> clear = BuildObstacles(input, open: false);
+		WandUiLayoutResult best = null;
+		foreach (int x in new[] { Left, ClosedLeft }) {
+			WandUiLayoutResult r = TopRows(input, false, new Column(x, Top, y => input.ScreenW - (y < TopBand ? 330 : RightReserve)));
+			if (r != null && Clear(input, r, clear) && (best == null || r.QuickBar.H < best.QuickBar.H))
+				best = r;
+		}
+		return best ?? new WandUiLayoutResult();
+	}
+
+	private static WandUiLayoutResult ComputeCollapsed(WandUiInput input)
+	{
+		int btnSize = Math.Clamp(input.TextLine, Line, Box);
+		int titleW = input.WandsTitleWidth > 0 ? input.WandsTitleWidth : 48;
+		int badgeW = BarPad + titleW + Gap + btnSize + BarPad;
+		int badgeH = Math.Max(btnSize, input.TextLine) + 2 * BarPad;
+		if (input.ScreenW < badgeW + 2 * Pad || input.ScreenH < badgeH + 2 * Pad)
+			return new WandUiLayoutResult { PanelMode = WandPanelMode.Collapsed };
+
+		WandUiLayoutResult MakeBadge(int bx, int by)
+		{
+			var badge = new UiRect(bx, by, badgeW, badgeH);
+			var btn = new UiRect(badge.Right - BarPad - btnSize, badge.Y + (badgeH - btnSize) / 2, btnSize, btnSize);
+			return new WandUiLayoutResult {
+				PanelMode = WandPanelMode.Collapsed,
+				WandsTitle = (badge.X + BarPad, badge.Y + (badgeH - input.TextLine) / 2),
+				HeaderRect = badge,
+				CollapseButtonRect = btn,
+				CollapsedBadgeRect = badge,
+			};
+		}
+
+		if (input.CustomAnchor is { } custom) {
+			int ax = Math.Clamp(custom.X, Pad, Math.Max(Pad, input.ScreenW - badgeW - Pad));
+			int ay = Math.Clamp(custom.Y, Pad, Math.Max(Pad, input.ScreenH - badgeH - Pad));
+			WandUiLayoutResult r = MakeBadge(ax, ay);
+			return Clear(input, r, null, allowBottomMargin: false) ? r : new WandUiLayoutResult { PanelMode = WandPanelMode.Collapsed };
+		}
+
+		List<UiRect> clear = BuildObstacles(input, open: true);
+		int low = LowTop(input.ChestOpen);
+		foreach (var (cx, cy) in new[] { (Left, Top), (Left, TopBand + Pad), (LowLeft, low), (ClosedLeft, Top) }) {
+			WandUiLayoutResult r = MakeBadge(cx, cy);
+			if (Clear(input, r, clear))
+				return r;
+		}
+		return new WandUiLayoutResult { PanelMode = WandPanelMode.Collapsed };
+	}
+
+	private static int MinCardWidth(WandUiInput input)
+	{
+		var (_, cols) = StatGrid(0);
+		int labelW = cols[0].Max(k => input.LabelWidths[k]);
+		int valueW = cols[0].Max(k => input.ValueWidths[k]);
+		int statsW = Icon + labelW + 2 * Gap + valueW;
+		int head = Pad + SpriteColumn + Gap;
+		return Math.Max(2 * Pad + Box, head + statsW + Pad);
+	}
+
+	private static WandUiLayoutResult ComputeCustomOpen(WandUiInput input, (int X, int Y) custom)
+	{
+		int minBarW = Box + 2 * BarPad;
+		int minPanelW = input.HidePanels ? minBarW : Math.Max(minBarW, MinCardWidth(input));
+		if (input.ScreenW < minBarW + 2 * Pad || input.ScreenH < minBarW + 2 * Pad)
+			return new WandUiLayoutResult { PanelMode = input.PanelMode };
+
+		int anchorX = Math.Clamp(custom.X, Pad, Math.Max(Pad, input.ScreenW - minPanelW - Pad));
+		int rightBound = Math.Max(anchorX + minBarW, input.ScreenW - Pad);
+		int availW = Math.Max(minBarW, rightBound - anchorX);
+		int wands = input.Capacities.Count;
+		int perRow = Math.Clamp((availW - 2 * BarPad) / Box, 1, wands);
+		int quickH = (wands + perRow - 1) / perRow * Box + 2 * BarPad;
+		int minY = Math.Max(Pad, input.TextLine);
+		int minCardH = input.HidePanels ? 0 : 2 * Gap + 2 * Pad + 2 * input.TextLine + Box;
+		int minHeight = quickH + minCardH;
+		int anchorY = Math.Clamp(custom.Y, minY, Math.Max(minY, input.ScreenH - minHeight - Pad));
+
+		var top = new Column(anchorX, anchorY, _ => rightBound);
+		bool[] storageOptions = input.StorageBoxes > 0 ? [true, false] : [false];
+		if (input.HidePanels) {
+			foreach (bool withStorage in storageOptions) {
+				WandUiLayoutResult bars = TopRows(input, withStorage, top, allowTallStorage: true);
+				if (bars != null && Clear(input, bars, null, allowBottomMargin: false)) {
+					bars.PanelMode = input.PanelMode;
+					return bars;
+				}
+			}
+			return new WandUiLayoutResult { PanelMode = input.PanelMode };
+		}
+
+		bool[] heldOptions = input.PanelMode == WandPanelMode.HeldOnly ? [true] : [false, true];
+		foreach (bool heldOnly in heldOptions) {
+			foreach (bool withStorage in storageOptions) {
+				WandUiLayoutResult bars = TopRows(input, withStorage, top, allowTallStorage: true);
+				if (bars == null || !Clear(input, bars, null, allowBottomMargin: false))
+					continue;
+				int below = bars.Covered().Max(r => r.Bottom) + 2 * Gap;
+				var cardCol = new Column(anchorX, below, _ => rightBound);
+				foreach (int columns in new[] { 4, 2, 1, 0 }) {
+					WandUiLayoutResult result = TopRows(input, withStorage, top, allowTallStorage: true);
+					List<WandPanelLayout> panels = Panels(input, columns, cardCol, heldOnly, customAnchor: true);
+					if (panels == null)
+						continue;
+					result.Panels.AddRange(panels);
+					result.StatColumns = columns;
+					result.HeldOnly = heldOnly;
+					result.PanelMode = input.PanelMode;
+					if (Clear(input, result, null, allowBottomMargin: false))
+						return result;
+				}
+			}
+		}
+
+		WandUiLayoutResult fallback = TopRows(input, false, top, allowTallStorage: true);
+		if (fallback != null && Clear(input, fallback, null, allowBottomMargin: false)) {
+			fallback.PanelMode = input.PanelMode;
+			return fallback;
+		}
+		return new WandUiLayoutResult { PanelMode = input.PanelMode };
+	}
+
+	private static WandUiLayoutResult ComputeAutoOpen(WandUiInput input)
+	{
+		List<UiRect> clear = BuildObstacles(input, open: true);
+		var tops = new List<Column>();
 		int full = input.ScreenW - RightReserve;
 		tops.Add(new Column(Left, Math.Max(Top, input.TextLine), y => RightLimit(input.ScreenW, y)));
 		tops.Add(new Column(Left, TopBand + input.TextLine, _ => full));
@@ -231,11 +408,15 @@ public static class WandUiLayout
 		var withChat = new List<UiRect>(clear);
 		if (input.Chat is { } chat)
 			withChat.Add(chat);
-		foreach (bool heldOnly in new[] { false, true })
+		bool[] heldModes = input.PanelMode == WandPanelMode.HeldOnly ? [true] : [false, true];
+		foreach (bool heldOnly in heldModes)
 			foreach (bool chatClear in input.Chat != null ? new[] { true, false } : new[] { false })
-				if (Cards(heldOnly, chatClear ? withChat : clear) is { } found)
+				if (Cards(heldOnly, chatClear ? withChat : clear) is { } found) {
+					found.PanelMode = input.PanelMode;
 					return found;
+				}
 		WandUiLayoutResult shown = barsOnly ?? new WandUiLayoutResult();
+		shown.PanelMode = input.PanelMode;
 		if (!input.HidePanels && input.NoteLines != null && shown.QuickBoxes.Count > 0) {
 			// under what is shown, over the quick bar, or right of it, wrapped to the width up to Terraria's right side
 			UiRect bar = shown.QuickBar;
@@ -286,16 +467,21 @@ public static class WandUiLayout
 		}
 	}
 
-	/// <summary>On screen, the cards above the chat input line, clear of Terraria's interface and not over each other.</summary>
-	private static bool Clear(WandUiInput input, WandUiLayoutResult r, List<UiRect> terraria)
+	/// <summary>On screen, the cards above the chat input line (or Pad when custom-anchored), clear of obstacles and not over each other.</summary>
+	private static bool Clear(WandUiInput input, WandUiLayoutResult r, List<UiRect> terraria, bool allowBottomMargin = true)
 	{
 		var covered = r.Covered().ToList();
-		if (input.InventoryOpen && r.QuickBoxes.Count > 0 && input.WandsTitleWidth > 0)
-			covered.Add(new UiRect(r.WandsTitle.X, r.WandsTitle.Y, input.WandsTitleWidth, input.TextLine));
+		if (input.InventoryOpen && r.QuickBoxes.Count > 0 && input.WandsTitleWidth > 0) {
+			if (r.HeaderRect is { } hdr)
+				covered.Add(hdr);
+			else
+				covered.Add(new UiRect(r.WandsTitle.X, r.WandsTitle.Y, input.WandsTitleWidth, input.TextLine));
+		}
 		if (r.Storage != null && input.StorageTitleWidth > 0)
 			covered.Add(new UiRect(r.SpellsTitle.X, r.SpellsTitle.Y, input.StorageTitleWidth, input.TextLine));
+		int bottomLimit = input.ScreenH - (allowBottomMargin ? BottomMargin : Pad);
 		foreach (UiRect c in covered)
-			if (c.X < 0 || c.Y < 0 || c.Right > input.ScreenW || c.Bottom > input.ScreenH - BottomMargin || terraria.Any(c.Intersects))
+			if (c.X < 0 || c.Y < 0 || c.Right > input.ScreenW || c.Bottom > bottomLimit || (terraria != null && terraria.Any(c.Intersects)))
 				return false;
 		for (int i = 0; i < covered.Count; i++)
 			for (int j = i + 1; j < covered.Count; j++)
@@ -305,7 +491,7 @@ public static class WandUiLayout
 	}
 
 	/// <summary>The quick bar and, with the inventory open, the spell storage beside it or in a row under it.</summary>
-	private static WandUiLayoutResult TopRows(WandUiInput input, bool withStorage, Column at)
+	private static WandUiLayoutResult TopRows(WandUiInput input, bool withStorage, Column at, bool allowTallStorage = false)
 	{
 		var result = new WandUiLayoutResult();
 		int wands = input.Capacities.Count;
@@ -315,10 +501,19 @@ public static class WandUiLayout
 		result.QuickBar = BarFor(at.X, at.Y, wands, perRow);
 		result.QuickBoxes.AddRange(Boxes(at.X, at.Y, wands, perRow));
 		result.WandsTitle = (at.X + BarPad, at.Y - input.TextLine);
+		if (input.InventoryOpen) {
+			int btnSize = Math.Clamp(input.TextLine, Line, Box);
+			int titleW = input.WandsTitleWidth;
+			int headerW = Math.Max(result.QuickBar.W, BarPad + (titleW > 0 ? titleW + Gap : 0) + btnSize + BarPad);
+			var header = new UiRect(at.X, result.WandsTitle.Y, headerW, Math.Max(Line, input.TextLine));
+			result.HeaderRect = header;
+			result.CollapseButtonRect = new UiRect(header.Right - BarPad - btnSize, header.Y + (header.H - btnSize) / 2, btnSize, btnSize);
+		}
 		if (!input.InventoryOpen || !withStorage)
 			return result;
 		int n = input.StorageBoxes;
-		int x = Math.Max(result.QuickBar.Right, result.WandsTitle.X + input.WandsTitleWidth) + 4 * Px;
+		int headerRight = result.HeaderRect is { } h ? Math.Max(result.QuickBar.Right, h.Right) : Math.Max(result.QuickBar.Right, result.WandsTitle.X + input.WandsTitleWidth);
+		int x = headerRight + 4 * Px;
 		int beside = Math.Min(StorageRow, (at.Right(at.Y) - x - 2 * BarPad) / Box);
 		int y = at.Y;
 		if (beside < Math.Min(n, StorageRow) || at.Right(y) - x - BarPad < input.StorageTitleWidth) {
@@ -326,8 +521,8 @@ public static class WandUiLayout
 			x = at.X;
 			y = result.QuickBar.Bottom + Gap + input.TextLine;
 			beside = Math.Min(StorageRow, (at.Right(y) - x - 2 * BarPad) / Box);
-			// a storage taller than two rows of the full width leaves the cards no room: left out instead
-			if (beside < 1 || (n + beside - 1) / beside > Math.Max(2, (n + StorageRow - 1) / StorageRow))
+			// a storage taller than two rows of the full width leaves the cards no room: left out instead (unless custom-anchored)
+			if (beside < 1 || (!allowTallStorage && (n + beside - 1) / beside > Math.Max(2, (n + StorageRow - 1) / StorageRow)))
 				return null;
 		}
 		result.Storage = BarFor(x, y, n, beside);
@@ -348,7 +543,7 @@ public static class WandUiLayout
 		return (rows, cols);
 	}
 
-	private static List<WandPanelLayout> Panels(WandUiInput input, int columns, Column at, bool heldOnly)
+	private static List<WandPanelLayout> Panels(WandUiInput input, int columns, Column at, bool heldOnly, bool customAnchor = false)
 	{
 		var (rows, cols) = StatGrid(columns);
 		var colLabel = cols.Select(c => c.Max(k => input.LabelWidths[k])).ToArray();
@@ -369,8 +564,11 @@ public static class WandUiLayout
 			int perRow = Math.Max(1, Math.Min(cap, (maxW - 2 * Pad) / Box));
 			bool always = i < input.AlwaysCasts.Count && input.AlwaysCasts[i];
 			int panelStatsW = always ? Math.Max(statsW, input.AlwaysCastsWidth) : statsW;
-			if (head + panelStatsW + Pad > maxW)
-				return null;
+			if (head + panelStatsW + Pad > maxW) {
+				if (!customAnchor)
+					return null;
+				panelStatsW = Math.Max(statsW, maxW - head - Pad);
+			}
 			int statsH = rows * input.TextLine;
 			int slotsY = y + Pad + statsH + (always ? input.TextLine : 0) + Gap;
 			int slotRows = (cap + perRow - 1) / perRow;

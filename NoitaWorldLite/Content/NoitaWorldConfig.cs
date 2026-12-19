@@ -31,6 +31,9 @@ public sealed class NoitaWorldClientConfig : ModConfig
 	public LevitationTiming LevitationStart { get; set; } = LevitationTiming.NativeReservesFirst;
 
 	[Header("HudAndBanners")]
+	[DefaultValue(QuickBarVisibilityMode.Auto)]
+	public QuickBarVisibilityMode ClosedQuickBarMode { get; set; } = QuickBarVisibilityMode.Auto;
+
 	[DefaultValue(true)]
 	public bool NativeStatusSidebar { get; set; } = true;
 
@@ -185,6 +188,13 @@ public enum LevitationTiming
 	ContinuousHold,
 }
 
+public enum QuickBarVisibilityMode
+{
+	Auto,
+	HeldOnly,
+	Hidden,
+}
+
 public sealed class NoitaWorldServerConfig : ModConfig
 {
 	public override ConfigScope Mode => ConfigScope.ServerSide;
@@ -254,6 +264,9 @@ public sealed class NoitaWorldServerConfig : ModConfig
 	[DefaultValue(true)]
 	public bool NightmareEncounters { get; set; } = true;
 
+	[DefaultValue(SpellDefenseMode.BalancedTerraria)]
+	public SpellDefenseMode SpellDefenseRule { get; set; } = SpellDefenseMode.BalancedTerraria;
+
 	[Header("WorldAndWeather")]
 	[DefaultValue(true), ReloadRequired]
 	public bool NativeBiomeGameplay { get; set; } = true;
@@ -288,6 +301,12 @@ public enum MatterTileMode
 	Everywhere,
 }
 
+public enum SpellDefenseMode
+{
+	BalancedTerraria,
+	StrictVanilla,
+}
+
 /// <summary>Reads defined terrain protection modes by name or integer and writes their enum names.</summary>
 public sealed class TerrainModeConverter : JsonConverter<MatterTileMode>
 {
@@ -303,6 +322,7 @@ public sealed class TerrainModeConverter : JsonConverter<MatterTileMode>
 public static class NoitaWorldConfig
 {
 	private static NoitaWorldServerConfig C => ModContent.GetInstance<NoitaWorldServerConfig>();
+	public static QuickBarVisibilityMode ClosedQuickBarMode => ModContent.GetInstance<NoitaWorldClientConfig>()?.ClosedQuickBarMode ?? QuickBarVisibilityMode.Auto;
 	public static bool ScreenShake => ModContent.GetInstance<NoitaWorldClientConfig>()?.ScreenShake ?? false;
 	public static MatterTileMode TerrainOnTiles => C?.TerrainDestruction ?? MatterTileMode.ExceptBuildings;
 	public static bool EnemyTerrainDestruction => C?.EnemyTerrainDestruction ?? false;
@@ -316,6 +336,7 @@ public static class NoitaWorldConfig
 	public static bool TerrainDestruction => TerrainOnTiles != MatterTileMode.Off && Runtime.TerrainProtection.AllowsSource();
 	public static bool SelfDamage => C?.SelfDamage ?? true;
 	public static bool BalanceAdjustment => C?.BalanceAdjustment ?? true;
+	public static SpellDefenseMode SpellDefenseRule => C?.SpellDefenseRule ?? SpellDefenseMode.BalancedTerraria;
 	public static bool PlayerPolymorph => C?.PlayerPolymorph ?? true;
 	public static MatterTileMode MatterOnTiles => C?.MatterOnTiles ?? MatterTileMode.ExceptBuildings;
 	public static bool PhysicalRain => C?.PhysicalRain ?? true;

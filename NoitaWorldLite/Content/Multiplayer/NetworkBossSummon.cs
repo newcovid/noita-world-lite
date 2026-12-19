@@ -57,7 +57,7 @@ internal static class NetworkBossSummon
 		// tML skips the local player's own SyncEquipment in a client-owned character unless the inventory is locked.
 		_receivingEquipment = Main.netMode == NetmodeID.MultiplayerClient && buffer.whoAmI == 256 && slot >= 0 &&
 			buffer.readBuffer[start + 1] == Main.myPlayer &&
-			(pending != null && slot == pending.Slot || NetworkTabletThrow.AcceptsEquipmentSlot(slot));
+			(pending != null && slot == pending.Slot || NetworkTabletThrow.AcceptsEquipmentSlot(slot) || NetworkPerkPouch.AcceptsEquipmentSlot(slot));
 		try { NetworkPotionNearby.DispatchNative(orig, buffer, start, length, out messageType); }
 		finally { _receivingEquipment = previous; }
 	}

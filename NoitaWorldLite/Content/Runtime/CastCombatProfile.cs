@@ -29,9 +29,10 @@ internal sealed class CastCombatProfile
 		internal static Modifier Read(BinaryReader r) => new(F(r), F(r), F(r), F(r));
 	}
 	private readonly record struct Data(Traits Flags, int Team, int Owner, int Tier, int Ward, int Effects, int Status, float Defense,
-		float Effectiveness, float Endurance, float Taken, float Units, float SourceStrength, float BannerOffense, float BannerDefense, Modifier Magic, Modifier Summon);
+		float Effectiveness, float Endurance, float Taken, float Units, float SourceStrength, float BannerOffense, float BannerDefense,
+		float MagicPenetration, float SummonPenetration, Modifier Magic, Modifier Summon);
 	private static readonly Modifier Identity = new(1, 1, 0, 0);
-	private static readonly CastCombatProfile Plain = new(new(0, 0, -1, 0, 0, 0, 0, 0, .5f, 0, 1, 25, 1, 1, 1, Identity, Identity), null);
+	private static readonly CastCombatProfile Plain = new(new(0, 0, -1, 0, 0, 0, 0, 0, .5f, 0, 1, 25, 1, 1, 1, 0, 0, Identity, Identity), null);
 	private sealed class Cache { internal long Frame = -1; internal CastCombatProfile Profile; }
 	private static readonly ConditionalWeakTable<NoitaEntity, Cache> Captures = new();
 	private readonly Data _data;
@@ -49,6 +50,9 @@ internal sealed class CastCombatProfile
 	internal float SourceStrength => _data.SourceStrength;
 	internal float BannerOffense => _data.BannerOffense;
 	internal float BannerDefense => _data.BannerDefense;
+	internal float MagicPenetration => _data.MagicPenetration;
+	internal float SummonPenetration => _data.SummonPenetration;
+	internal float ArmorPenetration(bool summon) => summon ? _data.SummonPenetration : _data.MagicPenetration;
 	private static readonly string[] NativeStates = ["ON_FIRE", "POISON", "RADIOACTIVE"];
 	private static readonly string[] HostStates = ["WET", "BLOODY", "JARATE", "ALLERGY_RADIOACTIVE", "STUN_PROTECTION_FREEZE"];
 	internal bool NativeActive(string effect) => Bit(_data.Status, Array.IndexOf(NativeStates, effect));
@@ -86,18 +90,32 @@ internal sealed class CastCombatProfile
 	internal static bool Rivals(CastCombatProfile attacker, CastCombatProfile target) =>
 		attacker.Has(Traits.Hostile) && target.Has(Traits.Hostile) && (attacker.Team == 0 || attacker.Team != target.Team);
 
-	internal double NpcImpact(float points, bool crit, bool native, bool hasOwner, bool playerSpell)
+	internal double NpcImpact(float points, bool crit, bool native, bool hasOwner,
+		CastCombatProfile attacker = null, bool summon = false, float channelPenetration = 0f,
+		SpellDefenseMode defenseRule = SpellDefenseMode.BalancedTerraria)
 	{
 		// GetIncomingStrikeModifiers constructs this state, applies the two armour debuffs, then calls host hooks.
 		// Invoke the calculational HitModifiers API independently of the authoritative hook and RNG.
-		var mods = new NPC.HitModifiers { SuperArmor = Has(Traits.SuperArmor) };
+		var mods = new NPC.HitModifiers {
+			SuperArmor = Has(Traits.SuperArmor),
+			DamageType = summon ? DamageClass.Summon : DamageClass.Magic,
+		};
 		mods.FinalDamage *= _data.Taken;
 		if (hasOwner) mods.TargetDamageMultiplier *= _data.BannerOffense;
 		if (_data.Defense >= 0) mods.Defense.Base += _data.Defense; else mods.FlatBonusDamage += -_data.Defense;
 		if (Has(Traits.Ichor)) mods.Defense.Flat -= 15;
 		if (Has(Traits.Betsy)) mods.Defense.Flat -= 40;
-		if (playerSpell && Has(Traits.Npc) && !Has(Traits.NativeNpc | Traits.Friendly | Traits.Town | Traits.Critter))
-			mods.DefenseEffectiveness *= 0f;
+		mods.DefenseEffectiveness *= _data.Effectiveness / 0.5f;
+		if (!native) {
+			if (hasOwner && attacker != null) {
+				float flatPen = attacker.ArmorPenetration(summon);
+				if (flatPen != 0f) mods.ArmorPenetration += flatPen;
+			}
+			float clampedChannelPen = Math.Clamp(channelPenetration, 0f, 1f);
+			if (clampedChannelPen > 0f) mods.ScalingArmorPenetration += clampedChannelPen;
+			if (defenseRule == SpellDefenseMode.BalancedTerraria)
+				Damage.ApplySmoothDefense(points, ref mods);
+		}
 		var hit = mods.ToHitInfo(points, crit, 0, damageVariation: false);
 		return native ? Damage.ImpactPoints(points, mods, hit) : hit.Damage;
 	}
@@ -117,7 +135,7 @@ internal sealed class CastCombatProfile
 		if (NoitaWorldConfig.BalanceAdjustment) flags |= Traits.Adjusted;
 		float defense = 0, effectiveness = .5f, endurance = 0, taken = 1;
 		int ward = 0, effects = 0, statusMask = 0, team = 0;
-		float bannerOffense = 1, bannerDefense = 1;
+		float bannerOffense = 1, bannerDefense = 1, magicPen = 0, summonPen = 0;
 		for (int i = 0; i < NativeStates.Length; i++) if (NativeStatuses.Has(actor, NativeStates[i])) statusMask |= 1 << i;
 		var layers = Cells.Stains.FireLayers(actor);
 		if (layers.Protects) flags |= Traits.FireStain;
@@ -144,6 +162,7 @@ internal sealed class CastCombatProfile
 				if (status.HasPublished(HostStates[i]) || i == 0 && p.HasBuff(Terraria.ID.BuffID.Wet)) statusMask |= 1 << (NativeStates.Length + i);
 			for (int i = 0; i < DamageModelRules.Effects.Length; i++) if (status.HasPublished(DamageModelRules.Effects[i])) effects |= 1 << i;
 			team = p.team; defense = p.statDefense; effectiveness = p.DefenseEffectiveness.Value; endurance = p.endurance;
+			magicPen = p.GetTotalArmorPenetration(DamageClass.Magic); summonPen = p.GetTotalArmorPenetration(DamageClass.Summon);
 			magic = Modifier.Of(p.GetTotalDamage(DamageClass.Magic)); summon = Modifier.Of(p.GetTotalDamage(DamageClass.Summon));
 		}
 		else if (actor is NpcProxy npc)
@@ -176,6 +195,7 @@ internal sealed class CastCombatProfile
 			float takenByPerks = EnemyPerkEffects.TakenMultiplier(actor, "projectile");
 			if (takenByPerks != 1) for (int i = 0; i < rates.Length; i++) if (DamageModelRules.Types[i] != "healing") rates[i] = takenByPerks;
 			defense = n.defense; taken = n.takenDamageMultiplier;
+			effectiveness = n.GetIncomingStrikeModifiers(DamageClass.Magic, 1).DefenseEffectiveness.Value;
 		}
 		else if (actor.First<MortalBehaviour>() != null)
 		{
@@ -183,7 +203,7 @@ internal sealed class CastCombatProfile
 			if (NaturalPropState.IsWorldOwned(actor)) flags |= Traits.WorldOwnedProp;
 		}
 		var data = new Data(flags, team, Damage.OwnerOf(actor)?.whoAmI ?? -1, Progression.Tier(), ward, effects, statusMask, defense, effectiveness, endurance, taken,
-			(float)NativeDamage.Units(actor), Damage.StrengthOfHost(actor.Host), bannerOffense, bannerDefense, magic, summon);
+			(float)NativeDamage.Units(actor), Damage.StrengthOfHost(actor.Host), bannerOffense, bannerDefense, magicPen, summonPen, magic, summon);
 		var coverage = Cells.Stains.ConditionCoverage(actor);
 		Span<int> stains = coverage.Length <= 128 ? stackalloc int[coverage.Length] : new int[coverage.Length];
 		int count = 0;
@@ -208,7 +228,8 @@ internal sealed class CastCombatProfile
 	{
 		var d = _data; w.Write((uint)d.Flags); w.Write((byte)d.Team); w.Write((short)d.Owner); w.Write((byte)d.Tier);
 		w.Write((ushort)d.Ward); w.Write((ushort)d.Effects); w.Write((byte)d.Status); w.Write(d.Defense); w.Write(d.Effectiveness); w.Write(d.Endurance); w.Write(d.Taken);
-		w.Write(d.Units); w.Write(d.SourceStrength); w.Write(d.BannerOffense); w.Write(d.BannerDefense); d.Magic.Write(w); d.Summon.Write(w);
+		w.Write(d.Units); w.Write(d.SourceStrength); w.Write(d.BannerOffense); w.Write(d.BannerDefense);
+		w.Write(d.MagicPenetration); w.Write(d.SummonPenetration); d.Magic.Write(w); d.Summon.Write(w);
 		w.Write((byte)((_rates == null ? 0 : 1) | (_stains == null ? 0 : 2)));
 		if (_rates != null) foreach (float v in _rates) w.Write(v);
 		if (_stains != null) {
@@ -219,7 +240,7 @@ internal sealed class CastCombatProfile
 	internal static CastCombatProfile Read(BinaryReader r)
 	{
 		var d = new Data((Traits)r.ReadUInt32(), r.ReadByte(), r.ReadInt16(), r.ReadByte(), r.ReadUInt16(), r.ReadUInt16(), r.ReadByte(),
-			F(r), F(r), F(r), F(r), F(r), F(r), F(r), F(r), Modifier.Read(r), Modifier.Read(r));
+			F(r), F(r), F(r), F(r), F(r), F(r), F(r), F(r), F(r), F(r), Modifier.Read(r), Modifier.Read(r));
 		if (d.Owner < -1 || d.Owner >= 255 || d.Tier > 8 || d.Units <= 0) throw new InvalidDataException("combat actor identity");
 		byte flags = r.ReadByte();
 		if ((flags & ~3) != 0) throw new InvalidDataException("combat sample flags");

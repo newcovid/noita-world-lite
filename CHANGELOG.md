@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.zh-CN.md)
 
+## Unreleased
+
+- Updated to multiplayer protocol `221` (adds server-authoritative Holy Mountain Perk Pouch container synchronization).
+- Terraria and modded enemy spell defense scaling and 15+1 channel armor penetration: spells, explosions, electric shock, and material contact against Terraria and third-party modded enemies now resolve target `NPC.HitModifiers` through `SpellDefenseRule` (defaulting to smooth `BalancedTerraria` scaling or optional `StrictVanilla`) alongside player Magic/Summon armor penetration and per-channel natural armor penetration, mirrored in local cast prediction; Noita creatures and bosses retain zero base defense.
+- Wand Editor collapse, third-party UI avoidance, and persistent dragging: added the `O` (`WandEditorToggle`) keybind to cycle open panel modes (`All -> HeldOnly -> Collapsed`) or toggle the closed quick-bar (with `ClosedQuickBarMode`), added draggable open panels and `Alt + Right-Click` closed quick-bar anchoring persisted per save, automatic avoidance of third-party UI panels and Calamity bars, and a reusable draggable window layout (`NoitaWindow`).
+- Holy Mountain Perk Pouch: added a unique non-stackable 8-slot accessory container crafted at a Loom or Anvil from Silk, Gold/Platinum Bars, and Fallen Stars (Shimmer decrafting disabled, max 1 equipped across vanilla and modded accessory slots), scaling active capacity `2..8` with world progression while preserving prefixes and over-cap slots non-destructively, adding per-slot suspend toggles (resetting `NO_WAND_EDITING` oath commitment), and synchronizing authoritatively across portable and server-side multiplayer characters.
+
 ## 0.6.8
 
 - Magic Storage, Master-mode boss summons, layered lighting, multiplayer wand editing, and teleport spell fixes: fixed Magic Storage exact wand and powder-pouch withdrawal matching and added bypass-deposit guards plus self-healing recovery for trapped managed flasks; added a clean `data.wak`-only Master-mode fallback when optional Nightmare scripts are absent and hardened multiplayer boss summon request timeouts and lifecycle cleanup; preserved additive and straight-alpha projectile glow (including modded weapons such as SHPC) under layered foreground lighting; eliminated multiplayer Wand UI spell-edit main-thread stutter with asynchronous custody checkpoints and dirty-slot synchronization; and fixed Small Teleport Bolt and sibling teleport spells to preserve impact-velocity wall/ceiling backoff, stay within playable world bounds, and synchronize reliably in multiplayer. Keeps multiplayer protocol `219`.

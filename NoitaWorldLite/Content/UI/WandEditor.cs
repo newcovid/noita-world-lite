@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using NoitaWorld.Content.Items;
 using NoitaWorld.Content.Perks;
 using NoitaWorld.Core.Data;
@@ -13,7 +14,9 @@ using ReLogic.Content;
 using Terraria;
 using Terraria.GameContent;
 using Terraria.GameContent.UI.Chat;
+using Terraria.GameInput;
 using Terraria.ID;
+using Terraria.Localization;
 using Terraria.ModLoader;
 using Terraria.UI;
 using Terraria.UI.Chat;
@@ -37,6 +40,7 @@ public sealed class WandEditor : ModSystem
 	public static WandUiLayoutResult LastLayout { get; private set; }
 	public static List<int> LastWandSlots { get; } = new();
 	public static List<int> LastStorageSlots { get; } = new();
+	internal static ModKeybind ToggleKeybind { get; private set; }
 
 	/// <summary>The hotbar slot of the wand last held: its card is the one kept when not all fit.</summary>
 	private static int _lastHeld = -1;
@@ -47,6 +51,47 @@ public sealed class WandEditor : ModSystem
 	private static UiRect? _chatKept;
 	private static (int W, int H) _chatScreen;
 	public static UiRect? LastChat => _chatKept;
+
+	private static WandUiLayoutResult _prevOpenLayout;
+	private static WandUiLayoutResult _prevClosedLayout;
+	private static bool _openDragging;
+	private static Point _openDragOffset;
+	private static bool _closedDragging;
+	private static Point _closedDragOffset;
+	private static Point _closedDragStartMouse;
+	private static long _lastAltRmbMs;
+	private const long DoubleAltRmbMs = 300;
+	private static readonly List<UiRect> CombinedObstacles = new();
+
+	public override void Load()
+	{
+		if (Main.dedServ)
+			return;
+		ToggleKeybind = LitePerkBindings.Register(Mod, "WandEditorToggle", "O");
+	}
+
+	public override void PostUpdateInput()
+	{
+		if (Main.dedServ || Hidden || Main.drawingPlayerChat || Main.editSign || Main.editChest || PlayerInput.WritingText)
+			return;
+		if (ToggleKeybind is { JustPressed: true })
+			HandleToggleTrigger();
+	}
+
+	internal static void HandleToggleTrigger()
+	{
+		if (Main.playerInventory) {
+			WandPanelMode next = UiStateStorage.WandOpen.PanelMode switch {
+				WandPanelMode.All => WandPanelMode.HeldOnly,
+				WandPanelMode.HeldOnly => WandPanelMode.Collapsed,
+				_ => WandPanelMode.All,
+			};
+			UiStateStorage.SetWandOpenMode(next);
+		}
+		else {
+			UiStateStorage.SetWandClosedCollapsed(!UiStateStorage.WandClosed.Collapsed);
+		}
+	}
 
 	public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
 	{
@@ -69,6 +114,10 @@ public sealed class WandEditor : ModSystem
 			}
 			if (!Hidden)
 				Draw(Main.spriteBatch, Main.LocalPlayer);
+			else {
+				_prevOpenLayout = null;
+				_prevClosedLayout = null;
+			}
 			WandGamepad.Sync(LastLayout);
 			return true;
 		}, InterfaceScaleType.UI));
@@ -79,8 +128,29 @@ public sealed class WandEditor : ModSystem
 		}, InterfaceScaleType.UI));
 	}
 
-	public override void Unload() => NoitaGui.Unload();
-	public override void OnWorldUnload() => LastStorageSlots.Clear();
+	public override void Unload()
+	{
+		ToggleKeybind = null;
+		_prevOpenLayout = null;
+		_prevClosedLayout = null;
+		_openDragging = false;
+		_closedDragging = false;
+		_lastAltRmbMs = 0;
+		CombinedObstacles.Clear();
+		ExternalUiObserver.Unload();
+		UiStateStorage.Unload();
+		NoitaGui.Unload();
+	}
+
+	public override void OnWorldUnload()
+	{
+		LastStorageSlots.Clear();
+		_prevOpenLayout = null;
+		_prevClosedLayout = null;
+		_openDragging = false;
+		_closedDragging = false;
+		_lastAltRmbMs = 0;
+	}
 
 	private static bool Hidden => Main.gameMenu || Main.LocalPlayer.dead || Main.LocalPlayer.ghost || !NoitaRuntime.Available
 		|| Main.hideUI || Main.ingameOptionsWindow || Main.inFancyUI || Main.mapFullscreen;
@@ -161,11 +231,43 @@ public sealed class WandEditor : ModSystem
 				wands.Add(w);
 				LastWandSlots.Add(i);
 			}
-		if (wands.Count == 0)
+		if (wands.Count == 0) {
+			_prevOpenLayout = null;
+			_prevClosedLayout = null;
 			return;
+		}
 		bool open = Main.playerInventory;
-		if (open)
+		var mouse = new Point(Main.mouseX, Main.mouseY);
+
+		if (open) {
+			if (_closedDragging) {
+				_closedDragging = false;
+				UiStateStorage.Save();
+			}
+			_prevClosedLayout = null;
 			UpdateStorageSlots(p);
+		}
+		else {
+			if (_openDragging) {
+				_openDragging = false;
+				UiStateStorage.Save();
+			}
+			_prevOpenLayout = null;
+
+			bool holdingWand = p.HeldItem?.ModItem is NoitaWand;
+			bool effectiveVisible = NoitaWorldConfig.ClosedQuickBarMode switch {
+				QuickBarVisibilityMode.Hidden => false,
+				QuickBarVisibilityMode.Auto => !UiStateStorage.WandClosed.Collapsed,
+				QuickBarVisibilityMode.HeldOnly => holdingWand && !UiStateStorage.WandClosed.Collapsed,
+				_ => true,
+			};
+			if (!effectiveVisible) {
+				_closedDragging = false;
+				_prevClosedLayout = null;
+				return;
+			}
+		}
+
 		if (p.HeldItem?.ModItem is NoitaWand)
 			_lastHeld = p.selectedItem;
 		if (!open || _chatScreen != (Main.screenWidth, Main.screenHeight))
@@ -173,17 +275,26 @@ public sealed class WandEditor : ModSystem
 		_chatScreen = (Main.screenWidth, Main.screenHeight);
 		if (open && ChatLines() is { } chat)
 			_chatKept = _chatKept is { } kept ? Union(kept, chat) : chat;
-		bool hidePanels = Main.recBigList || Main.CreativeMenu.Enabled && !Main.CreativeMenu.Blocked;
+
+		bool pouchContainsMouse = PerkPouchUI.ContainsMouse();
+		if (open)
+			HandleOpenInteraction(p, mouse, pouchContainsMouse);
+		else
+			HandleClosedInteraction(p, mouse, pouchContainsMouse);
+
+		bool hidePanels = Main.hairWindow || Main.clothesWindow || WandCraftInput.PreviewOpen || Main.recBigList || (Main.CreativeMenu.Enabled && !Main.CreativeMenu.Blocked);
+		WandPanelMode panelMode = open ? UiStateStorage.WandOpen.PanelMode : WandPanelMode.All;
+		bool needStats = open && !hidePanels && panelMode != WandPanelMode.Collapsed;
 		var rows = DrawStatRows;
 		rows.Clear();
-		if (open && !hidePanels) {
+		if (needStats) {
 			int backupManaMax = Math.Max(0, p.statManaMax2);
 			for (int i = 0; i < wands.Count; i++)
 				rows.Add(WandStatText.Rows(wands[i].State.Stats, NoitaRuntime.T, backupManaMax));
 		}
 		string wandsTitle = open ? NoitaRuntime.T("$hud_title_wands") : "";
 		string storageTitle = open ? NoitaRuntime.T("$hud_title_actionstorage") : "";
-		string noRoom = open ? Terraria.Localization.Language.GetTextValue("Mods.NoitaWorldLite.WandCardsNoRoom") : "";
+		string noRoom = open ? Language.GetTextValue("Mods.NoitaWorldLite.WandCardsNoRoom") : "";
 		var capacities = DrawCapacities;
 		var alwaysCasts = DrawAlwaysCasts;
 		capacities.Clear();
@@ -201,12 +312,31 @@ public sealed class WandEditor : ModSystem
 				if (ac > maxAlwaysCasts) maxAlwaysCasts = ac;
 			}
 		}
+
+		(int X, int Y)? customAnchor = null;
+		if (open && UiStateStorage.WandOpen.HasAnchor)
+			customAnchor = NoitaGui.FromNormalizedAnchor(UiStateStorage.WandOpen.AnchorX, UiStateStorage.WandOpen.AnchorY, Main.screenWidth, Main.screenHeight);
+		else if (!open && UiStateStorage.WandClosed.HasAnchor)
+			customAnchor = NoitaGui.FromNormalizedAnchor(UiStateStorage.WandClosed.AnchorX, UiStateStorage.WandClosed.AnchorY, Main.screenWidth, Main.screenHeight);
+
+		ExternalUiObserver.Observation external = ExternalUiObserver.Observe();
+		IReadOnlyList<UiRect> extraObstacles = external.Obstacles;
+		if (PerkPouchUI.IsOpen && PerkPouchUI.CurrentBounds is { } pouchBounds) {
+			CombinedObstacles.Clear();
+			if (external.Obstacles != null) {
+				for (int i = 0; i < external.Obstacles.Count; i++)
+					CombinedObstacles.Add(external.Obstacles[i]);
+			}
+			CombinedObstacles.Add(pouchBounds);
+			extraObstacles = CombinedObstacles;
+		}
+
 		int[] labelW = DrawLabelWidths, valueW = DrawValueWidths;
 		Array.Clear(labelW);
 		Array.Clear(valueW);
 		var (fontSize, pixelScale) = NoitaGui.WandTextSizes[0];
 		WandUiLayoutResult layout = Layout(fontSize, pixelScale);
-		if (open && !hidePanels) {
+		if (needStats) {
 			for (int i = 1; i < NoitaGui.WandTextSizes.Length && layout.Panels.Count < wands.Count; i++) {
 				var (smaller, pixels) = NoitaGui.WandTextSizes[i];
 				var candidate = Layout(smaller, pixels);
@@ -216,24 +346,53 @@ public sealed class WandEditor : ModSystem
 			}
 		}
 		LastLayout = layout;
-		var mouse = new Point(Main.mouseX, Main.mouseY);
+		if (open)
+			_prevOpenLayout = layout;
+		else
+			_prevClosedLayout = layout;
+
 		NoitaGui.Begin(sb, fontSize, pixelScale);
 		try {
+			if (open && layout.CollapsedBadgeRect is { } badge) {
+				NoitaGui.NinePiece(sb, WandUiFiles.Frame, badge);
+				NoitaGui.Text(sb, wandsTitle, layout.WandsTitle.X, layout.WandsTitle.Y, NoitaGui.Label);
+				bool btnHover = !pouchContainsMouse && layout.CollapseButtonRect is { } cbtn && cbtn.Contains(mouse.X, mouse.Y);
+				if (layout.CollapseButtonRect is { } cb)
+					NoitaGui.DrawHeaderButton(sb, cb, NoitaGui.WindowButtonGlyph.ExpandPlus, btnHover);
+				if (!pouchContainsMouse && badge.Contains(mouse.X, mouse.Y)) {
+					p.mouseInterface = true;
+					NoitaTooltip.ShowStatus(Language.GetTextValue("Mods.NoitaWorldLite.WandEditor.ModeCollapsed"));
+				}
+				return;
+			}
 			if (open && layout.QuickBoxes.Count > 0) {
 				NoitaGui.Text(sb, wandsTitle, layout.WandsTitle.X, layout.WandsTitle.Y, NoitaGui.Label);
+				if (layout.CollapseButtonRect is { } cbtn) {
+					bool btnHover = !pouchContainsMouse && cbtn.Contains(mouse.X, mouse.Y);
+					var glyph = layout.PanelMode == WandPanelMode.HeldOnly
+						? NoitaGui.WindowButtonGlyph.SingleBox
+						: NoitaGui.WindowButtonGlyph.CollapseMinus;
+					NoitaGui.DrawHeaderButton(sb, cbtn, glyph, btnHover);
+					if (btnHover) {
+						p.mouseInterface = true;
+						NoitaTooltip.ShowStatus(Language.GetTextValue("Mods.NoitaWorldLite.WandEditor.ToggleHint"));
+					}
+				}
+				if (!pouchContainsMouse && layout.HeaderRect is { } hdr && hdr.Contains(mouse.X, mouse.Y))
+					p.mouseInterface = true;
 				if (layout.Storage != null)
 					NoitaGui.Text(sb, storageTitle, layout.SpellsTitle.X, layout.SpellsTitle.Y, NoitaGui.Label);
 			}
-			DrawQuickBar(sb, p, layout, wands, open, mouse);
+			DrawQuickBar(sb, p, layout, wands, open, mouse, pouchContainsMouse);
 			if (open && layout.Storage is { } storage) {
 				NoitaGui.BarPanel(sb, storage);
-				if (storage.Contains(mouse.X, mouse.Y))
+				if (!pouchContainsMouse && storage.Contains(mouse.X, mouse.Y))
 					p.mouseInterface = true;
 				for (int j = 0; j < layout.StorageBoxes.Count; j++)
-					DrawStorageBox(sb, p, layout.StorageBoxes[j], LastStorageSlots[j], mouse);
+					DrawStorageBox(sb, p, layout.StorageBoxes[j], LastStorageSlots[j], mouse, pouchContainsMouse);
 			}
 			foreach (WandPanelLayout panel in layout.Panels)
-				DrawPanel(sb, p, panel, wands[panel.Wand], LastWandSlots[panel.Wand] == p.selectedItem, rows[panel.Wand], mouse, TextLine(pixelScale));
+				DrawPanel(sb, p, panel, wands[panel.Wand], LastWandSlots[panel.Wand] == p.selectedItem, rows[panel.Wand], mouse, TextLine(pixelScale), pouchContainsMouse);
 			if (layout.Note is { } note) {
 				List<string> lines = NoitaGui.Wrap(noRoom, note.W);
 				for (int i = 0; i < lines.Count; i++)
@@ -247,7 +406,7 @@ public sealed class WandEditor : ModSystem
 		WandUiLayoutResult Layout(float size, int pixels)
 		{
 			int TextWidth(string text) => NoitaGui.TextWidth(text, size, pixels);
-			if (open && !hidePanels)
+			if (needStats)
 				for (int k = 0; k < 8; k++) {
 					labelW[k] = TextWidth(rows[0][k].Label);
 					int maxV = 0;
@@ -266,7 +425,7 @@ public sealed class WandEditor : ModSystem
 				StorageTitleWidth = open ? TextWidth(storageTitle) : 0,
 				Capacities = capacities,
 				AlwaysCasts = alwaysCasts,
-				AlwaysCastsWidth = open && anyAlwaysCast
+				AlwaysCastsWidth = needStats && anyAlwaysCast
 					? WandUiLayout.Icon + TextWidth(NoitaRuntime.T("$inventory_alwayscasts")) + 2 * WandUiLayout.Gap +
 						maxAlwaysCasts * (WandUiLayout.Line + Px) - Px
 					: 0,
@@ -278,7 +437,89 @@ public sealed class WandEditor : ModSystem
 				ChestOpen = p.chest != -1 || Main.npcShop > 0,
 				Chat = _chatKept,
 				NoteLines = open ? w => PixelFont.Wrap(noRoom, w, TextWidth).Count : null,
+				CustomAnchor = customAnchor,
+				ExtraObstacles = extraObstacles,
+				ExternalModalOpen = external.ModalOpen,
+				PanelMode = panelMode,
 			});
+		}
+	}
+
+	private static void HandleOpenInteraction(Player p, Point mouse, bool blockMouse)
+	{
+		if (_openDragging) {
+			if (Main.mouseLeft) {
+				p.mouseInterface = true;
+				var (ax, ay) = NoitaGui.ToNormalizedAnchor(mouse.X - _openDragOffset.X, mouse.Y - _openDragOffset.Y, Main.screenWidth, Main.screenHeight);
+				UiStateStorage.UpdateWandOpenAnchorTransient(ax, ay);
+			}
+			else {
+				_openDragging = false;
+				UiStateStorage.Save();
+			}
+			return;
+		}
+		if (blockMouse || _prevOpenLayout is not { } prev)
+			return;
+		if (prev.CollapseButtonRect is { } btn && btn.Contains(mouse.X, mouse.Y)) {
+			p.mouseInterface = true;
+			if (Main.mouseLeft && Main.mouseLeftRelease) {
+				Main.mouseLeftRelease = false;
+				HandleToggleTrigger();
+			}
+			return;
+		}
+		if ((prev.CollapsedBadgeRect ?? prev.HeaderRect) is { } handle && handle.Contains(mouse.X, mouse.Y)) {
+			p.mouseInterface = true;
+			if (Main.mouseLeft && Main.mouseLeftRelease) {
+				Main.mouseLeftRelease = false;
+				_openDragging = true;
+				Point origin = prev.CollapsedBadgeRect is { } badge
+					? new Point(badge.X, badge.Y)
+					: prev.QuickBoxes.Count > 0 ? new Point(prev.QuickBar.X, prev.QuickBar.Y) : new Point(handle.X, handle.Y);
+				_openDragOffset = new Point(mouse.X - origin.X, mouse.Y - origin.Y);
+			}
+			else if (Main.mouseRight && Main.mouseRightRelease) {
+				Main.mouseRightRelease = false;
+				UiStateStorage.ResetWandOpenAnchor();
+			}
+		}
+	}
+
+	private static void HandleClosedInteraction(Player p, Point mouse, bool blockMouse)
+	{
+		if (_closedDragging) {
+			if (Main.mouseRight) {
+				p.mouseInterface = true;
+				Main.mouseRightRelease = false;
+				if (Math.Abs(mouse.X - _closedDragStartMouse.X) > 4 || Math.Abs(mouse.Y - _closedDragStartMouse.Y) > 4)
+					_lastAltRmbMs = 0;
+				var (ax, ay) = NoitaGui.ToNormalizedAnchor(mouse.X - _closedDragOffset.X, mouse.Y - _closedDragOffset.Y, Main.screenWidth, Main.screenHeight);
+				UiStateStorage.UpdateWandClosedAnchorTransient(ax, ay);
+			}
+			else {
+				_closedDragging = false;
+				UiStateStorage.Save();
+			}
+			return;
+		}
+		if (blockMouse || _prevClosedLayout is not { QuickBoxes.Count: > 0 } prev)
+			return;
+		bool altDown = Main.keyState.IsKeyDown(Keys.LeftAlt) || Main.keyState.IsKeyDown(Keys.RightAlt);
+		if (altDown && Main.mouseRight && Main.mouseRightRelease && prev.QuickBar.Contains(mouse.X, mouse.Y)) {
+			Main.mouseRightRelease = false;
+			p.mouseInterface = true;
+			long now = Environment.TickCount64;
+			if (_lastAltRmbMs > 0 && now - _lastAltRmbMs <= DoubleAltRmbMs) {
+				_lastAltRmbMs = 0;
+				UiStateStorage.ResetWandClosedAnchor();
+			}
+			else {
+				_lastAltRmbMs = now;
+				_closedDragging = true;
+				_closedDragStartMouse = mouse;
+				_closedDragOffset = new Point(mouse.X - prev.QuickBar.X, mouse.Y - prev.QuickBar.Y);
+			}
 		}
 	}
 
@@ -364,17 +605,17 @@ public sealed class WandEditor : ModSystem
 		look.DrawSprite(sb, at, Color.White, 0f, Vector2.Zero, scale);
 	}
 
-	private static void DrawQuickBar(SpriteBatch sb, Player p, WandUiLayoutResult layout, List<NoitaWand> wands, bool open, Point mouse)
+	private static void DrawQuickBar(SpriteBatch sb, Player p, WandUiLayoutResult layout, List<NoitaWand> wands, bool open, Point mouse, bool blockMouse)
 	{
 		// a screen with room for nothing (a window still being sized as a client joins) has no quick bar
 		if (layout.QuickBoxes.Count == 0)
 			return;
 		NoitaGui.BarPanel(sb, layout.QuickBar);
-		if (open && layout.QuickBar.Contains(mouse.X, mouse.Y))
+		if (open && !blockMouse && layout.QuickBar.Contains(mouse.X, mouse.Y))
 			p.mouseInterface = true;
 		for (int i = 0; i < layout.QuickBoxes.Count; i++) {
 			UiRect box = layout.QuickBoxes[i];
-			bool held = LastWandSlots[i] == p.selectedItem, hover = open && box.Contains(mouse.X, mouse.Y);
+			bool held = LastWandSlots[i] == p.selectedItem, hover = open && !blockMouse && box.Contains(mouse.X, mouse.Y);
 			if (held || hover)
 				NoitaGui.BoxSprite(sb, held ? WandUiFiles.QuickBoxSelected : WandUiFiles.QuickBoxHovered, box);
 			NoitaGui.BoxSprite(sb, WandUiFiles.QuickBox, box);
@@ -404,9 +645,9 @@ public sealed class WandEditor : ModSystem
 		}
 	}
 
-	private static void DrawStorageBox(SpriteBatch sb, Player p, UiRect box, int slot, Point mouse)
+	private static void DrawStorageBox(SpriteBatch sb, Player p, UiRect box, int slot, Point mouse, bool blockMouse)
 	{
-		bool hover = box.Contains(mouse.X, mouse.Y);
+		bool hover = !blockMouse && box.Contains(mouse.X, mouse.Y);
 		if (hover) {
 			p.mouseInterface = true;
 			// Process Terraria's own spell-card click before drawing the slot next to the updated cursor.
@@ -432,13 +673,13 @@ public sealed class WandEditor : ModSystem
 		}
 	}
 
-	private static void DrawPanel(SpriteBatch sb, Player p, WandPanelLayout panel, NoitaWand w, bool held, List<WandStatText.Row> rows, Point mouse, int line)
+	private static void DrawPanel(SpriteBatch sb, Player p, WandPanelLayout panel, NoitaWand w, bool held, List<WandStatText.Row> rows, Point mouse, int line, bool blockMouse)
 	{
 		NoitaGui.NinePiece(sb, held ? WandUiFiles.FrameSelected : WandUiFiles.Frame, panel.Frame);
-		if (panel.Frame.Contains(mouse.X, mouse.Y))
+		if (!blockMouse && panel.Frame.Contains(mouse.X, mouse.Y))
 			p.mouseInterface = true;
 		WandIcon(sb, w, panel.Sprite);
-		if (panel.Sprite.Contains(mouse.X, mouse.Y))
+		if (!blockMouse && panel.Sprite.Contains(mouse.X, mouse.Y))
 			NoitaTooltip.ShowWand(w);
 		int iconInset = (line - WandUiLayout.Line) / 2 + Px;
 		foreach (var (k, iconX, labelX, valueX, y) in panel.Stats) {
@@ -457,7 +698,7 @@ public sealed class WandEditor : ModSystem
 				var r = new UiRect(x, ac.Y + iconInset - Px, WandUiLayout.Line, WandUiLayout.Line);
 				if (NoitaGui.Tex(SpellItem.IconPath(a)) is { } icon)
 					sb.Draw(icon, new Rectangle(r.X, r.Y, r.W, r.H), Color.White);
-				if (r.Contains(mouse.X, mouse.Y))
+				if (!blockMouse && r.Contains(mouse.X, mouse.Y))
 					NoitaTooltip.ShowSpell(a, -1);
 				x += r.W + Px;
 			}
@@ -465,12 +706,12 @@ public sealed class WandEditor : ModSystem
 		long frame = NoitaWand.Frame;
 		WandState shown = w.DisplayState(ref frame);
 		for (int k = 0; k < panel.Slots.Count && k < shown.Slots.Length; k++)
-			DrawSlot(sb, p, w, k, shown.Slots[k], panel.Slots[k], mouse);
+			DrawSlot(sb, p, w, k, shown.Slots[k], panel.Slots[k], mouse, blockMouse);
 	}
 
-	private static void DrawSlot(SpriteBatch sb, Player p, NoitaWand w, int k, WandSlot slot, UiRect r, Point mouse)
+	private static void DrawSlot(SpriteBatch sb, Player p, NoitaWand w, int k, WandSlot slot, UiRect r, Point mouse, bool blockMouse)
 	{
-		bool hover = r.Contains(mouse.X, mouse.Y);
+		bool hover = !blockMouse && r.Contains(mouse.X, mouse.Y);
 		NoitaGui.BoxSprite(sb, hover && slot == null ? WandUiFiles.FullBoxHighlight : WandUiFiles.FullBox, r);
 		ActionInfo action = slot == null ? null : NoitaRuntime.Catalog?[slot.ActionId];
 		int uses = slot == null ? -1 : p.GetModPlayer<LitePerkPlayer>().DisplayedSpellUses(action, slot.UsesRemaining);

@@ -152,6 +152,15 @@ Items: {
 		DisplayName: 女巫长袍
 		Tooltip: 一身沾着洞穴灰尘的紫色长袍。显示外观时，化身寻道女巫米娜。
 	}
+
+	PerkPouchItem: {
+		DisplayName: 圣山天赋袋
+		Tooltip:
+			'''
+			可放入至多 8 项饰品类天赋（随世界进度启用 2–8 格），同角色只能装备一个。
+			支持单槽暂停并保留袋内天赋原有词缀。
+			'''
+	}
 }
 
 Configs: {
@@ -186,6 +195,11 @@ Configs: {
 		NativeStatusSidebar: {
 			Label: Noita 右侧状态栏
 			Tooltip: 在屏幕右侧显示污渍、饱食度、摄入状态和生效的天赋，悬停图标查看详情。
+		}
+
+		ClosedQuickBarMode: {
+			Label: 关闭背包时的法杖快捷栏
+			Tooltip: 控制未打开背包时屏幕上方是否显示法杖快捷栏；仍可用快捷键临时收起或展开。
 		}
 
 		NativePotionFill: {
@@ -473,6 +487,11 @@ Configs: {
 			Tooltip: 大师难度下，自然生成的 Noita 敌怪有概率携带随机天赋或法杖。
 		}
 
+		SpellDefenseRule: {
+			Label: 法术护甲结算
+			Tooltip: 控制 Noita 法术命中带有面板防御的泰拉及模组敌怪时的护甲结算曲线；各伤害通道自带对应比例的自然穿甲。Noita 生物始终维持零面板防御。
+		}
+
 		NativeBiomeGameplay: {
 			Label: Noita 群系玩法
 			Tooltip: 启用对应的 Noita 区域规则（如猩红地块的治疗限制），需重载模组生效。
@@ -560,12 +579,52 @@ Configs: {
 			Tooltip: ""
 		}
 	}
+
+	SpellDefenseMode: {
+		Tooltip: ""
+
+		BalancedTerraria: {
+			Label: 平滑穿甲（推荐）
+			Tooltip: 低伤或高护甲区间采用平滑护甲曲线，保留至少 20% 税前伤害；当单次伤害达到有效防御减免的两倍以上时过渡为常规减算。
+		}
+
+		StrictVanilla: {
+			Label: 严格原版减算
+			Tooltip: 直接套用泰拉原版护甲减算公式，同时保留角色法术穿透与各法术通道的百分比自然穿甲。
+		}
+	}
+
+	QuickBarVisibilityMode: {
+		Tooltip: ""
+
+		Auto: {
+			Label: 自动显示（默认）
+			Tooltip: 快捷栏中有法杖时显示。
+		}
+
+		HeldOnly: {
+			Label: 仅手持法杖时
+			Tooltip: 仅在手持法杖时显示关闭背包后的快捷栏。
+		}
+
+		Hidden: {
+			Label: 始终隐藏
+			Tooltip: 关闭背包时隐藏法杖快捷栏，打开背包仍可编辑。
+		}
+	}
 }
 
 Death.OwnSpell: "{0}死在了自己的法术下。"
 SpellsRefreshed: ✦ 晨光破晓，限次法术已再度充盈。
 FirstTip: 打开背包即可编排快捷栏中的魔杖。耗尽的限次法术会在每个黎明重新充盈。
 WandCardsNoRoom: 屏幕空间不足，无法展开魔杖编辑栏，请适当调低界面缩放。
+
+WandEditor: {
+	ModeAll: 魔杖栏：显示全部（左键拖拽标题栏，右键重置位置）
+	ModeHeldOnly: 魔杖栏：仅手持魔杖（左键拖拽标题栏，右键重置位置）
+	ModeCollapsed: 魔杖栏：已折叠（点击按钮展开，左键拖拽，右键重置位置）
+	ToggleHint: 切换魔杖界面（全部 / 仅手持 / 折叠）
+}
 
 Gamepad: {
 	Take: 取出 / 放入
@@ -961,6 +1020,31 @@ PerkState: {
 	Inactive: 未生效
 	Satiety: 饱食度 {0}%
 	MorePerks: 另有 {0} 项
+}
+
+PerkPouch: {
+	Title: 圣山天赋袋
+	CapacityLine: 已启用：{0} / {1}（总容量 {2}）
+	OverCapTooltip: 另有 {0} 项天赋超出当前阶段上限（仅可取出）。
+	SlotActiveShort: 生效中
+	SlotSuspendedShort: 已暂停
+	SlotOverCapShort: 超限未生效
+	OpenHint: 背包或功能饰品栏中右键点击可打开界面。
+	CloseHint: 关闭天赋袋界面
+	HeaderDragHint: 左键拖拽移动窗口，右键重置位置。
+	EmptySlotTitle: 空天赋槽
+	EmptySlotDesc: 左键点击放入饰品类天赋，或在背包中按住 Shift 左键快速放入。
+	OverCapSlotTitle: 超出当前上限
+	OverCapSlotDesc: 击败更强 Boss 解锁更多槽位后方可放入；已有天赋将安全保留并可随时取出。
+	SlotActiveDesc: 状态：生效中（左键替换/拿取，右键或 Shift+左键收回背包）
+	SlotSuspendedDesc: 状态：已暂停（不会生效，左键替换/拿取，右键或 Shift+左键收回背包）
+	SlotOverCapDesc: 状态：超出当前上限，未生效（仅可取出）
+	ToggleOn: 启用
+	ToggleOff: 暂停
+	SuspendTitle: 暂停此天赋
+	ResumeTitle: 启用此天赋
+	SuspendHint: 左键点击切换此槽位是否生效。
+	InventoryFull: 背包空间不足，无法收回天赋。
 }
 
 BossSummon: {

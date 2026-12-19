@@ -404,10 +404,11 @@ internal sealed partial class OwnerSpellWorld : SpellWorld
 			}
 			else {
 				bool tip=projectile?.Entity?.FilePath==VerletPhysicsBehaviour.RevengeTentacle;
-				if (owner!=null && !tip) points=owner.Combat.ClassDamage(points,false);
+				if (owner!=null && !tip) points=owner.Combat.ClassDamage(points,summon);
 				bool authored=native && (projectile is ProjectileBehaviour || blow?.IncludesExplosion==true);
 				if (!authored) points=Math.Max(1,(float)Math.Round(points));
-				delta=profile.NpcImpact(points,critical,authored,owner!=null,playerSpell || Damage.IsPlayerProjectile(projectile))/profile.Units;
+				float channelPen=blow?.ChannelPenetration??SpellDefenseRules.ChannelPenetration(type);
+				delta=profile.NpcImpact(points,critical,authored,owner!=null,owner?.Combat,summon,channelPen,NoitaWorldConfig.SpellDefenseRule)/profile.Units;
 				uncertain=!authored && !tip || profile.Has(CastCombatProfile.Traits.ForeignNpc);
 			}
 		}
