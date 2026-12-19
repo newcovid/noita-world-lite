@@ -21,6 +21,7 @@ public sealed class NoitaShops : GlobalNPC
 		int tier = Progression.Tier();
 		var source = LiteAcquisition.Match("shop", npc.Center, shopNpc: npc.type);
 		int slot = 0;
+		LiteSpellEntry extraEntry = null;
 		if (source != null) {
 			var entries = LiteAcquisition.Rules.GetShopStock(source.Id, tier, Main.moonPhase);
 			var extra = Main.LocalPlayer.GetModPlayer<LitePerkPlayer>().Has("EXTRA_SHOP_ITEM")
@@ -28,7 +29,7 @@ public sealed class NoitaShops : GlobalNPC
 			if (extra is { Count: > 0 }) {
 				var unlisted = extra.Where(card => !entries.Any(onShelf => onShelf.Id == card.Id)).ToArray();
 				IReadOnlyList<LiteSpellEntry> candidates = unlisted.Length > 0 ? unlisted : extra;
-				entries = entries.Append(candidates[Main.moonPhase % candidates.Count]).ToArray();
+				extraEntry = candidates[Main.moonPhase % candidates.Count];
 			}
 			// tML represents reserved slots with air and leaves the last slot open for these vanilla shops.
 			foreach (var entry in entries) {
@@ -57,6 +58,14 @@ public sealed class NoitaShops : GlobalNPC
 				while (slot < items.Length - 1 && items[slot] != null) slot++;
 				if (slot < items.Length - 1)
 					items[slot++] = wandItem;
+			}
+		}
+		if (extraEntry != null && source != null) {
+			while (slot < items.Length - 1 && items[slot] != null) slot++;
+			if (slot < items.Length - 1 && Progression.SpellItemFor(extraEntry.Id) is { ModItem: SpellItem extraSpell } extraCard) {
+				extraCard.shopCustomPrice = extraEntry.Routes.Single(route => route.Source == source.Id).PriceCopper;
+				extraSpell.LimitedShopStock = true;
+				items[slot++] = extraCard;
 			}
 		}
 	}

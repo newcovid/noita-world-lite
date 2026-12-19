@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NoitaWorld.Content.Items;
+using NoitaWorld.Core.Lite;
 using NoitaWorld.Core.Multiplayer;
 using NoitaWorld.Core.Wand;
 using Terraria;
@@ -19,7 +20,7 @@ internal static class PerkWandCraft
 			current.State.Slots.Length != current.State.Stats.Capacity)
 			return false;
 		string perk = token.Route.Id;
-		alwaysCastFull = perk == "ALWAYS_CAST" && current.State.Stats.AlwaysCasts.Count >= 4;
+		alwaysCastFull = perk == "ALWAYS_CAST" && current.State.Stats.AlwaysCasts.Count >= WandProgressionRules.MaxCraftedAlwaysCasts;
 		if (alwaysCastFull) return false;
 
 		Item copy = current.Item.Clone();
@@ -55,8 +56,12 @@ internal static class PerkWandCraft
 				result.PerkUpgrades |= SpeedUpgrade;
 				break;
 			case "EXTRA_SLOTS":
-				if (stats.Capacity >= 25) return false;
-				Resize(state, Math.Min(25, stats.Capacity + rng.Next(1, 4)));
+				int slotCap = WandProgressionRules.StageSlotCap(Progression.Tier());
+				if (WandProgressionRules.ExtraSlotsUpgradeCount(result.PerkUpgrades) >= WandProgressionRules.MaxExtraSlotsUpgradesPerWand ||
+					stats.Capacity >= slotCap)
+					return false;
+				Resize(state, Math.Min(slotCap, stats.Capacity + WandProgressionRules.ExtraSlotsPerUpgrade));
+				result.PerkUpgrades = WandProgressionRules.WithAddedExtraSlotsUpgrade(result.PerkUpgrades);
 				break;
 			default:
 				return false;

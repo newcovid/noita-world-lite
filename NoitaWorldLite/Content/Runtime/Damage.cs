@@ -386,8 +386,11 @@ public static class Damage
 			modifiers.ScalingArmorPenetration.Value,
 			modifiers.ArmorPenetration.Value,
 			modifiers.DefenseEffectiveness.Value);
-		if (preDefense > 0f && effectiveDefense > 0f && preDefense < 2f * effectiveDefense)
+		float threshold = SpellDefenseRules.TransitionThreshold(effectiveDefense);
+		if (preDefense > 0f && effectiveDefense > 0f && preDefense < threshold) {
 			modifiers.DefenseEffectiveness *= SpellDefenseRules.ComputeEffectivenessScale(preDefense, effectiveDefense);
+			modifiers.DamageVariationScale *= SpellDefenseRules.ComputeSlope(preDefense, effectiveDefense);
+		}
 	}
 
 	internal static int StrikeNative(NPC npc, float amount, Player owner, int direction, bool crit, float knockback, bool variation,

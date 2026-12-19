@@ -38,6 +38,8 @@ internal sealed class LiteBossSummonItem(LiteItemEntry entry, LiteEnemyRegistry.
 		Item.useTime = Item.useAnimation = 30;
 		Item.noMelee = true;
 		Item.rare = entry.MinTier switch {
+			<= 3 => ItemRarityID.Orange,
+			4 => ItemRarityID.LightRed,
 			5 => ItemRarityID.Pink,
 			6 => ItemRarityID.Lime,
 			7 => ItemRarityID.Yellow,

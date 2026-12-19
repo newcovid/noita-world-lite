@@ -286,15 +286,15 @@
       "id": "flask_concentrated_mana",
       "material": "magic_liquid_mana_regeneration",
       "amount": 1000,
-      "minTier": 3,
+      "minTier": 4,
       "noteZh": "盛满汇聚法力的瓶子，大幅加速法杖回蓝，并能腐蚀金属、转化清水。",
       "noteEn": "A full flask of concentrated mana that rapidly recharges wand mana, melts metal, and converts water.",
       "recipe": {
         "station": "AlchemyTable",
         "ingredients": [
-          { "item": "ManaRegenerationPotion", "stack": 1 },
-          { "item": "FallenStar", "stack": 5 },
-          { "item": "Bone", "stack": 5 }
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "CrystalShard", "stack": 5 },
+          { "item": "SoulofLight", "stack": 3 }
         ]
       }
     },
@@ -538,7 +538,7 @@
       "shopNpc": "Wizard",
       "maxStock": 2,
       "entries": [
-        { "id": "shop_wizard_mana", "material": "magic_liquid_mana_regeneration", "amount": 1000, "minTier": 4, "priceCopper": 25000 },
+        { "id": "shop_wizard_mana", "material": "magic_liquid_mana_regeneration", "amount": 1000, "minTier": 5, "priceCopper": 80000 },
         { "id": "shop_wizard_berserk", "material": "magic_liquid_berserk", "amount": 1000, "minTier": 4, "priceCopper": 25000 },
         { "id": "shop_wizard_unstable_tp", "material": "magic_liquid_unstable_teleportation", "amount": 1000, "minTier": 4, "priceCopper": 20000 },
         { "id": "shop_wizard_tp", "material": "magic_liquid_teleportation", "amount": 1000, "minTier": 4, "priceCopper": 35000 },

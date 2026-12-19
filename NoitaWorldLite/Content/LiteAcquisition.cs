@@ -272,10 +272,48 @@ public sealed class LiteAcquisition : ModSystem
 
 	internal static Item NativeWand(GeneratedWand native, NoitaEntity entity)
 	{
-		if (entity?.HasTag(BlockedTag) == true) return null;
-		var item = NoitaWand.Create(native, Progression.Tier(), id => NativeAllowed(id, entity));
-		((NoitaWand)item.ModItem).LiteSource = NativeSource(entity);
+		if (native == null || entity?.HasTag(BlockedTag) == true) return null;
+		int stage = Progression.Tier();
+		string sourceId = NativeSource(entity);
+		if (entity?.HasTag(AcquiredTag) != true &&
+			sourceId != null &&
+			Rules.Sources.TryGetValue(sourceId, out var source) &&
+			source.Kind == "boss") {
+			int maxLevel = Progression.BossLevel(Math.Max(stage, source.RewardTier));
+			if (native.Level > maxLevel && NoitaRuntime.Available && NoitaRuntime.Catalog != null)
+				native = ClampNativeBossWand(native, entity, maxLevel);
+		}
+		var item = NoitaWand.Create(native, stage, id => NativeAllowed(id, entity));
+		((NoitaWand)item.ModItem).LiteSource = sourceId;
 		return item;
+	}
+
+	private static GeneratedWand ClampNativeBossWand(GeneratedWand native, NoitaEntity entity, int maxLevel)
+	{
+		uint worldSeed = unchecked((uint)Main.worldID);
+		int ngPlus = Difficulty.Mode == NoitaDifficultyMode.NewGamePlus ? 1 : 0;
+		double sx = entity.X + entity.Id * 17d;
+		double sy = entity.Y + entity.Id * 31d;
+		GeneratedWand clamped = ProceduralWandBuilder.Generate(
+			Core.Lua.WandSpriteScript.Specs(NoitaRuntime.Vfs),
+			NoitaRuntime.Catalog,
+			worldSeed,
+			maxLevel,
+			better: true,
+			sx,
+			sy,
+			ngPlus,
+			forceUnshuffle: !native.Stats.Shuffle,
+			populateCards: false);
+		if (clamped == null) return native;
+		clamped.Stats.AlwaysCasts.AddRange(native.Stats.AlwaysCasts);
+		for (int i = 0; i < native.Spells.Count && clamped.Spells.Count < clamped.Stats.Capacity; i++) {
+			string spellId = native.Spells[i];
+			if (!NativeAllowed(spellId, entity)) continue;
+			clamped.Spells.Add(spellId);
+			if (i < native.SpellUses.Count) clamped.SpellUses.Add(native.SpellUses[i]);
+		}
+		return clamped;
 	}
 
 	internal static void MarkNightmareWand(NoitaEntity wand)

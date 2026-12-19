@@ -585,7 +585,7 @@ Configs: {
 
 		BalancedTerraria: {
 			Label: Balanced Terraria (Recommended)
-			Tooltip: Uses a smooth armor curve when pre-defense damage is below twice the effective armor mitigation, preserving at least 20% damage, and transitions smoothly to standard subtraction above that threshold.
+			Tooltip: Resolves light hits against high armor via a smooth super-quadratic curve with matching damage-variation scaling so flat damage and armor penetration scale cleanly, transitioning seamlessly to standard subtraction once pre-defense damage reaches 5/3 of effective armor mitigation.
 		}
 
 		StrictVanilla: {

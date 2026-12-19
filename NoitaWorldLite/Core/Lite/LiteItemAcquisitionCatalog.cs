@@ -61,7 +61,7 @@ public sealed class LiteItemAcquisitionCatalog
 				throw new InvalidDataException("Invalid Lite item acquisition entry: " + item.Id);
 			if (item.Category == "boss_summon"
 				? item.ModItem.Length == 0 || item.EntityFile.Length != 0 || string.IsNullOrWhiteSpace(item.BossEncounter) ||
-					item.MinTier is < 5 or > 8 || item.Recipe == null || item.NameZh.Length == 0 || item.NameEn.Length == 0 ||
+					item.MinTier is < 3 or > 8 || item.Recipe == null || item.NameZh.Length == 0 || item.NameEn.Length == 0 ||
 					!encounters.Add(item.BossEncounter)
 				: item.BossEncounter != "" || item.MinTier != 0)
 				throw new InvalidDataException("Invalid Lite boss summon entry: " + item.Id);

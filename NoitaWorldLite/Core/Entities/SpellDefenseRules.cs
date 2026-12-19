@@ -8,7 +8,11 @@ namespace NoitaWorld.Core.Entities;
 /// </summary>
 public static class SpellDefenseRules
 {
-	public const float MinDamageFraction = 0.20f;
+	public const float ConvexExponent = 2.5f;
+	public const float TransitionFactor = 5f / 3f;
+
+	public static float TransitionThreshold(float effectiveDefense) =>
+		float.IsFinite(effectiveDefense) && effectiveDefense > 0f ? TransitionFactor * effectiveDefense : 0f;
 
 	public static float ChannelPenetration(string damageType) => NewGamePlusRules.TypeName(damageType) switch {
 		"explosion" or "ice" or "fire" or "physics_hit" => 0.25f,
@@ -83,15 +87,31 @@ public static class SpellDefenseRules
 		if (!float.IsFinite(preDefenseDamage) || preDefenseDamage <= 0f)
 			return 0f;
 		float mitigation = float.IsFinite(effectiveDefense) && effectiveDefense > 0f ? effectiveDefense : 0f;
-		if (!smooth || mitigation <= 0f || preDefenseDamage >= 2f * mitigation)
+		float threshold = TransitionThreshold(mitigation);
+		if (!smooth || mitigation <= 0f || preDefenseDamage >= threshold)
 			return MathF.Max(0f, preDefenseDamage - mitigation);
-		return MathF.Max(MinDamageFraction * preDefenseDamage, preDefenseDamage * preDefenseDamage / (4f * mitigation));
+		float ratio = preDefenseDamage / threshold;
+		return 0.4f * preDefenseDamage * ratio * MathF.Sqrt(ratio);
+	}
+
+	public static float ComputeSlope(float preDefenseDamage, float effectiveDefense)
+	{
+		if (!float.IsFinite(preDefenseDamage) || !float.IsFinite(effectiveDefense) || effectiveDefense <= 0f)
+			return 1f;
+		if (preDefenseDamage <= 0f)
+			return 0f;
+		float threshold = TransitionThreshold(effectiveDefense);
+		if (preDefenseDamage >= threshold)
+			return 1f;
+		float ratio = preDefenseDamage / threshold;
+		return Math.Clamp(ratio * MathF.Sqrt(ratio), 0f, 1f);
 	}
 
 	public static float ComputeEffectivenessScale(float preDefenseDamage, float effectiveDefense)
 	{
+		float threshold = TransitionThreshold(effectiveDefense);
 		if (!float.IsFinite(preDefenseDamage) || !float.IsFinite(effectiveDefense) ||
-			preDefenseDamage <= 0f || effectiveDefense <= 0f || preDefenseDamage >= 2f * effectiveDefense)
+			preDefenseDamage <= 0f || effectiveDefense <= 0f || preDefenseDamage >= threshold)
 			return 1f;
 		float target = ResolvePreDefenseTarget(preDefenseDamage, effectiveDefense, smooth: true);
 		float delta = preDefenseDamage - target;

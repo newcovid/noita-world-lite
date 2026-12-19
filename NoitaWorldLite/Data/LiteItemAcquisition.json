@@ -394,25 +394,25 @@
       "modItem": "BossSummon_boss_limbs",
       "category": "boss_summon",
       "bossEncounter": "boss_limbs",
-      "minTier": 5,
+      "minTier": 3,
       "nameZh": "金字塔魔印",
       "nameEn": "Pyramid Sigil",
-      "noteZh": "击败任意机械 Boss 后，于沙漠地表唤出金字塔之主。不可微光分解。",
-      "noteEn": "Summons the Pyramid Boss on the Desert surface after any mechanical boss. Cannot be decrafted in Shimmer.",
+      "noteZh": "击败骷髅王后，于沙漠地表唤出金字塔之主。不可微光分解。",
+      "noteEn": "Summons the Pyramid Boss on the Desert surface after Skeletron. Cannot be decrafted in Shimmer.",
       "recipe": {
-        "station": "MythrilAnvil",
+        "station": "Anvils",
         "ingredients": [
-          {
-            "item": "HallowedBar",
-            "stack": 6
-          },
           {
             "item": "SandBlock",
             "stack": 30
           },
           {
             "item": "Bone",
-            "stack": 15
+            "stack": 20
+          },
+          {
+            "item": "FallenStar",
+            "stack": 5
           }
         ]
       }
@@ -478,16 +478,16 @@
       "modItem": "BossSummon_boss_pit",
       "category": "boss_summon",
       "bossEncounter": "boss_pit",
-      "minTier": 6,
+      "minTier": 5,
       "nameZh": "鉴杖魔印",
       "nameEn": "Connoisseur Sigil",
-      "noteZh": "击败世纪之花后，于腐化或猩红洞穴唤出鉴杖者。不可微光分解。",
-      "noteEn": "Summons the Wand Connoisseur in Corruption or Crimson caverns after Plantera. Cannot be decrafted in Shimmer.",
+      "noteZh": "击败任意机械 Boss 后，于腐化或猩红洞穴唤出鉴杖者。不可微光分解。",
+      "noteEn": "Summons the Wand Connoisseur in Corruption or Crimson caverns after any mechanical boss. Cannot be decrafted in Shimmer.",
       "recipe": {
         "station": "MythrilAnvil",
         "ingredients": [
           {
-            "item": "ChlorophyteBar",
+            "item": "HallowedBar",
             "stack": 6
           },
           {

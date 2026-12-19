@@ -1019,8 +1019,8 @@
       ],
       "npcTypes": [],
       "itemTypes": [],
-      "minTier": 5,
-      "rewardTier": 5,
+      "minTier": 3,
+      "rewardTier": 3,
       "priority": 100,
       "chance": 1,
       "minCount": 3,
@@ -1076,8 +1076,8 @@
       ],
       "npcTypes": [],
       "itemTypes": [],
-      "minTier": 6,
-      "rewardTier": 6,
+      "minTier": 5,
+      "rewardTier": 5,
       "priority": 100,
       "chance": 1,
       "minCount": 3,
@@ -1805,7 +1805,7 @@
       "minCount": 3,
       "maxCount": 3,
       "wandChance": 0.0,
-      "minTier": 0,
+      "minTier": 2,
       "rewardTier": 0,
       "priority": 10,
       "shopNpc": "DyeTrader"
@@ -1835,7 +1835,7 @@
       "minCount": 1,
       "maxCount": 1,
       "wandChance": 0.0,
-      "minTier": 0,
+      "minTier": 2,
       "rewardTier": 0,
       "priority": 10,
       "station": "WorkBenches"
@@ -1850,7 +1850,7 @@
       "minCount": 1,
       "maxCount": 1,
       "wandChance": 0.0,
-      "minTier": 3,
+      "minTier": 4,
       "rewardTier": 0,
       "priority": 10,
       "station": "Anvils"
@@ -1880,7 +1880,7 @@
       "minCount": 1,
       "maxCount": 1,
       "wandChance": 0.0,
-      "minTier": 3,
+      "minTier": 4,
       "rewardTier": 0,
       "priority": 10,
       "station": "AlchemyTable"
@@ -2237,36 +2237,23 @@
     {
       "id": "LIGHT_BULLET_TRIGGER",
       "theme": "触发与延时",
-      "tier": 0,
+      "tier": 1,
       "routes": [
         {
           "source": "boss_eye",
           "weight": 3
         },
         {
-          "source": "enemy_undead",
-          "weight": 3
-        },
-        {
-          "source": "enemy_region_forest",
-          "weight": 3
-        },
-        {
-          "source": "chest_forest",
-          "weight": 3
-        },
-        {
-          "source": "chest_dungeon",
-          "weight": 3
-        },
-        {
           "source": "crate_wood",
-          "weight": 3
+          "weight": 2
         },
         {
-          "source": "shop_merchant",
-          "weight": 1,
-          "priceCopper": 15000
+          "source": "enemy_miner",
+          "weight": 2
+        },
+        {
+          "source": "enemy_region_cave",
+          "weight": 2
         }
       ]
     },
@@ -2345,6 +2332,10 @@
         {
           "source": "enemy_region_hell",
           "weight": 1
+        },
+        {
+          "source": "chest_dungeon",
+          "weight": 2
         }
       ]
     },
@@ -2706,6 +2697,22 @@
         {
           "source": "crate_jungle",
           "weight": 2
+        },
+        {
+          "source": "chest_dungeon",
+          "weight": 3
+        },
+        {
+          "source": "chest_desert",
+          "weight": 2
+        },
+        {
+          "source": "enemy_desert",
+          "weight": 2
+        },
+        {
+          "source": "enemy_region_desert",
+          "weight": 2
         }
       ]
     },
@@ -3010,6 +3017,18 @@
         },
         {
           "source": "enemy_region_forest",
+          "weight": 2
+        },
+        {
+          "source": "chest_desert",
+          "weight": 2
+        },
+        {
+          "source": "enemy_desert",
+          "weight": 2
+        },
+        {
+          "source": "enemy_region_desert",
           "weight": 2
         }
       ]
@@ -3563,7 +3582,7 @@
     {
       "id": "LASER_EMITTER_CUTTER",
       "theme": "激光与机械",
-      "tier": 3,
+      "tier": 4,
       "routes": [
         {
           "source": "boss_mech",
@@ -3580,13 +3599,17 @@
         {
           "source": "crate_dungeon",
           "weight": 1
+        },
+        {
+          "source": "enemy_hallow",
+          "weight": 1
         }
       ]
     },
     {
       "id": "DIGGER",
       "theme": "采掘与岩土",
-      "tier": 0,
+      "tier": 1,
       "routes": [
         {
           "source": "enemy_miner",
@@ -3594,10 +3617,6 @@
         },
         {
           "source": "enemy_desert",
-          "weight": 3
-        },
-        {
-          "source": "chest_desert",
           "weight": 3
         },
         {
@@ -3617,7 +3636,7 @@
     {
       "id": "POWERDIGGER",
       "theme": "采掘与岩土",
-      "tier": 2,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_miner",
@@ -3644,7 +3663,7 @@
     {
       "id": "CHAINSAW",
       "theme": "采掘与岩土",
-      "tier": 1,
+      "tier": 2,
       "routes": [
         {
           "source": "enemy_miner",
@@ -3671,7 +3690,7 @@
     {
       "id": "LUMINOUS_DRILL",
       "theme": "激光与机械",
-      "tier": 1,
+      "tier": 2,
       "routes": [
         {
           "source": "boss_mech",
@@ -3694,7 +3713,7 @@
     {
       "id": "LASER_LUMINOUS_DRILL",
       "theme": "激光与机械",
-      "tier": 2,
+      "tier": 3,
       "routes": [
         {
           "source": "boss_mech",
@@ -4140,24 +4159,7 @@
       "tier": 0,
       "routes": [
         {
-          "source": "enemy_undead",
-          "weight": 1
-        },
-        {
-          "source": "chest_forest",
-          "weight": 1
-        },
-        {
           "source": "crate_wood",
-          "weight": 1
-        },
-        {
-          "source": "shop_merchant",
-          "weight": 1,
-          "priceCopper": 10000
-        },
-        {
-          "source": "enemy_region_forest",
           "weight": 1
         },
         {
@@ -5041,7 +5043,7 @@
     {
       "id": "MIST_RADIOACTIVE",
       "theme": "酸与毒",
-      "tier": 2,
+      "tier": 3,
       "disableDecraft": true,
       "routes": [
         {
@@ -5075,7 +5077,7 @@
     {
       "id": "MIST_ALCOHOL",
       "theme": "蘑菇与发酵",
-      "tier": 2,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_mushroom",
@@ -5090,7 +5092,7 @@
     {
       "id": "MIST_SLIME",
       "theme": "黏液",
-      "tier": 0,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_slime",
@@ -5099,13 +5101,17 @@
         {
           "source": "boss_slime",
           "weight": 1
+        },
+        {
+          "source": "enemy_dungeon",
+          "weight": 1
         }
       ]
     },
     {
       "id": "MIST_BLOOD",
       "theme": "血液",
-      "tier": 2,
+      "tier": 3,
       "disableDecraft": true,
       "routes": [
         {
@@ -5234,7 +5240,7 @@
     {
       "id": "MATERIAL_WATER",
       "theme": "海洋",
-      "tier": 0,
+      "tier": 4,
       "disableDecraft": true,
       "routes": [
         {
@@ -5242,37 +5248,37 @@
           "weight": 3
         },
         {
-          "source": "chest_ocean",
-          "weight": 3
-        },
-        {
           "source": "crate_ocean",
           "weight": 3
         },
         {
-          "source": "craft_workbench",
+          "source": "enemy_region_ocean",
+          "weight": 3
+        },
+        {
+          "source": "craft_mythril",
           "weight": 1,
           "ingredients": [
             {
               "item": "BottledWater",
-              "stack": 5
+              "stack": 10
             },
             {
-              "item": "FallenStar",
-              "stack": 2
+              "item": "CrystalShard",
+              "stack": 6
+            },
+            {
+              "item": "SoulofLight",
+              "stack": 4
             }
           ]
-        },
-        {
-          "source": "enemy_region_ocean",
-          "weight": 3
         }
       ]
     },
     {
       "id": "MATERIAL_OIL",
       "theme": "油与燃料",
-      "tier": 1,
+      "tier": 4,
       "disableDecraft": true,
       "routes": [
         {
@@ -5284,29 +5290,33 @@
           "weight": 1
         },
         {
-          "source": "craft_workbench",
+          "source": "enemy_region_desert",
+          "weight": 1
+        },
+        {
+          "source": "craft_mythril",
           "weight": 1,
           "ingredients": [
             {
               "item": "Gel",
-              "stack": 20
+              "stack": 30
             },
             {
-              "item": "FallenStar",
-              "stack": 2
+              "item": "CrystalShard",
+              "stack": 6
+            },
+            {
+              "item": "SoulofNight",
+              "stack": 4
             }
           ]
-        },
-        {
-          "source": "enemy_region_desert",
-          "weight": 1
         }
       ]
     },
     {
       "id": "MATERIAL_BLOOD",
       "theme": "血液",
-      "tier": 2,
+      "tier": 4,
       "disableDecraft": true,
       "routes": [
         {
@@ -5318,22 +5328,26 @@
           "weight": 1
         },
         {
+          "source": "enemy_region_crimson",
+          "weight": 1
+        },
+        {
           "source": "craft_alchemy",
           "weight": 1,
           "ingredients": [
             {
-              "item": "Vertebrae",
+              "item": "BottledWater",
               "stack": 5
             },
             {
-              "item": "FallenStar",
-              "stack": 3
+              "item": "Mushroom",
+              "stack": 5
+            },
+            {
+              "item": "SoulofNight",
+              "stack": 6
             }
           ]
-        },
-        {
-          "source": "enemy_region_crimson",
-          "weight": 1
         },
         {
           "source": "craft_evil",
@@ -5341,11 +5355,15 @@
           "ingredients": [
             {
               "item": "Deathweed",
-              "stack": 3
+              "stack": 5
             },
             {
               "item": "FallenStar",
               "stack": 3
+            },
+            {
+              "item": "SoulofNight",
+              "stack": 6
             }
           ]
         }
@@ -5354,7 +5372,7 @@
     {
       "id": "MATERIAL_ACID",
       "theme": "酸与毒",
-      "tier": 2,
+      "tier": 4,
       "disableDecraft": true,
       "routes": [
         {
@@ -5366,22 +5384,26 @@
           "weight": 1
         },
         {
+          "source": "enemy_region_corruption",
+          "weight": 1
+        },
+        {
           "source": "craft_alchemy",
           "weight": 1,
           "ingredients": [
             {
-              "item": "RottenChunk",
+              "item": "BottledWater",
               "stack": 5
             },
             {
-              "item": "FallenStar",
-              "stack": 3
+              "item": "Stinger",
+              "stack": 6
+            },
+            {
+              "item": "SoulofNight",
+              "stack": 6
             }
           ]
-        },
-        {
-          "source": "enemy_region_corruption",
-          "weight": 1
         },
         {
           "source": "craft_evil",
@@ -5389,11 +5411,15 @@
           "ingredients": [
             {
               "item": "Deathweed",
-              "stack": 3
+              "stack": 5
             },
             {
               "item": "FallenStar",
               "stack": 3
+            },
+            {
+              "item": "SoulofNight",
+              "stack": 6
             }
           ]
         }
@@ -5402,7 +5428,7 @@
     {
       "id": "MATERIAL_CEMENT",
       "theme": "采掘与岩土",
-      "tier": 3,
+      "tier": 4,
       "disableDecraft": true,
       "routes": [
         {
@@ -5418,6 +5444,14 @@
           "weight": 1
         },
         {
+          "source": "enemy_region_cave",
+          "weight": 1
+        },
+        {
+          "source": "enemy_region_desert",
+          "weight": 1
+        },
+        {
           "source": "craft_anvil",
           "weight": 1,
           "ingredients": [
@@ -5430,18 +5464,10 @@
               "stack": 50
             },
             {
-              "item": "FallenStar",
-              "stack": 3
+              "item": "SoulofLight",
+              "stack": 4
             }
           ]
-        },
-        {
-          "source": "enemy_region_cave",
-          "weight": 1
-        },
-        {
-          "source": "enemy_region_desert",
-          "weight": 1
         }
       ]
     },
@@ -5932,7 +5958,7 @@
     {
       "id": "BURST_3",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 2,
       "routes": [
         {
           "source": "enemy_bat",
@@ -5945,7 +5971,7 @@
         {
           "source": "shop_merchant",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 30000
         },
         {
           "source": "boss_modded",
@@ -5956,7 +5982,7 @@
     {
       "id": "BURST_4",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_bat",
@@ -5967,9 +5993,17 @@
           "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "enemy_hallow",
+          "weight": 1
+        },
+        {
+          "source": "crate_hallow",
+          "weight": 1
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 85000
         }
       ]
     },
@@ -6030,7 +6064,7 @@
     {
       "id": "SCATTER_3",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 2,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6043,14 +6077,14 @@
         {
           "source": "shop_merchant",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 30000
         }
       ]
     },
     {
       "id": "SCATTER_4",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6061,16 +6095,24 @@
           "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "enemy_hallow",
+          "weight": 1
+        },
+        {
+          "source": "crate_hallow",
+          "weight": 1
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 85000
         }
       ]
     },
     {
       "id": "I_SHAPE",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 2,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6083,14 +6125,14 @@
         {
           "source": "shop_merchant",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 30000
         }
       ]
     },
     {
       "id": "Y_SHAPE",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 2,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6103,14 +6145,14 @@
         {
           "source": "shop_merchant",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 30000
         }
       ]
     },
     {
       "id": "T_SHAPE",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 2,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6123,14 +6165,14 @@
         {
           "source": "shop_merchant",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 30000
         }
       ]
     },
     {
       "id": "W_SHAPE",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6141,16 +6183,24 @@
           "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "enemy_dungeon",
+          "weight": 1
+        },
+        {
+          "source": "crate_dungeon",
+          "weight": 1
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 60000
         }
       ]
     },
     {
       "id": "CIRCLE_SHAPE",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6161,16 +6211,24 @@
           "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "enemy_hallow",
+          "weight": 1
+        },
+        {
+          "source": "crate_hallow",
+          "weight": 1
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 85000
         }
       ]
     },
     {
       "id": "PENTAGRAM_SHAPE",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6181,9 +6239,17 @@
           "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "enemy_hallow",
+          "weight": 1
+        },
+        {
+          "source": "crate_hallow",
+          "weight": 1
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 85000
         }
       ]
     },
@@ -6270,7 +6336,7 @@
     {
       "id": "QUAD_SHOT",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6281,16 +6347,24 @@
           "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "enemy_dungeon",
+          "weight": 1
+        },
+        {
+          "source": "crate_dungeon",
+          "weight": 1
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 60000
         }
       ]
     },
     {
       "id": "PENTA_SHOT",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6301,16 +6375,24 @@
           "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "enemy_hallow",
+          "weight": 1
+        },
+        {
+          "source": "crate_hallow",
+          "weight": 1
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 85000
         }
       ]
     },
     {
       "id": "HEXA_SHOT",
       "theme": "群发编排",
-      "tier": 1,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_bat",
@@ -6321,9 +6403,17 @@
           "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "enemy_hallow",
+          "weight": 1
+        },
+        {
+          "source": "crate_hallow",
+          "weight": 1
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 20000
+          "priceCopper": 85000
         }
       ]
     },
@@ -6362,27 +6452,26 @@
     {
       "id": "HEAVY_SPREAD",
       "theme": "基础弹道",
-      "tier": 0,
+      "tier": 3,
       "routes": [
         {
-          "source": "enemy_undead",
+          "source": "enemy_dungeon",
           "weight": 1
         },
         {
-          "source": "chest_forest",
+          "source": "enemy_region_dungeon",
           "weight": 1
         },
         {
-          "source": "crate_wood",
+          "source": "crate_dungeon",
           "weight": 1
         },
         {
-          "source": "shop_merchant",
-          "weight": 1,
-          "priceCopper": 10000
+          "source": "enemy_miner",
+          "weight": 1
         },
         {
-          "source": "enemy_region_forest",
+          "source": "boss_noita_limbs",
           "weight": 1
         }
       ]
@@ -6390,32 +6479,32 @@
     {
       "id": "RECHARGE",
       "theme": "施法与法力",
-      "tier": 1,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_hallow",
-          "weight": 3
+          "weight": 2
         },
         {
           "source": "crate_hallow",
-          "weight": 3
+          "weight": 2
         },
         {
           "source": "enemy_region_hallow",
-          "weight": 3
-        },
-        {
-          "source": "enemy_eye",
-          "weight": 3
+          "weight": 2
         },
         {
           "source": "crate_gold",
-          "weight": 3
+          "weight": 1
         },
         {
-          "source": "shop_merchant",
+          "source": "boss_queen_slime",
+          "weight": 2
+        },
+        {
+          "source": "shop_wizard",
           "weight": 1,
-          "priceCopper": 30000
+          "priceCopper": 90000
         }
       ]
     },
@@ -6511,14 +6600,10 @@
     {
       "id": "EXPLOSION_REMOVE",
       "theme": "爆破",
-      "tier": 0,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_miner",
-          "weight": 1
-        },
-        {
-          "source": "chest_cave",
           "weight": 1
         },
         {
@@ -6526,13 +6611,13 @@
           "weight": 1
         },
         {
-          "source": "shop_demolitionist",
-          "weight": 1,
-          "priceCopper": 10000
-        },
-        {
           "source": "enemy_region_cave",
           "weight": 1
+        },
+        {
+          "source": "shop_demolitionist",
+          "weight": 1,
+          "priceCopper": 35000
         }
       ]
     },
@@ -6578,39 +6663,57 @@
     {
       "id": "MANA_REDUCE",
       "theme": "施法与法力",
-      "tier": 2,
+      "tier": 5,
       "routes": [
         {
-          "source": "enemy_hallow",
+          "source": "boss_mech",
           "weight": 2
+        },
+        {
+          "source": "boss_noita_pit",
+          "weight": 2
+        },
+        {
+          "source": "enemy_hallow",
+          "weight": 1
         },
         {
           "source": "crate_hallow",
-          "weight": 2
+          "weight": 1
         },
         {
           "source": "enemy_region_hallow",
-          "weight": 2
+          "weight": 1
         },
         {
-          "source": "enemy_eye",
-          "weight": 2
-        },
-        {
-          "source": "crate_gold",
-          "weight": 2
-        },
-        {
-          "source": "shop_merchant",
+          "source": "craft_mythril",
           "weight": 1,
-          "priceCopper": 50000
+          "ingredients": [
+            {
+              "item": "CrystalShard",
+              "stack": 20
+            },
+            {
+              "item": "SoulofLight",
+              "stack": 10
+            },
+            {
+              "item": "ManaCrystal",
+              "stack": 3
+            },
+            {
+              "item": "HallowedBar",
+              "stack": 5
+            }
+          ]
         }
-      ]
+      ],
+      "disableDecraft": true
     },
     {
       "id": "BLOOD_MAGIC",
       "theme": "血液",
-      "tier": 4,
+      "tier": 6,
       "disableDecraft": true,
       "routes": [
         {
@@ -6626,20 +6729,24 @@
           "weight": 1
         },
         {
-          "source": "craft_evil",
+          "source": "boss_noita_meat",
+          "weight": 1
+        },
+        {
+          "source": "craft_mythril",
           "weight": 1,
           "ingredients": [
             {
-              "item": "Deathweed",
-              "stack": 3
-            },
-            {
-              "item": "FallenStar",
-              "stack": 3
+              "item": "ChlorophyteBar",
+              "stack": 5
             },
             {
               "item": "SoulofNight",
-              "stack": 1
+              "stack": 8
+            },
+            {
+              "item": "BottledWater",
+              "stack": 5
             }
           ]
         }
@@ -6746,10 +6853,6 @@
         {
           "source": "boss_queen_slime",
           "weight": 1
-        },
-        {
-          "source": "boss_noita_limbs",
-          "weight": 1
         }
       ]
     },
@@ -6844,14 +6947,26 @@
     {
       "id": "PINGPONG_PATH",
       "theme": "黏液",
-      "tier": 0,
+      "tier": 3,
       "routes": [
         {
-          "source": "enemy_slime",
+          "source": "enemy_dungeon",
           "weight": 1
         },
         {
-          "source": "boss_slime",
+          "source": "enemy_region_dungeon",
+          "weight": 1
+        },
+        {
+          "source": "crate_dungeon",
+          "weight": 1
+        },
+        {
+          "source": "boss_skeleton",
+          "weight": 1
+        },
+        {
+          "source": "boss_noita_limbs",
           "weight": 1
         }
       ]
@@ -6939,7 +7054,7 @@
     {
       "id": "HORIZONTAL_ARC",
       "theme": "高空与引力",
-      "tier": 1,
+      "tier": 2,
       "routes": [
         {
           "source": "enemy_sky",
@@ -7039,7 +7154,7 @@
     {
       "id": "TRUE_ORBIT",
       "theme": "高空与引力",
-      "tier": 1,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_sky",
@@ -7224,7 +7339,7 @@
     {
       "id": "PIERCING_SHOT",
       "theme": "重型弹道",
-      "tier": 4,
+      "tier": 5,
       "routes": [
         {
           "source": "enemy_miner",
@@ -7244,6 +7359,10 @@
         },
         {
           "source": "crate_hallow",
+          "weight": 1
+        },
+        {
+          "source": "boss_mech",
           "weight": 1
         }
       ]
@@ -7275,7 +7394,7 @@
     {
       "id": "DAMAGE",
       "theme": "重型弹道",
-      "tier": 2,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_miner",
@@ -7314,7 +7433,7 @@
     {
       "id": "BLOODLUST",
       "theme": "血液",
-      "tier": 2,
+      "tier": 4,
       "disableDecraft": true,
       "routes": [
         {
@@ -7335,17 +7454,17 @@
           "ingredients": [
             {
               "item": "Deathweed",
-              "stack": 3
+              "stack": 5
             },
             {
               "item": "FallenStar",
-              "stack": 3
+              "stack": 4
+            },
+            {
+              "item": "SoulofNight",
+              "stack": 5
             }
           ]
-        },
-        {
-          "source": "boss_noita_meat",
-          "weight": 1
         }
       ]
     },
@@ -7367,7 +7486,7 @@
     {
       "id": "CRITICAL_HIT",
       "theme": "重型弹道",
-      "tier": 2,
+      "tier": 3,
       "routes": [
         {
           "source": "enemy_miner",
@@ -7405,7 +7524,7 @@
     {
       "id": "SPELLS_TO_POWER",
       "theme": "伤害强化",
-      "tier": 5,
+      "tier": 6,
       "routes": [
         {
           "source": "boss_golem",
@@ -7413,10 +7532,6 @@
         },
         {
           "source": "enemy_temple",
-          "weight": 1
-        },
-        {
-          "source": "boss_mech",
           "weight": 1
         },
         {
@@ -7427,13 +7542,17 @@
         {
           "source": "boss_noita_parallel_alchemist",
           "weight": 1
+        },
+        {
+          "source": "boss_plantera",
+          "weight": 1
         }
       ]
     },
     {
       "id": "ESSENCE_TO_POWER",
       "theme": "伤害强化",
-      "tier": 5,
+      "tier": 6,
       "routes": [
         {
           "source": "boss_golem",
@@ -7444,16 +7563,16 @@
           "weight": 1
         },
         {
-          "source": "boss_mech",
-          "weight": 1
-        },
-        {
           "source": "shop_wizard",
           "weight": 1,
           "priceCopper": 160000
         },
         {
           "source": "boss_noita_parallel_alchemist",
+          "weight": 1
+        },
+        {
+          "source": "boss_plantera",
           "weight": 1
         }
       ]
@@ -7484,7 +7603,7 @@
     {
       "id": "HEAVY_SHOT",
       "theme": "重型弹道",
-      "tier": 2,
+      "tier": 5,
       "routes": [
         {
           "source": "enemy_miner",
@@ -7500,6 +7619,14 @@
         },
         {
           "source": "enemy_region_cave",
+          "weight": 1
+        },
+        {
+          "source": "boss_mech",
+          "weight": 1
+        },
+        {
+          "source": "enemy_hallow",
           "weight": 1
         }
       ]
@@ -8160,10 +8287,6 @@
         {
           "source": "boss_queen_slime",
           "weight": 1
-        },
-        {
-          "source": "boss_noita_limbs",
-          "weight": 1
         }
       ]
     },
@@ -8815,14 +8938,10 @@
     {
       "id": "FREEZE",
       "theme": "冰霜",
-      "tier": 0,
+      "tier": 2,
       "routes": [
         {
           "source": "enemy_snow",
-          "weight": 1
-        },
-        {
-          "source": "chest_snow",
           "weight": 1
         },
         {
@@ -8838,7 +8957,7 @@
     {
       "id": "HITFX_BURNING_CRITICAL_HIT",
       "theme": "火焰",
-      "tier": 2,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_underworld",
@@ -8857,14 +8976,10 @@
     {
       "id": "HITFX_CRITICAL_WATER",
       "theme": "海洋",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_ocean",
-          "weight": 3
-        },
-        {
-          "source": "chest_ocean",
           "weight": 3
         },
         {
@@ -8880,7 +8995,7 @@
     {
       "id": "HITFX_CRITICAL_OIL",
       "theme": "油与燃料",
-      "tier": 1,
+      "tier": 4,
       "routes": [
         {
           "source": "enemy_desert",
@@ -8899,7 +9014,7 @@
     {
       "id": "HITFX_CRITICAL_BLOOD",
       "theme": "血液",
-      "tier": 2,
+      "tier": 4,
       "disableDecraft": true,
       "routes": [
         {
@@ -8920,11 +9035,15 @@
           "ingredients": [
             {
               "item": "Deathweed",
-              "stack": 3
+              "stack": 4
             },
             {
               "item": "FallenStar",
               "stack": 3
+            },
+            {
+              "item": "SoulofNight",
+              "stack": 4
             }
           ]
         }
@@ -9334,7 +9453,7 @@
           "weight": 1
         },
         {
-          "source": "boss_noita_pit",
+          "source": "enemy_dungeon",
           "weight": 1
         }
       ]
@@ -10017,7 +10136,7 @@
     {
       "id": "OCARINA_A",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10030,6 +10149,10 @@
             {
               "item": "FallenStar",
               "stack": 1
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10038,7 +10161,7 @@
     {
       "id": "OCARINA_B",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10051,6 +10174,10 @@
             {
               "item": "FallenStar",
               "stack": 1
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10059,7 +10186,7 @@
     {
       "id": "OCARINA_C",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10072,6 +10199,10 @@
             {
               "item": "FallenStar",
               "stack": 1
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10080,7 +10211,7 @@
     {
       "id": "OCARINA_D",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10093,6 +10224,10 @@
             {
               "item": "FallenStar",
               "stack": 1
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10101,7 +10236,7 @@
     {
       "id": "OCARINA_E",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10114,6 +10249,10 @@
             {
               "item": "FallenStar",
               "stack": 1
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10122,7 +10261,7 @@
     {
       "id": "OCARINA_F",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10135,6 +10274,10 @@
             {
               "item": "FallenStar",
               "stack": 2
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10143,7 +10286,7 @@
     {
       "id": "OCARINA_GSHARP",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10156,6 +10299,10 @@
             {
               "item": "FallenStar",
               "stack": 2
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10164,7 +10311,7 @@
     {
       "id": "OCARINA_A2",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10177,6 +10324,10 @@
             {
               "item": "FallenStar",
               "stack": 2
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10185,7 +10336,7 @@
     {
       "id": "KANTELE_A",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10198,6 +10349,10 @@
             {
               "item": "FallenStar",
               "stack": 2
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10206,7 +10361,7 @@
     {
       "id": "KANTELE_D",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10219,6 +10374,10 @@
             {
               "item": "FallenStar",
               "stack": 2
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10227,7 +10386,7 @@
     {
       "id": "KANTELE_DIS",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10239,6 +10398,10 @@
             },
             {
               "item": "FallenStar",
+              "stack": 3
+            },
+            {
+              "item": "CrystalShard",
               "stack": 3
             }
           ]
@@ -10248,7 +10411,7 @@
     {
       "id": "KANTELE_E",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10261,6 +10424,10 @@
             {
               "item": "FallenStar",
               "stack": 3
+            },
+            {
+              "item": "CrystalShard",
+              "stack": 3
             }
           ]
         }
@@ -10269,7 +10436,7 @@
     {
       "id": "KANTELE_G",
       "theme": "乐音",
-      "tier": 0,
+      "tier": 4,
       "routes": [
         {
           "source": "craft_workbench",
@@ -10281,6 +10448,10 @@
             },
             {
               "item": "FallenStar",
+              "stack": 3
+            },
+            {
+              "item": "CrystalShard",
               "stack": 3
             }
           ]
@@ -10640,7 +10811,7 @@
     {
       "id": "ALPHA",
       "theme": "天体终章",
-      "tier": 8,
+      "tier": 6,
       "routes": [
         {
           "source": "boss_moon",
@@ -10664,6 +10835,14 @@
           "source": "boss_noita_alchemist",
           "weight": 1,
           "delivery": "nativeDeath"
+        },
+        {
+          "source": "boss_plantera",
+          "weight": 1
+        },
+        {
+          "source": "boss_empress",
+          "weight": 1
         }
       ],
       "disableDecraft": true
@@ -10671,7 +10850,7 @@
     {
       "id": "GAMMA",
       "theme": "天体终章",
-      "tier": 8,
+      "tier": 6,
       "routes": [
         {
           "source": "boss_moon",
@@ -10695,6 +10874,14 @@
           "source": "boss_noita_alchemist",
           "weight": 1,
           "delivery": "nativeDeath"
+        },
+        {
+          "source": "boss_plantera",
+          "weight": 1
+        },
+        {
+          "source": "boss_fishron",
+          "weight": 1
         }
       ],
       "disableDecraft": true
@@ -10702,7 +10889,7 @@
     {
       "id": "TAU",
       "theme": "天体终章",
-      "tier": 8,
+      "tier": 6,
       "routes": [
         {
           "source": "boss_moon",
@@ -10726,6 +10913,18 @@
           "source": "boss_noita_alchemist",
           "weight": 1,
           "delivery": "nativeDeath"
+        },
+        {
+          "source": "boss_plantera",
+          "weight": 1
+        },
+        {
+          "source": "boss_empress",
+          "weight": 1
+        },
+        {
+          "source": "boss_fishron",
+          "weight": 1
         }
       ],
       "disableDecraft": true
@@ -11150,7 +11349,7 @@
     {
       "id": "COLOUR_RED",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {
@@ -11177,7 +11376,7 @@
     {
       "id": "COLOUR_ORANGE",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {
@@ -11204,7 +11403,7 @@
     {
       "id": "COLOUR_GREEN",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {
@@ -11231,7 +11430,7 @@
     {
       "id": "COLOUR_YELLOW",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {
@@ -11258,7 +11457,7 @@
     {
       "id": "COLOUR_PURPLE",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {
@@ -11285,7 +11484,7 @@
     {
       "id": "COLOUR_BLUE",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {
@@ -11312,7 +11511,7 @@
     {
       "id": "COLOUR_RAINBOW",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {
@@ -11339,7 +11538,7 @@
     {
       "id": "COLOUR_INVIS",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {
@@ -11366,7 +11565,7 @@
     {
       "id": "RAINBOW_TRAIL",
       "theme": "色彩",
-      "tier": 0,
+      "tier": 2,
       "disableDecraft": true,
       "routes": [
         {

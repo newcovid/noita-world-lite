@@ -82,9 +82,9 @@ public static class NoitaDifficultyRules
 	];
 
 	public static readonly BossCurveRow[] Bosses = [
-		new("boss_limbs",         "data/entities/animals/boss_limbs/boss_limbs.xml",                 CombatStage.PostMechOne,  0.25f,  20000,  32000,  44000, 24, 0.80f, 0.75f),
-		new("boss_dragon",        "data/entities/animals/boss_dragon.xml",                           CombatStage.PostMechOne,  0.72f,  36000,  56000,  76000, 28, 1.00f, 1.00f),
-		new("boss_pit",           "data/entities/animals/boss_pit/boss_pit.xml",                     CombatStage.PostPlantera, 0.65f,   6000,   9200,  12400, 20, 0.30f, 0.45f),
+		new("boss_limbs",         "data/entities/animals/boss_limbs/boss_limbs.xml",                 CombatStage.PostSkeletron, 0.25f,   7500,  11500,  15500, 12, 0.80f, 0.75f),
+		new("boss_dragon",        "data/entities/animals/boss_dragon.xml",                           CombatStage.PostMechOne,   0.72f,  36000,  56000,  76000, 28, 1.00f, 1.00f),
+		new("boss_pit",           "data/entities/animals/boss_pit/boss_pit.xml",                     CombatStage.PostMechOne,   0.65f,   4800,   7500,  10200, 18, 0.30f, 0.45f),
 		new("boss_meat",          "data/entities/animals/boss_meat/boss_meat.xml",                   CombatStage.PostPlantera, 0.65f,   9000,  14000,  19000, 22, 0.40f, 0.50f),
 		new("boss_alchemist",     "data/entities/animals/boss_alchemist/boss_alchemist.xml",         CombatStage.PostPlantera, 0.82f,  10500,  16000,  22000, 24, 0.30f, 0.72f),
 		new("parallel_alchemist", "data/entities/animals/parallel/alchemist/parallel_alchemist.xml", CombatStage.PostPlantera, 0.82f,  12000,  18500,  25000, 24, 0.30f, 0.72f),

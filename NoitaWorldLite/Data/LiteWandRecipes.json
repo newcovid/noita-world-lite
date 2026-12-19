@@ -7,19 +7,19 @@
       "level": 1,
       "actionsPerRound": 1,
       "shuffle": false,
-      "capacity": 3,
+      "capacity": 4,
       "fireRateWait": 10,
-      "reloadTime": 30,
+      "reloadTime": 24,
       "manaMax": 120,
-      "manaChargeSpeed": 35,
+      "manaChargeSpeed": 40,
       "spreadDegrees": 0,
       "speedMultiplier": 1.0,
       "valueCopper": 2500,
       "spells": [
         "LIGHT_BULLET"
       ],
-      "noteZh": "入门非乱序三槽法杖，预装 1 张火花弹，夜晚拾取坠落之星即可在工作台制作。",
-      "noteEn": "Reliable 3-slot non-shuffle starter wand preloaded with Spark Bolt, craftable at a Work Bench on your first night.",
+      "noteZh": "入门非乱序四槽法杖，预装 1 张火花弹，夜晚拾取坠落之星即可在工作台制作。",
+      "noteEn": "Reliable 4-slot non-shuffle starter wand preloaded with Spark Bolt, craftable at a Work Bench on your first night.",
       "recipe": {
         "station": "WorkBenches",
         "ingredients": [
@@ -35,17 +35,17 @@
       "level": 2,
       "actionsPerRound": 1,
       "shuffle": false,
-      "capacity": 6,
-      "fireRateWait": 7,
-      "reloadTime": 24,
-      "manaMax": 260,
-      "manaChargeSpeed": 75,
+      "capacity": 5,
+      "fireRateWait": 8,
+      "reloadTime": 26,
+      "manaMax": 220,
+      "manaChargeSpeed": 65,
       "spreadDegrees": 0,
       "speedMultiplier": 1.05,
       "valueCopper": 10000,
       "spells": [],
-      "noteZh": "击败邪恶群系 Boss 后可制的六槽非乱序空法杖，适合自行编排肉山前触发连发构筑。",
-      "noteEn": "6-slot non-shuffle empty wand unlocked after an evil biome boss, ready for custom early trigger and rapid-fire builds.",
+      "noteZh": "击败邪恶群系 Boss 后可制的五槽非乱序空法杖，适合自行编排前期触发与散射构筑。",
+      "noteEn": "5-slot non-shuffle empty wand unlocked after an evil biome boss, suited for custom early trigger and multicast builds.",
       "recipe": {
         "station": "Anvils",
         "ingredients": [
@@ -64,7 +64,7 @@
       "fireRateWait": 4,
       "reloadTime": 18,
       "manaMax": 520,
-      "manaChargeSpeed": 160,
+      "manaChargeSpeed": 175,
       "spreadDegrees": 0,
       "speedMultiplier": 1.1,
       "valueCopper": 75000,
@@ -86,7 +86,7 @@
       "level": 5,
       "actionsPerRound": 1,
       "shuffle": false,
-      "capacity": 16,
+      "capacity": 15,
       "fireRateWait": 1,
       "reloadTime": 12,
       "manaMax": 850,
@@ -95,8 +95,8 @@
       "speedMultiplier": 1.15,
       "valueCopper": 200000,
       "spells": [],
-      "noteZh": "击败世纪之花后合成的十六槽高回蓝非乱序空法杖。",
-      "noteEn": "16-slot high-recharge non-shuffle empty wand unlocked after Plantera.",
+      "noteZh": "击败世纪之花后合成的十五槽高回蓝非乱序空法杖。",
+      "noteEn": "15-slot high-recharge non-shuffle empty wand unlocked after Plantera.",
       "recipe": {
         "station": "MythrilAnvil",
         "ingredients": [
@@ -137,8 +137,7 @@
       "tiers": [
         { "minTier": 0, "level": 1, "better": false, "priceCopper": 10000, "spells": [ "LIGHT_BULLET" ] },
         { "minTier": 1, "level": 2, "better": false, "priceCopper": 25000, "spells": [] },
-        { "minTier": 2, "level": 2, "better": true, "priceCopper": 40000, "spells": [] },
-        { "minTier": 3, "level": 3, "better": true, "priceCopper": 60000, "spells": [] }
+        { "minTier": 2, "level": 2, "better": true, "priceCopper": 40000, "spells": [] }
       ]
     },
     {
@@ -146,7 +145,7 @@
       "sourceId": "shop_demolitionist",
       "tiers": [
         { "minTier": 1, "level": 2, "better": false, "priceCopper": 30000, "spells": [] },
-        { "minTier": 3, "level": 3, "better": true, "priceCopper": 65000, "spells": [] }
+        { "minTier": 3, "level": 2, "better": true, "priceCopper": 45000, "spells": [] }
       ]
     },
     {

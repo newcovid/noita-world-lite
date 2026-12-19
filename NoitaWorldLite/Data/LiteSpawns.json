@@ -2134,7 +2134,7 @@
       "role": "boss",
       "maxAlive": 1,
       "routes": [
-        {"minTier": 5, "biomes": ["desert"], "layers": ["surface"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+        {"minTier": 3, "biomes": ["desert"], "layers": ["surface"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
       ]
     },
     {
@@ -2209,7 +2209,7 @@
       "role": "boss",
       "maxAlive": 1,
       "routes": [
-        {"minTier": 6, "biomes": ["corruption", "crimson"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+        {"minTier": 5, "biomes": ["corruption", "crimson"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
       ]
     },
     {
