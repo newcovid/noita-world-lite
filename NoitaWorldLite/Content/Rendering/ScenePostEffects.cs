@@ -276,6 +276,7 @@ public sealed partial class ScenePostEffects : ModSystem
 			graphics.Viewport = viewport;
 			graphics.ScissorRectangle = scissor;
 			_gridRearDrawn = true;
+			LayeredForegroundBlendGuard.RegisterAfterGridRear(_afterGridRear);
 			return true;
 		}
 		finally {
@@ -409,6 +410,7 @@ public sealed partial class ScenePostEffects : ModSystem
 		On_Lighting.LightTiles += ObserveLightTiles;
 		On_FilterManager.BeginCapture += BeginCapture;
 		On_FilterManager.EndCapture += EndCapture;
+		LayeredForegroundBlendGuard.Install(Mod);
 		LateSceneRenderer.Install(Mod);
 	}
 
@@ -430,6 +432,7 @@ public sealed partial class ScenePostEffects : ModSystem
 		On_Lighting.LightTiles -= ObserveLightTiles;
 		On_FilterManager.BeginCapture -= BeginCapture;
 		On_FilterManager.EndCapture -= EndCapture;
+		LayeredForegroundBlendGuard.Uninstall();
 		LateSceneRenderer.Uninstall();
 		_capturing = _scriptLightsActive = _scriptSkyLightActive = _scriptGlowActive = _scriptFogActive = false;
 		Main.QueueMainThreadAction(() => {
@@ -485,6 +488,7 @@ public sealed partial class ScenePostEffects : ModSystem
 
 	private void ResetWorldPresentation()
 	{
+		LayeredForegroundBlendGuard.EndLayeredForeground();
 		_glow?.Reset();
 		_restingLavaGlow?.Reset();
 		_fog?.Reset();
@@ -623,6 +627,7 @@ public sealed partial class ScenePostEffects : ModSystem
 				LateSceneRenderer.EndDraw();
 			}
 			finally {
+				LayeredForegroundBlendGuard.EndLayeredForeground();
 				_enabledForDraw = _capturing = _scriptLightsActive = _scriptSkyLightActive = _scriptGlowActive = _scriptFogActive = PreparesLiquid = false;
 				_spriteCoverage.Clear();
 				_background = null;
@@ -817,6 +822,7 @@ public sealed partial class ScenePostEffects : ModSystem
 					graphics.Clear(Color.Transparent);
 					BeginWorldBatch(batch);
 					_background = background;
+					LayeredForegroundBlendGuard.BeginLayeredForeground(_foreground);
 				}
 			}
 		}
@@ -853,6 +859,7 @@ public sealed partial class ScenePostEffects : ModSystem
 		BeginWorldBatch(batch);
 		_wallUv = uv;
 		_wallsDrawn = true;
+		LayeredForegroundBlendGuard.RegisterAfterWalls(_afterWalls);
 	}
 
 	// The host has flushed the cached solid tiles. Tile entities and fresh crack animations follow.
@@ -883,10 +890,12 @@ public sealed partial class ScenePostEffects : ModSystem
 		_tileSource = source;
 		_tileUv = uv;
 		_tilesDrawn = true;
+		LayeredForegroundBlendGuard.RegisterAfterTiles(_afterTiles);
 	}
 
 	private void ResetTileTargets()
 	{
+		LayeredForegroundBlendGuard.RegisterAfterTiles(null);
 		ResetGasOwners();
 		_tileSource = null;
 		_afterTiles?.Dispose();
@@ -927,6 +936,7 @@ public sealed partial class ScenePostEffects : ModSystem
 	{
 		StartMaterialTarget(Main.instance.GraphicsDevice, _afterMaterial);
 		_materialDrawn = true;
+		LayeredForegroundBlendGuard.RegisterAfterMaterial(_afterMaterial);
 	}
 
 	private void StartMaterialTarget(GraphicsDevice graphics, RenderTarget2D target)
@@ -940,6 +950,8 @@ public sealed partial class ScenePostEffects : ModSystem
 	private void EndCapture(On_FilterManager.orig_EndCapture original, FilterManager self, RenderTarget2D final,
 		RenderTarget2D source, RenderTarget2D swap, Color clear)
 	{
+		if (self == Filters.Scene)
+			LayeredForegroundBlendGuard.EndLayeredForeground();
 		RenderTarget2D scene = source;
 		if (self == Filters.Scene && _capturing && !Main.gameMenu && source != null) {
 			long start = Stopwatch.GetTimestamp();
@@ -954,6 +966,7 @@ public sealed partial class ScenePostEffects : ModSystem
 					scene = MergeLayers();
 			}
 			finally {
+				LayeredForegroundBlendGuard.EndLayeredForeground();
 				_capturing = false;
 				LastCompositeMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 			}
@@ -963,6 +976,7 @@ public sealed partial class ScenePostEffects : ModSystem
 
 	private RenderTarget2D Compose(RenderTarget2D source)
 	{
+		LayeredForegroundBlendGuard.EndLayeredForeground();
 		GraphicsDevice graphics = Main.instance.GraphicsDevice;
 		int width = source.Width, height = source.Height;
 		Matrix worldToScreen = WorldToScreen();
@@ -1631,7 +1645,7 @@ public sealed partial class ScenePostEffects : ModSystem
 
 	private static void EnsureTarget(GraphicsDevice graphics, ref RenderTarget2D target, int width, int height, SurfaceFormat format = SurfaceFormat.Color)
 	{
-		if (target != null && !target.IsDisposed && target.Width == width && target.Height == height)
+		if (target != null && !target.IsDisposed && target.Width == width && target.Height == height && target.Format == format)
 			return;
 		target?.Dispose();
 		target = new RenderTarget2D(graphics, width, height, false, format, DepthFormat.None);

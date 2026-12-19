@@ -453,9 +453,9 @@ public sealed class NetworkSession : ModSystem
 				case PacketKind.CharacterEffects: NetworkStory.ReceiveCharacterEffects(peer, r); break;
 				case PacketKind.Throw: NetworkStory.ReceiveThrow(peer, r); break;
 				case PacketKind.WandEdit: NetworkSpellMoves.Prepare(peer, r); break;
-				case PacketKind.SpellMoveResult: NetworkSpellMoves.Result(r); break;
+				case PacketKind.SpellMoveResult: GamePacket(peer, p, r, NetworkSpellMoves.Result); return;
 				case PacketKind.SpellMoveFinish: NetworkSpellMoves.Finish(peer, r); break;
-				case PacketKind.SpellMoveFinished: NetworkSpellMoves.Finished(r); break;
+				case PacketKind.SpellMoveFinished: GamePacket(peer, p, r, static (_, reader) => NetworkSpellMoves.Finished(reader)); return;
 				case PacketKind.WandLayout: GamePacket(peer, p, r, static (_, r) => NetworkWands.ReceiveLayout(r)); return;
 				case PacketKind.PerkUse: NetworkPerkActions.Prepare(peer, r); break;
 				case PacketKind.NativeFood: NetworkNativeFood.Receive(peer, r); break;
@@ -578,6 +578,7 @@ public sealed class NetworkSession : ModSystem
 		NetworkSpellMoves.SyncCursor(Main.LocalPlayer);
 		var peer = Client;
 		QueueClientAction(peer, () => {
+			NetworkSpellMoves.SeedSyncBaseline(Main.LocalPlayer);
 			if (MatterSystem.BaseRules != null)
 				Volatile.Write(ref peer.FungalRules, MatterSystem.SelectWorldRecipes(w.WorldSeed));
 			SendClockProbe(peer);

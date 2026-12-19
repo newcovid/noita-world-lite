@@ -44,6 +44,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 	private int _life = -1;
 	private bool _triggered, _dying;
 	private Vector2 _lastVel;
+	internal Vector2 LastVelocity => _lastVel;
 	private int _firstHitKey = int.MinValue;
 	private long _firstHitFrame;
 	private Dictionary<int, long> _hitFrames;
@@ -1078,6 +1079,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		// zeroes velocity; the native pass skips the remainder of the free-flight move.
 		Entity.Rotation = ProjectileRules.StoppedRotation(B("velocity_sets_rotation", true), Entity.Rotation,
 			new(direction.X, direction.Y), world.EngineUnitDraw);
+		if (incoming != Vector2.Zero) _lastVel = incoming;
 		if (Vel is { } velocity) velocity.Velocity = Vector2.Zero;
 		if (B("ground_collision_fx", true)) {
 			if (World is OwnerSpellWorld) EmitGroundCollisionDebris(world, origin);
@@ -1094,7 +1096,6 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 			}
 		}
 		if (B("on_collision_die", true)) {
-			_lastVel = incoming;
 			Die(Hot().OnDeathExplode);
 		}
 		return null;
@@ -1145,6 +1146,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 			return;
 		}
 		velocity.Velocity = launch;
+		if (launch != Vector2.Zero) _lastVel = launch;
 		if (verlet) LaunchVerlet(physicalParent, launch);
 	}
 

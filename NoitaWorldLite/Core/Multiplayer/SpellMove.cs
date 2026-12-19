@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using NoitaWorld.Core.Wand;
 
 namespace NoitaWorld.Core.Multiplayer;
 
@@ -115,4 +117,130 @@ public static class SpellMoveRules
 			transfer == loose.Count ? default : loose with { Count = loose.Count - transfer });
 		return true;
 	}
+}
+
+public enum SpellSlotKind : byte { None = 0, Spell = 1, Wand = 2 }
+
+/// <summary>Noita-relevant slot identity for dirty-slot multiplayer sync; ordinary Terraria items collapse to <see cref="SpellSlotKind.None"/>.</summary>
+public readonly record struct SpellSlotFingerprint(SpellSlotKind Kind, int Type, int Stack, Guid Id, ulong Detail)
+{
+	public static SpellSlotFingerprint Empty => default;
+
+	public static SpellSlotFingerprint ForSpell(int type, int stack, Guid cardId, int usesRemaining) =>
+		new(SpellSlotKind.Spell, type, stack, cardId, unchecked((ulong)(uint)usesRemaining));
+
+	public static SpellSlotFingerprint ForWand(int type, int stack, Guid networkId, ulong slotLayoutHash) =>
+		new(SpellSlotKind.Wand, type, stack, networkId, slotLayoutHash);
+
+	/// <summary>Hash mounted slot identities and counts while ignoring remaining-uses and cast-revision churn on other wands.</summary>
+	public static ulong HashWandSlots(WandSlot[] slots)
+	{
+		const ulong offset = 14695981039346656037UL;
+		const ulong prime = 1099511628211UL;
+		ulong hash = offset;
+		if (slots == null) return hash;
+		hash = (hash ^ (uint)slots.Length) * prime;
+		Span<byte> guidBytes = stackalloc byte[16];
+		for (int i = 0; i < slots.Length; i++) {
+			WandSlot slot = slots[i];
+			if (slot == null) {
+				hash = (hash ^ 255UL) * prime;
+				continue;
+			}
+			hash = (hash ^ (uint)i) * prime;
+			if (slot.CardId.TryWriteBytes(guidBytes)) {
+				for (int b = 0; b < 16; b++)
+					hash = (hash ^ guidBytes[b]) * prime;
+			}
+			string action = slot.ActionId ?? "";
+			for (int c = 0; c < action.Length; c++)
+				hash = (hash ^ action[c]) * prime;
+			hash = (hash ^ (uint)slot.Count) * prime;
+		}
+		return hash;
+	}
+}
+
+/// <summary>Tracks last-synced Noita inventory slot states so wand edits only sync touched and changed slots.</summary>
+public sealed class SpellSlotSyncTracker
+{
+	public const int SlotCount = SpellMove.Mouse + 1;
+	private readonly SpellSlotFingerprint[] _synced = new SpellSlotFingerprint[SlotCount];
+	private bool _initialized;
+	private bool _cursorDirty = true;
+
+	public bool Initialized => _initialized;
+
+	public void Reset()
+	{
+		_initialized = false;
+		_cursorDirty = true;
+		Array.Clear(_synced);
+	}
+
+	public void Seed(ReadOnlySpan<SpellSlotFingerprint> slots, bool includeCursor = false)
+	{
+		if (slots.Length < SlotCount)
+			throw new ArgumentException("Expected full inventory slot span including cursor.", nameof(slots));
+		int count = includeCursor ? SlotCount : SpellMove.Mouse;
+		slots[..count].CopyTo(_synced);
+		if (!includeCursor)
+			_synced[SpellMove.Mouse] = default;
+		_initialized = true;
+		_cursorDirty = !includeCursor;
+	}
+
+	public void RecordAll(ReadOnlySpan<SpellSlotFingerprint> slots) => Seed(slots, includeCursor: true);
+
+	public void RecordSlot(int slot, SpellSlotFingerprint fingerprint)
+	{
+		if (slot is < 0 or >= SlotCount) return;
+		_synced[slot] = fingerprint;
+		if (slot == SpellMove.Mouse)
+			_cursorDirty = false;
+	}
+
+	/// <summary>Collects the move's endpoints plus any slot whose Noita fingerprint changed. Returns false when uninitialized so caller runs a full baseline sync.</summary>
+	public bool CollectDirtySlots(ReadOnlySpan<SpellSlotFingerprint> current, int wandIndex, int looseIndex, List<int> slotsToSync)
+	{
+		slotsToSync.Clear();
+		if (current.Length < SlotCount)
+			throw new ArgumentException("Expected full inventory slot span including cursor.", nameof(current));
+		if (!_initialized)
+			return false;
+		for (int i = 0; i < SlotCount; i++) {
+			if (i == wandIndex || i == looseIndex || (i == SpellMove.Mouse && _cursorDirty) || current[i] != _synced[i])
+				slotsToSync.Add(i);
+		}
+		return true;
+	}
+}
+
+public readonly record struct SpellMoveClick(Guid WandId, int Slot, SpellMoveKind Kind);
+
+/// <summary>Bounded FIFO of rapid wand UI clicks on distinct (wand, slot) pairs so impatient double-clicks never undo an in-flight move.</summary>
+public sealed class SpellMoveClickQueue
+{
+	public const int MaxQueued = 8;
+	private readonly Queue<SpellMoveClick> _queue = new();
+
+	public int Count => _queue.Count;
+
+	public void Clear() => _queue.Clear();
+
+	public bool TryEnqueue(SpellMoveClick click, Guid? activeWandId, int activeSlot)
+	{
+		if (click.WandId == Guid.Empty || click.Slot < 0 || click.Kind > SpellMoveKind.PlaceOne || _queue.Count >= MaxQueued)
+			return false;
+		if (activeWandId == click.WandId && activeSlot == click.Slot)
+			return false;
+		foreach (SpellMoveClick existing in _queue) {
+			if (existing.WandId == click.WandId && existing.Slot == click.Slot)
+				return false;
+		}
+		_queue.Enqueue(click);
+		return true;
+	}
+
+	public bool TryDequeue(out SpellMoveClick click) => _queue.TryDequeue(out click);
 }

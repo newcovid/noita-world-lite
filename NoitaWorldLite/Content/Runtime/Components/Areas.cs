@@ -551,38 +551,46 @@ public sealed class GameAreaEffectBehaviour() : NoitaComponent("GameAreaEffectCo
 /// </summary>
 public sealed class TeleportProjectileBehaviour() : NoitaComponent("TeleportProjectileComponent"), IOrdered
 {
-	private const float FeetBelowOrigin = 2.1f;
-
-	/// <summary>Vertical push-outs tried at each spot, nearest first (world px).</summary>
-	private static readonly int[] Pushes = { 0, -4, 4, -8, 8, -12, 12, -16, 16, -20, 20, -24, 24 };
+	/// <summary>Extra-info marker carried on server-to-client teleport packets when reset_shooter_y_vel applies.</summary>
+	internal const int ResetYVelocityMark = ('N' << 24) | ('W' << 16) | ('T' << 8) | 'Y';
 
 	public int Order => 74;
 
 	public override void OnEntityDeath()
 	{
-		if (Entity.First<ProjectileBehaviour>()?.Shooter is not PlayerProxy pp)
+		if (World.IsPrivateCast || !Core.Multiplayer.Authority.Write())
 			return;
-		Player p = pp.Player;
+		if (Entity.First<ProjectileBehaviour>() is not { Shooter: PlayerProxy { Player: { } p } } projectile)
+			return;
+		if (!p.active || p.dead || p.ghost || PlayerCessation.IsAbsent(p) || PlayerPolymorph.ShapeOf(p) >= 0)
+			return;
 		Vector2 target = NoitaScale.ToWorld(Entity);
-		Vector2 back = Entity.First<VelocityBehaviour>() is { } v && v.Velocity != Vector2.Zero ? -Vector2.Normalize(v.Velocity) : Vector2.UnitY * -1;
-		float wall = Math.Max(4, F("min_distance_from_wall", 16)) * NoitaScale.Px;
-		Vector2 spot = target + back * wall;
-		Vector2? at = null;
-		for (int k = 0; k < 40 && at == null; k++, spot += back * 4)
-			foreach (int push in Pushes) {
-				var topLeft = new Vector2(spot.X - p.width / 2f, spot.Y + FeetBelowOrigin * NoitaScale.Px - p.height + push);
-				if (!Collision.SolidCollision(topLeft, p.width, p.height)) {
-					at = topLeft;
-					break;
-				}
-			}
-		if (at is not { } pos)
+		Vector2 currentVelocity = Entity.First<VelocityBehaviour>()?.Velocity ?? Vector2.Zero;
+		Vector2 lastVelocity = projectile.LastVelocity;
+		float wallNoita = F("min_distance_from_wall", TeleportDestinationRules.DefaultWallDistanceNoita);
+		System.Numerics.Vector2? destination = TeleportDestinationRules.TryFindDestination(
+			new(target.X, target.Y),
+			new(currentVelocity.X, currentVelocity.Y),
+			new(lastVelocity.X, lastVelocity.Y),
+			wallNoita,
+			p.width,
+			p.height,
+			Main.maxTilesX,
+			Main.maxTilesY,
+			(x, y) => Collision.SolidCollision(new Vector2(x, y), p.width, p.height));
+		if (destination is not { } resolved)
 			return;
-		p.Teleport(pos, TeleportationStyleID.RodOfDiscord);
-		if (B("reset_shooter_y_vel", true))
-			p.velocity.Y = 0;
-		p.fallStart = (int)(p.position.Y / WorldScale.TileWorldPixels);
-		if (Main.netMode != NetmodeID.SinglePlayer)
-			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, p.whoAmI, pos.X, pos.Y, TeleportationStyleID.RodOfDiscord);
+		Vector2 pos = new(resolved.X, resolved.Y);
+		bool resetY = B("reset_shooter_y_vel", true);
+		int extraInfo = resetY ? ResetYVelocityMark : 0;
+		if (Main.netMode == NetmodeID.Server)
+			RemoteClient.CheckSection(p.whoAmI, pos);
+		p.Teleport(pos, TeleportationStyleID.RodOfDiscord, extraInfo);
+		if (resetY)
+			p.velocity.Y = 0f;
+		p.fallStart = (int)(p.position.Y / Core.WorldScale.TileWorldPixels);
+		if (Main.netMode == NetmodeID.Server)
+			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, p.whoAmI, pos.X, pos.Y,
+				TeleportationStyleID.RodOfDiscord, 0, extraInfo);
 	}
 }

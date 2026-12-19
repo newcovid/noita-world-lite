@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Xml;
 using NoitaWorld.Core.Data;
 using NoitaWorld.Core.Entities;
 
@@ -12,21 +13,56 @@ namespace NoitaWorld.Core.Lite;
 public sealed class NightmareGameplayScripts
 {
 	public const string Potion = "data/scripts/items/potion.lua";
+	public const string PotionAppend = "mods/nightmare/files/potion_appends.lua";
+	public const string MagicNumbers = "mods/nightmare/files/magic_numbers.xml";
 	private readonly string _potion;
 	private readonly Dictionary<string, string> _magic;
-	public int BloodMin => int.Parse(_magic["DAMAGE_BLOOD_AMOUNT_MIN"], CultureInfo.InvariantCulture);
-	public int BloodMax => int.Parse(_magic["DAMAGE_BLOOD_AMOUNT_MAX"], CultureInfo.InvariantCulture);
-	public float CorpseBloodMultiplier => float.Parse(_magic["RAGDOLL_BLOOD_MULTIPLIER"], CultureInfo.InvariantCulture);
+	public int BloodMin { get; }
+	public int BloodMax { get; }
+	public float CorpseBloodMultiplier { get; }
 
 	public NightmareGameplayScripts(NoitaVfs vfs)
 	{
-		_potion = PotionSource(vfs.ReadText(Potion), vfs.ReadText("mods/nightmare/files/potion_appends.lua"));
-		_magic = EntityXml.ParseXml(vfs.ReadText("mods/nightmare/files/magic_numbers.xml")).Attributes()
+		ArgumentNullException.ThrowIfNull(vfs);
+		_potion = PotionSource(vfs.ReadText(Potion), vfs.ReadText(PotionAppend));
+		var root = EntityXml.ParseXml(vfs.ReadText(MagicNumbers))
+			?? throw new InvalidDataException("Installed Nightmare blood constants XML is invalid.");
+		_magic = root.Attributes()
 			.Where(a => a.Name.LocalName is "DAMAGE_BLOOD_AMOUNT_MIN" or "DAMAGE_BLOOD_AMOUNT_MAX" or "RAGDOLL_BLOOD_MULTIPLIER")
 			.ToDictionary(a => a.Name.LocalName, a => a.Value, StringComparer.Ordinal);
-		if (_magic.Count != 3 || BloodMin < 0 || BloodMax < BloodMin || !float.IsFinite(CorpseBloodMultiplier) || CorpseBloodMultiplier < 0)
+		if (_magic.Count != 3 ||
+			!int.TryParse(_magic["DAMAGE_BLOOD_AMOUNT_MIN"], NumberStyles.Integer, CultureInfo.InvariantCulture, out int bloodMin) ||
+			!int.TryParse(_magic["DAMAGE_BLOOD_AMOUNT_MAX"], NumberStyles.Integer, CultureInfo.InvariantCulture, out int bloodMax) ||
+			!float.TryParse(_magic["RAGDOLL_BLOOD_MULTIPLIER"], NumberStyles.Float, CultureInfo.InvariantCulture, out float corpseBloodMultiplier) ||
+			bloodMin < 0 || bloodMax < bloodMin || !float.IsFinite(corpseBloodMultiplier) || corpseBloodMultiplier < 0)
 			throw new InvalidDataException("Installed Nightmare blood constants are invalid.");
+		BloodMin = bloodMin;
+		BloodMax = bloodMax;
+		CorpseBloodMultiplier = corpseBloodMultiplier;
 	}
+
+	/// <summary>
+	/// Loads optional loose Nightmare potion and blood rules when present, returning false without throwing when absent or invalid.
+	/// <paramref name="error"/> is null when the optional files are simply absent from the installation.
+	/// </summary>
+	public static bool TryLoad(NoitaVfs vfs, out NightmareGameplayScripts scripts, out Exception error)
+	{
+		error = null;
+		if (vfs == null || !vfs.Exists(Potion) || !vfs.Exists(PotionAppend) || !vfs.Exists(MagicNumbers)) {
+			scripts = null;
+			return false;
+		}
+		try {
+			scripts = new NightmareGameplayScripts(vfs);
+			return true;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or XmlException or FormatException or OverflowException) {
+			scripts = null;
+			error = ex;
+			return false;
+		}
+	}
+
 	public string MagicNumber(string key) => _magic.GetValueOrDefault(key);
 	public string Transform(string file, string source) => file == Potion ? _potion : source;
 

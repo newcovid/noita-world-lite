@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using NoitaWorld.Core.Cells;
 using NoitaWorld.Core.Data;
 using NoitaWorld.Core.Entities;
@@ -7,19 +8,34 @@ namespace NoitaWorld.Content.Runtime;
 
 internal static class NativeDifficultyRuntime
 {
-	private static NoitaVfs _source;
-	private static NightmareGameplayScripts _rules;
+	private sealed class CachedRules(NightmareGameplayScripts scripts)
+	{
+		internal readonly NightmareGameplayScripts Scripts = scripts;
+	}
+
+	private static readonly ConditionalWeakTable<NoitaVfs, CachedRules> RulesByVfs = new();
 	internal static bool Nightmare => Difficulty.Mode == NoitaDifficultyMode.Nightmare;
 	internal static NightmareGameplayScripts Rules {
 		get {
-			if (!ReferenceEquals(_source, NoitaRuntime.Vfs)) { _source = NoitaRuntime.Vfs; _rules = new(_source); }
-			return _rules;
+			if (NoitaRuntime.Vfs is not { } vfs) return null;
+			return RulesByVfs.GetValue(vfs, static source => {
+				if (NightmareGameplayScripts.TryLoad(source, out var loaded, out var error))
+					return new CachedRules(loaded);
+				string reason = error == null
+					? "optional files not found in the active Noita directory"
+					: error.Message;
+				NoitaWorldMod.Instance?.Logger.Warn(
+					$"Nightmare gameplay scripts are unavailable ({reason}); falling back to standard potion and blood rules.");
+				return new CachedRules(null);
+			}).Scripts;
 		}
 	}
-	internal static (int Min, int Max) BloodRange => Nightmare ? (Rules.BloodMin, Rules.BloodMax) :
-		(Core.Cells.BloodSpray.AmountMin, Core.Cells.BloodSpray.AmountMax);
-	internal static float CorpseBloodMultiplier => Nightmare ? Rules.CorpseBloodMultiplier :
-		float.TryParse(Core.Lua.NoitaApi.MagicNumber(NoitaRuntime.Vfs, "RAGDOLL_BLOOD_MULTIPLIER"),
+	internal static (int Min, int Max) BloodRange => Nightmare && Rules is { } rules
+		? (rules.BloodMin, rules.BloodMax)
+		: (Core.Cells.BloodSpray.AmountMin, Core.Cells.BloodSpray.AmountMax);
+	internal static float CorpseBloodMultiplier => Nightmare && Rules is { } rules
+		? rules.CorpseBloodMultiplier
+		: float.TryParse(Core.Lua.NoitaApi.MagicNumber(NoitaRuntime.Vfs, "RAGDOLL_BLOOD_MULTIPLIER"),
 			System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float value) ? value : 2;
 }
 
@@ -45,11 +61,13 @@ public sealed partial class TWorld
 	public override string AdaptLuaSource(string file, string source)
 	{
 		bool nightmare = NativeDifficultyRuntime.Nightmare;
-		if (nightmare && file == NightmareGameplayScripts.Potion) source = NativeDifficultyRuntime.Rules.Transform(file, source);
+		if (nightmare && file == NightmareGameplayScripts.Potion && NativeDifficultyRuntime.Rules is { } rules)
+			source = rules.Transform(file, source);
 		source = DifficultyAcquisitionScripts.Transform(file, source, nightmare);
 		return DifficultyAcquisitionScripts.TransformKolmi(file, source, Difficulty.Mode == NoitaDifficultyMode.NewGamePlus);
 	}
-	public override string MagicNumberOverride(string key) => NativeDifficultyRuntime.Nightmare ? NativeDifficultyRuntime.Rules.MagicNumber(key) : null;
+	public override string MagicNumberOverride(string key) =>
+		NativeDifficultyRuntime.Nightmare ? NativeDifficultyRuntime.Rules?.MagicNumber(key) : null;
 	public override void InflictDamageWithFx(NoitaEntity target, float amount, string damageType, string description, string ragdollFx,
 		NoitaEntity responsible, float impulseX = 0, float impulseY = 0, float? x = null, float? y = null)
 	{

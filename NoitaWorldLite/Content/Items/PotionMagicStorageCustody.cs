@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -45,12 +46,64 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 	private bool _recoveryBusy;
 	private const uint RecoveryBaseFrames = 60;
 	private const uint MaxRecoveryRetryFrames = 1800;
+	[ThreadStatic] private static int _authorizedDepositDepth;
 	private Guid _recoveryAction;
 	private int _recoveryFailures;
 	private uint _nextRecoveryCheck;
 	private string _lastRecoveryWarning;
+	private TWorld _orphansCheckedWorld;
+	private Guid _orphanAction;
+	private int _orphanFailures;
+	private uint _nextOrphanCheck;
+	private readonly HashSet<Guid> _deferredOrphanActions = [];
+	private readonly HashSet<string> _warnedWithdrawKeys = [];
 
 	private readonly record struct WorldReadResult(Journal.Binding Binding, Journal.Result Log, Exception Error);
+	private readonly record struct OrphanRoleReadResult(bool Ok, MagicStorageWithdrawRescue.RoleActionState State, Exception Error);
+
+	internal bool BlocksDirectDeposit(Item item) =>
+		PotionStorageExchange.IsManaged(item) && _authorizedDepositDepth <= 0;
+
+	internal bool BlocksClientDirectTryDeposit(Item item) =>
+		Main.netMode == NetmodeID.MultiplayerClient &&
+		item?.ModItem is NoitaThing { IsPotion: true } potion &&
+		potion.ContainerIdentity != Guid.Empty &&
+		potion.StorageAction == Guid.Empty;
+
+	internal static bool PlayerHoldsContainerAnywhere(Player player, Guid container)
+	{
+		if (player == null || container == Guid.Empty) return false;
+		static bool Matches(Item item, Guid id) =>
+			item is { IsAir: false, ModItem: NoitaThing { IsPotion: true } p } && p.ContainerIdentity == id;
+		static bool AnyIn(Item[] items, Guid id)
+		{
+			if (items == null) return false;
+			for (int i = 0; i < items.Length; i++)
+				if (Matches(items[i], id)) return true;
+			return false;
+		}
+		if (ReferenceEquals(player, Main.LocalPlayer)) {
+			if (Matches(Main.mouseItem, container) || Matches(Main.guideItem, container) || Matches(Main.reforgeItem, container))
+				return true;
+		}
+		if (Matches(player.trashItem, container) ||
+			AnyIn(player.inventory, container) || AnyIn(player.bank?.item, container) ||
+			AnyIn(player.bank2?.item, container) || AnyIn(player.bank3?.item, container) ||
+			AnyIn(player.bank4?.item, container))
+			return true;
+		if (player.TryGetModPlayer<PotionThrowRoleEscrow>(out var escrow) &&
+			(escrow.Current?.Container == container || escrow.LoadedHold?.Container == container))
+			return true;
+		if (player.TryGetModPlayer<PotionIncomingRole>(out var incoming) && incoming.Awaiting?.Claim.ContainerKey == container)
+			return true;
+		return false;
+	}
+
+	private void WarnWithdrawBlocked(string key, string message)
+	{
+		if (_warnedWithdrawKeys.Add(key))
+			Mod.Logger.Warn(message);
+	}
 
 	private sealed class LocalMove(WorldFileData file, TWorld live, TileEntity heart, PotionStorageLedger transfer, bool keepOne)
 	{
@@ -117,7 +170,11 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 		_topologyPending.Clear();
 		_localMove = null;
 		_recoveryBusy = false;
+		_orphansCheckedWorld = null;
+		_deferredOrphanActions.Clear();
+		_warnedWithdrawKeys.Clear();
 		ResetRecoveryRetry();
+		ResetOrphanRetry();
 	}
 
 	public override void OnWorldUnload()
@@ -219,7 +276,9 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 		Item item = ItemIO.Load(committedItem);
 		if (!PotionStorageExchange.IsManaged(item)) return false;
 		// Direct DepositItem runs in system context (no player AccessContext), respecting private security networks safely.
-		_depositItem.Invoke(heart, [item]);
+		_authorizedDepositDepth++;
+		try { _depositItem.Invoke(heart, [item]); }
+		finally { _authorizedDepositDepth--; }
 		if (item.IsAir) {
 			if (Main.netMode == NetmodeID.SinglePlayer && ReferenceEquals(_getHeart?.Invoke(null, null), heart))
 				_setRefresh?.Invoke(true);
@@ -250,14 +309,23 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 		}
 
 		if (_localMove != null || _recoveryBusy || Main.GameUpdateCount % 60 != 0 ||
-			Main.ActiveWorldFileData is not { IsCloudSave: false } file || TWorld.Instance is not { } live ||
-			Main.LocalPlayer.GetModPlayer<PotionStorageRole>() is not { Pending: { } pending, InFlight: false } role ||
-			pending.Kind != PotionStorageLedger.StorageKind.MagicStorage || pending.Exchange.World != file.UniqueId)
+			Main.ActiveWorldFileData is not { IsCloudSave: false } file || TWorld.Instance is not { } live)
 			return;
 
-		if (pending.Exchange.Action == _recoveryAction && Main.GameUpdateCount < _nextRecoveryCheck) return;
-		if (!PotionStorageChest.EnsureReconciled(live)) return;
-		BeginLocalRecovery(pending, role);
+		var role = Main.LocalPlayer.GetModPlayer<PotionStorageRole>();
+		if (role.InFlight) return;
+		if (role.Pending is { } pending) {
+			if (pending.Kind != PotionStorageLedger.StorageKind.MagicStorage || pending.Exchange.World != file.UniqueId)
+				return;
+			if (pending.Exchange.Action == _recoveryAction && Main.GameUpdateCount < _nextRecoveryCheck) return;
+			if (!PotionStorageChest.EnsureReconciled(live)) return;
+			BeginLocalRecovery(pending, role);
+			return;
+		}
+
+		if (!role.Waiting && !NativeGoldSaving.Active && !ReferenceEquals(_orphansCheckedWorld, live) &&
+			Main.GameUpdateCount >= _nextOrphanCheck && PotionStorageChest.EnsureReconciled(live))
+			TryBeginOrphanedPreparedRecovery(file, live, role);
 	}
 
 	private void BeginLocalRecovery(PotionStorageLedger pending, PotionStorageRole role)
@@ -427,6 +495,213 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 		_nextRecoveryCheck = Main.GameUpdateCount + delay;
 	}
 
+	private void ResetOrphanRetry()
+	{
+		_orphanAction = Guid.Empty;
+		_orphanFailures = 0;
+		_nextOrphanCheck = 0;
+	}
+
+	private void RecordOrphanFailure(Guid action)
+	{
+		bool same = _orphanAction == action;
+		_orphanFailures = same ? _orphanFailures + 1 : 1;
+		_orphanAction = action;
+		uint delay = Math.Min(RecoveryBaseFrames << Math.Min(_orphanFailures - 1, 5), MaxRecoveryRetryFrames);
+		_nextOrphanCheck = Main.GameUpdateCount + delay;
+	}
+
+	private void TryBeginOrphanedPreparedRecovery(WorldFileData file, TWorld live, PotionStorageRole role)
+	{
+		if (Main.netMode != NetmodeID.SinglePlayer || Main.gameMenu || _localMove != null || _recoveryBusy ||
+			role.Waiting || NativeGoldSaving.Active)
+			return;
+		var player = Main.LocalPlayer;
+		Guid owner = player.GetModPlayer<PerkCharacterIdentity>().Id;
+		if (owner == Guid.Empty ||
+			Main.ActivePlayerFileData is not { IsCloudSave: false, ServerSideCharacter: false } roleFile ||
+			!Path.IsPathFullyQualified(roleFile.Path ?? ""))
+			return;
+		if (!WorldPotionCustody.TryRead(out _, out var worldLog))
+			return;
+
+		PotionStorageLedger candidate = null;
+		PotionStorageExchange.Leg candidateLeg = null;
+		foreach (var row in worldLog.Snapshot.Entries) {
+			if (row.Stage != Journal.Stage.WorldStoragePrepared || row.Owner != owner || row.Active == null)
+				continue;
+			if (WorldPotionCustody.IsContainerPaused(row.Container) || _deferredOrphanActions.Contains(row.Action))
+				continue;
+			try {
+				var transfer = PotionStorageLedger.Read(row, out var leg);
+				if (transfer.Kind != PotionStorageLedger.StorageKind.MagicStorage || transfer.Exchange.World != file.UniqueId)
+					continue;
+				candidate = transfer;
+				candidateLeg = leg;
+				break;
+			}
+			catch (Exception error) when (NaturalPotionRoleCheckpoint.DiskFailure(error)) {
+				WorldPotionCustody.PauseContainer(row.Container);
+			}
+		}
+
+		if (candidate == null || candidateLeg == null) {
+			_orphansCheckedWorld = live;
+			ResetOrphanRetry();
+			return;
+		}
+
+		_recoveryBusy = true;
+		long session = _leaves.Generation;
+		var roleBinding = PotionIncomingRole.RoleBinding(roleFile, owner);
+		SpellMoveCheckpoint.RunRoleIoLeaf<OrphanRoleReadResult>(() => {
+			try {
+				var roleLog = Journal.Read(roleBinding, bypassCache: true);
+				if (roleLog.State == Journal.ReadState.Missing)
+					return new(true, MagicStorageWithdrawRescue.RoleActionState.Absent, null);
+				if (roleLog.State != Journal.ReadState.Valid || roleLog.Snapshot == null)
+					return new(false, MagicStorageWithdrawRescue.RoleActionState.Absent, null);
+				var roleRow = roleLog.Snapshot.Find(candidateLeg.Action);
+				var state = roleRow?.Stage switch {
+					null => MagicStorageWithdrawRescue.RoleActionState.Absent,
+					Journal.Stage.RoleStoragePrepared or Journal.Stage.RoleStorageStaged => MagicStorageWithdrawRescue.RoleActionState.PreparedOrStaged,
+					Journal.Stage.RoleStoragePublished => MagicStorageWithdrawRescue.RoleActionState.Published,
+					Journal.Stage.RoleStorageSettled => MagicStorageWithdrawRescue.RoleActionState.Settled,
+					Journal.Stage.RoleStorageReturned or Journal.Stage.RoleStorageAbandoned => MagicStorageWithdrawRescue.RoleActionState.ReturnedOrAbandoned,
+					_ => MagicStorageWithdrawRescue.RoleActionState.Absent,
+				};
+				return new(true, state, null);
+			}
+			catch (Exception error) when (NaturalPotionRoleCheckpoint.DiskFailure(error)) {
+				return new(false, MagicStorageWithdrawRescue.RoleActionState.Absent, error);
+			}
+		}).ContinueWith(task => Main.QueueMainThreadAction(() => {
+			if (!_leaves.IsCurrent(session)) return;
+			if (!task.IsCompletedSuccessfully || !task.Result.Ok || _localMove != null || role.Waiting ||
+				NativeGoldSaving.Active || !ReferenceEquals(Main.ActiveWorldFileData, file) || !ReferenceEquals(TWorld.Instance, live)) {
+				_recoveryBusy = false;
+				if (task.IsCompletedSuccessfully && task.Result.Error is { } error)
+					LogRecoveryWarning(candidate.Exchange.Action, error);
+				RecordOrphanFailure(candidate.Exchange.Action);
+				return;
+			}
+
+			var point = new Point16(candidate.X, candidate.Y);
+			TileEntity heart = TileEntity.ByPosition.TryGetValue(point, out var entity) &&
+				_heartType?.IsInstanceOfType(entity) == true ? entity : null;
+			bool heartMatchesBefore = heart != null && WorldMatches(heart, candidateLeg.Container, candidate.Exchange.ChestBefore);
+			bool heartMatchesAfter = heart != null && WorldMatches(heart, candidateLeg.Container, candidate.Exchange.ChestAfter);
+			bool hasLiveAnywhere = PotionStorageChest.HasLiveContainerAnywhere(candidateLeg.Container);
+
+			var decision = MagicStorageWithdrawRescue.EvaluateOrphanedPrepared(
+				isStore: candidate.Exchange.Store != null,
+				isReceive: candidate.Exchange.Receive != null,
+				heartMatchesBefore,
+				heartMatchesAfter,
+				hasLiveAnywhere,
+				task.Result.State);
+
+			switch (decision) {
+				case MagicStorageWithdrawRescue.OrphanedPreparedAction.PauseContainer:
+					WorldPotionCustody.PauseContainer(candidateLeg.Container);
+					_recoveryBusy = false;
+					RecordOrphanFailure(candidate.Exchange.Action);
+					return;
+				case MagicStorageWithdrawRescue.OrphanedPreparedAction.Wait:
+					_deferredOrphanActions.Add(candidateLeg.Action);
+					_recoveryBusy = false;
+					RecordOrphanFailure(candidate.Exchange.Action);
+					return;
+				case MagicStorageWithdrawRescue.OrphanedPreparedAction.CommitWorld:
+					ResolveOrphanedPreparedWorldAsync(live, candidate, candidateLeg, commit: true, session);
+					return;
+				case MagicStorageWithdrawRescue.OrphanedPreparedAction.CancelWorld:
+					ResolveOrphanedPreparedWorldAsync(live, candidate, candidateLeg, commit: false, session);
+					return;
+				case MagicStorageWithdrawRescue.OrphanedPreparedAction.CancelWorldAndAbandonRole:
+					// Abandon .role FIRST so a transient .role I/O failure keeps WorldStoragePrepared intact for automatic retry.
+					AbandonOrphanedRoleThenCancelWorldAsync(live, candidate, candidateLeg, roleBinding, session);
+					return;
+			}
+		}), TaskScheduler.Default);
+	}
+
+	private void AbandonOrphanedRoleThenCancelWorldAsync(TWorld live, PotionStorageLedger transfer, PotionStorageExchange.Leg leg,
+		Journal.Binding roleBinding, long session)
+	{
+		SpellMoveCheckpoint.RunRoleIoLeaf<bool>(() => {
+			try {
+				var roleLog = Journal.Read(roleBinding, bypassCache: true);
+				if (roleLog.State == Journal.ReadState.Missing) return true;
+				if (roleLog.State != Journal.ReadState.Valid || roleLog.Snapshot == null) return false;
+				var existing = roleLog.Snapshot.Find(leg.Action);
+				if (existing == null || existing.Stage is Journal.Stage.RoleStorageAbandoned or Journal.Stage.RoleStorageReturned)
+					return true;
+				if (existing.Stage is not (Journal.Stage.RoleStoragePrepared or Journal.Stage.RoleStorageStaged))
+					return false;
+				var evidence = PotionStorageLedger.JournalEvidence(roleLog.Sha256, roleLog.Sha256);
+				var rows = transfer.RoleRecords(Journal.Stage.RoleStorageReturned, Journal.Stage.RoleStorageAbandoned, evidence);
+				return Journal.CommitBatch(roleBinding, roleLog, rows).State == Journal.ReadState.Valid;
+			}
+			catch (Exception error) when (NaturalPotionRoleCheckpoint.DiskFailure(error)) {
+				Mod.Logger.Warn("Could not abandon an orphaned Magic Storage role preparation.", error);
+				return false;
+			}
+		}).ContinueWith(task => Main.QueueMainThreadAction(() => {
+			if (!_leaves.IsCurrent(session)) return;
+			if (!task.IsCompletedSuccessfully || !task.Result) {
+				_recoveryBusy = false;
+				RecordOrphanFailure(transfer.Exchange.Action);
+				return;
+			}
+			ResolveOrphanedPreparedWorldAsync(live, transfer, leg, commit: false, session);
+		}), TaskScheduler.Default);
+	}
+
+	private void ResolveOrphanedPreparedWorldAsync(TWorld live, PotionStorageLedger transfer, PotionStorageExchange.Leg leg,
+		bool commit, long session)
+	{
+		_leaves.RunLeaf<bool>(() => {
+			try {
+				if (!WorldPotionCustody.TryRead(out var binding, out var log, bypassCache: true))
+					return false;
+				var saved = log.Snapshot.Find(leg.Action);
+				if (saved == null) return !commit;
+				var targetStage = commit ? Journal.Stage.WorldStorageCommitted : Journal.Stage.WorldStorageCanceled;
+				if (saved.Stage == targetStage) return true;
+				if (saved.Stage != Journal.Stage.WorldStoragePrepared || !PotionStorageLedger.Read(saved, out _).Same(transfer))
+					return false;
+				var evidence = PotionStorageLedger.JournalEvidence(log.Sha256, log.Sha256);
+				var res = Journal.CommitBatch(binding, log, transfer.WorldRecords(targetStage, evidence));
+				return res.State == Journal.ReadState.Valid;
+			}
+			catch (Exception error) when (NaturalPotionRoleCheckpoint.DiskFailure(error)) {
+				Mod.Logger.Warn("Could not resolve an orphaned Magic Storage prepared custody record.", error);
+				return false;
+			}
+		}).ContinueWith(task => Main.QueueMainThreadAction(() => {
+			if (!_leaves.IsCurrent(session)) return;
+			if (!task.IsCompletedSuccessfully || !task.Result) {
+				_recoveryBusy = false;
+				RecordOrphanFailure(transfer.Exchange.Action);
+				return;
+			}
+			FinishOrphanedPrepared(live, transfer, commit);
+		}), TaskScheduler.Default);
+	}
+
+	private void FinishOrphanedPrepared(TWorld live, PotionStorageLedger transfer, bool commit)
+	{
+		_topologyPending.Remove(transfer.Exchange.Action);
+		PotionStorageChest.InvalidateReconciled();
+		if (ReferenceEquals(TWorld.Instance, live) && !NativeGoldSaving.Active)
+			PotionStorageChest.EnsureReconciled(live);
+		_setRefresh?.Invoke(false);
+		_recoveryBusy = false;
+		ResetOrphanRetry();
+		Mod.Logger.Info($"Resolved orphaned Magic Storage custody record {transfer.Exchange.Action:N} ({(commit ? "committed" : "canceled")}).");
+	}
+
 	internal bool Deposit(Item source, int roleSlot) =>
 		Move(source, roleSlot, store: true, keepOne: false);
 
@@ -443,19 +718,40 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 	private bool Move(Item requested, int roleSlot, bool store, bool keepOne)
 	{
 		if (_localMove != null || _recoveryBusy || _getHeart?.Invoke(null, null) is not TileEntity heart ||
-			Main.ActiveWorldFileData is not { IsCloudSave: false } file || TWorld.Instance is not { } live ||
-			!Current(file, live, heart) || NativeGoldSaving.Active)
+			TWorld.Instance is not { } live || NativeGoldSaving.Active)
 			return false;
-		if (!PotionStorageChest.EnsureReconciled(live))
+		if (Main.ActiveWorldFileData is not { IsCloudSave: false } file) {
+			if (!store && Main.ActiveWorldFileData is { IsCloudSave: true })
+				WarnWithdrawBlocked("cloud-save", "Managed potion withdrawal from Magic Storage is unavailable while the world is on Steam Cloud.");
 			return false;
+		}
+		if (!Current(file, live, heart))
+			return false;
+		if (!PotionStorageChest.EnsureReconciled(live)) {
+			if (!store && WorldPotionCustody.Paused)
+				WarnWithdrawBlocked("world-paused", "Managed potion withdrawal from Magic Storage is paused because world potion custody is unavailable.");
+			return false;
+		}
 
 		Player player = Main.LocalPlayer;
 		var role = player.GetModPlayer<PotionStorageRole>();
 		Guid owner = player.GetModPlayer<PerkCharacterIdentity>().Id;
-		if (role.Waiting || owner == Guid.Empty)
+		if (role.Waiting || owner == Guid.Empty) {
+			if (!store && role.Waiting) {
+				if (role.Pending is { } pending && pending.Exchange.World != file.UniqueId)
+					WarnWithdrawBlocked($"role-waiting-other-world:{pending.Exchange.World:N}",
+						"Managed potion withdrawal is blocked by an unfinished custody transfer from another world.");
+				else if (!role.InFlight)
+					WarnWithdrawBlocked($"role-waiting:{role.Pending?.Exchange.Action:N}",
+						"Managed potion withdrawal is waiting for an unfinished character custody transfer.");
+			}
 			return false;
-		if (!WorldPotionCustody.Readable && !WorldPotionCustody.Initialize(file))
+		}
+		if (!WorldPotionCustody.Readable && !WorldPotionCustody.Initialize(file)) {
+			if (!store)
+				WarnWithdrawBlocked("world-unreadable", "Managed potion withdrawal from Magic Storage is paused because the world custody journal is unavailable.");
 			return false;
+		}
 
 		Item carrier = roleSlot < 0 ? Main.mouseItem : player.inventory[roleSlot];
 		if (store ? !ReferenceEquals(carrier, requested) : !carrier.IsAir)
@@ -466,23 +762,67 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 		if (exchange == null) return false;
 
 		var leg = exchange.Store ?? exchange.Receive;
-		if (WorldPotionCustody.IsContainerPaused(leg.Container))
+		if (WorldPotionCustody.IsContainerPaused(leg.Container)) {
+			if (!store)
+				WarnWithdrawBlocked($"container-paused:{leg.Container:N}",
+					$"Managed potion {leg.Container:N} is paused in custody reconciliation and cannot be withdrawn.");
 			return false;
+		}
+		if (!store && PlayerHoldsContainerAnywhere(player, leg.Container)) {
+			WarnWithdrawBlocked($"player-holds-copy:{leg.Container:N}",
+				$"Managed potion {leg.Container:N} cannot be withdrawn while the character already holds a copy.");
+			return false;
+		}
 
 		var point = heart.Position;
-		if (!_generations.TryGetValue(point, out Guid generation)) {
-			if (!store) return false;
-			_generations.Add(point, generation = Guid.NewGuid());
-		}
-		var transfer = new PotionStorageLedger(exchange, point.X, point.Y, -1, generation, roleSlot,
-			PotionStorageLedger.StorageKind.MagicStorage);
-
 		if (!WorldMatches(heart, leg.Container, exchange.ChestBefore) ||
 			!WorldPotionCustody.TryRead(out _, out var log))
 			return false;
-		if (exchange.Receive != null && !PotionStorageLedger.IsStoredAt(log.Snapshot, leg.Container,
-			leg.Before, point.X, point.Y, generation, transfer.Kind))
-			return false;
+
+		bool hasGeneration = _generations.TryGetValue(point, out Guid generation);
+		if (store) {
+			if (!hasGeneration)
+				_generations.Add(point, generation = Guid.NewGuid());
+		}
+		else {
+			bool normalOk = hasGeneration && PotionStorageLedger.IsStoredAt(log.Snapshot, leg.Container,
+				leg.Before, point.X, point.Y, generation, PotionStorageLedger.StorageKind.MagicStorage);
+			if (!normalOk) {
+				var metas = PotionStorageLedger.CollectWorldEntries(log.Snapshot, leg.Container, point.X, point.Y,
+					generation, PotionStorageLedger.StorageKind.MagicStorage);
+				int liveCopies = PotionStorageChest.CountLiveCopiesAnywhere(leg.Container);
+				bool roleOwns = false;
+				if (liveCopies == 1 && !player.GetModPlayer<PotionRoleCustodyLoad>().HasUnprovedData &&
+					Main.ActivePlayerFileData is { IsCloudSave: false, ServerSideCharacter: false } roleFile &&
+					Path.IsPathFullyQualified(roleFile.Path ?? "")) {
+					var roleRead = Journal.Read(PotionIncomingRole.RoleBinding(roleFile, owner));
+					roleOwns = roleRead.State == Journal.ReadState.Valid &&
+						PotionOutboundRole.OwnsEpoch(roleRead.Snapshot, leg.Container, leg.Before);
+				}
+				var auth = MagicStorageWithdrawRescue.EvaluateMagicWithdraw(
+					leg.Container, leg.Before, owner, isMultiplayerServer: false, hasGeneration,
+					liveCopies, playerHoldsContainerAnywhere: false, roleOwns, metas);
+				if (auth == MagicStorageWithdrawRescue.WithdrawAuthorization.Denied) {
+					if (metas.Any(m => m.IsWorldStoragePrepared && m.Owner == owner)) {
+						foreach (var m in metas)
+							if (m.IsWorldStoragePrepared && m.Owner == owner)
+								_deferredOrphanActions.Remove(m.Action);
+						_orphansCheckedWorld = null;
+						ResetOrphanRetry();
+						TryBeginOrphanedPreparedRecovery(file, live, role);
+					}
+					WarnWithdrawBlocked($"withdraw-denied:{leg.Container:N}:{leg.Before:N}",
+						$"Managed potion {leg.Container:N} could not be withdrawn from Magic Storage (missing or conflicting custody record).");
+					return false;
+				}
+				if (!hasGeneration)
+					_generations.Add(point, generation = Guid.NewGuid());
+				Mod.Logger.Info($"Rescuing Magic Storage potion {leg.Container:N} via {auth}.");
+			}
+		}
+
+		var transfer = new PotionStorageLedger(exchange, point.X, point.Y, -1, generation, roleSlot,
+			PotionStorageLedger.StorageKind.MagicStorage);
 
 		var move = new LocalMove(file, live, heart, transfer, keepOne);
 		_localMove = move;
@@ -620,7 +960,9 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 	{
 		if (exchange.Store is { } put) {
 			Item item = ItemIO.Load(put.CommittedItem);
-			_tryDeposit.Invoke(heart, [item, actor]);
+			_authorizedDepositDepth++;
+			try { _tryDeposit.Invoke(heart, [item, actor]); }
+			finally { _authorizedDepositDepth--; }
 			return item.IsAir;
 		}
 		Item query = ItemIO.Load(exchange.ChestBefore);

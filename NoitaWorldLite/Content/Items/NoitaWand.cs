@@ -28,6 +28,7 @@ public class NoitaWand : ModItem
 	public override string Texture => $"{Mod.Name}/Content/Items/NoitaWand";
 	public Guid NetworkId = Guid.NewGuid();
 	public uint NetworkRevision;
+	internal bool StorageSelection { get; set; }
 	internal byte PerkUpgrades;
 	internal bool Edited;
 	internal string LiteSource;
@@ -298,6 +299,7 @@ public class NoitaWand : ModItem
 		SaveData(tag);
 		// The live component snapshot belongs to the world. A portable wand carries its installed prefab reference.
 		tag.Remove("groundWandTemplate");
+		if (StorageSelection) tag["storageSelection"] = true;
 		TagIO.Write(tag, writer);
 	}
 
@@ -305,7 +307,9 @@ public class NoitaWand : ModItem
 	{
 		TagCompound tag = TagIO.Read(reader);
 		tag.Remove("groundWandTemplate");
+		bool selection = tag.GetBool("storageSelection");
 		LoadData(tag);
+		StorageSelection = selection;
 	}
 
 	public override void SaveData(TagCompound tag)
@@ -359,6 +363,7 @@ public class NoitaWand : ModItem
 	public override void LoadData(TagCompound tag)
 	{
 		SaveFormat.Check(tag);
+		StorageSelection = false;
 		PickupWaitFrames = tag.GetInt("pickupWaitFrames");
 		if (!Guid.TryParse(tag.GetString("networkId"), out NetworkId) || NetworkId == Guid.Empty) NetworkId = Guid.NewGuid();
 		NetworkRevision = (uint)tag.GetLong("networkRevision");

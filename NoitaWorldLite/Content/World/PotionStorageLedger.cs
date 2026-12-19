@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using NoitaWorld.Core.Lite;
 using Terraria;
 using Terraria.ModLoader.IO;
 using Journal = NoitaWorld.Content.Runtime.PotionCustodyJournal;
@@ -39,6 +41,57 @@ internal sealed record PotionStorageLedger(PotionStorageExchange Exchange, int X
 		var record = Read(stored, out var leg);
 		return leg.Direction == PotionStorageExchange.Direction.Store && record.Kind == kind && record.X == x &&
 			record.Y == y && record.Endpoint == generation;
+	}
+
+	internal static List<MagicStorageWithdrawRescue.WorldEntryMeta> CollectWorldEntries(Journal.Snapshot state,
+		Guid container, int x, int y, Guid generation, StorageKind kind)
+	{
+		var metas = new List<MagicStorageWithdrawRescue.WorldEntryMeta>();
+		if (state == null || container == Guid.Empty) return metas;
+		foreach (var row in state.Entries) {
+			if (row.Container != container) continue;
+			if (row.Stage is Journal.Stage.WorldStorageCanceled or Journal.Stage.WorldCanceled) continue;
+			bool isPrepared = row.Stage == Journal.Stage.WorldStoragePrepared;
+			bool isCommitted = row.Stage == Journal.Stage.WorldStorageCommitted;
+			bool isStore = false;
+			bool isReceive = false;
+			bool sameEndpoint = false;
+			bool hasPayload = false;
+			bool isCorrupt = false;
+			if ((isPrepared || isCommitted) && row.Active != null) {
+				try {
+					var record = Read(row, out var leg);
+					isStore = leg.Direction == PotionStorageExchange.Direction.Store;
+					isReceive = leg.Direction == PotionStorageExchange.Direction.Receive;
+					sameEndpoint = generation != Guid.Empty && record.Kind == kind && record.X == x &&
+						record.Y == y && record.Endpoint == generation;
+					hasPayload = leg.CommittedItem != null;
+				}
+				catch (Exception ex) when (ex is InvalidDataException or ArgumentException or KeyNotFoundException or InvalidOperationException) {
+					hasPayload = false;
+					isCorrupt = true;
+				}
+			}
+			metas.Add(new(
+				row.Action,
+				row.Owner,
+				row.Container,
+				row.BeforeEpoch,
+				row.AfterEpoch,
+				IsWorldStoragePrepared: isPrepared,
+				IsWorldStorageCommitted: isCommitted,
+				IsWorldStorageStore: isStore,
+				IsWorldStorageReceive: isReceive,
+				IsWorldOfferPaid: row.Stage == Journal.Stage.WorldOfferPaid,
+				IsWorldOfferReserved: row.Stage == Journal.Stage.WorldOfferReserved,
+				IsWorldThrowPrepared: row.Stage == Journal.Stage.WorldThrowPrepared,
+				IsWorldThrowHeld: row.Stage == Journal.Stage.WorldThrowHeld,
+				IsWorldThrowFinished: row.Stage == Journal.Stage.WorldThrowFinished,
+				IsSameEndpoint: sameEndpoint,
+				HasPayload: hasPayload,
+				IsCorrupt: isCorrupt));
+		}
+		return metas;
 	}
 
 	internal static PotionStorageLedger Read(Journal.Entry entry, out PotionStorageExchange.Leg leg)

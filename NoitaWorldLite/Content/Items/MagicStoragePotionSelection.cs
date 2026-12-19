@@ -29,7 +29,9 @@ public sealed class MagicStoragePotionSelection : ModSystem
 	private Action<Point16> _syncUnit;
 	private PotionMagicStorageCustody _custody;
 
-	internal bool Installed => _hooks.Count == 5;
+	private delegate bool BankDepositFilter(ref Item[] inventory, ref Action<Player, Item[]> netResult);
+
+	internal bool Installed => _hooks.Count == 8;
 
 	public override void PostSetupContent()
 	{
@@ -42,6 +44,7 @@ public sealed class MagicStoragePotionSelection : ModSystem
 			Type gui = code.GetType("MagicStorage.StorageGUI", true);
 			Type page = code.GetType("MagicStorage.UI.States.StorageUIState+StoragePage", true);
 			Type slot = code.GetType("MagicStorage.UI.MagicStorageItemSlot", true);
+			Type heart = code.GetType("MagicStorage.Components.TEStorageHeart", true);
 			Type unit = code.GetType("MagicStorage.Components.TEStorageUnit", true);
 			Type net = code.GetType("MagicStorage.NetHelper", true);
 			Type actor = code.GetType("MagicStorage.StoragePlayer", true);
@@ -64,7 +67,13 @@ public sealed class MagicStoragePotionSelection : ModSystem
 			}));
 			_hooks.Add(new ILHook(Method(actor, "ShiftClickSlot", typeof(Item[]), typeof(int), typeof(int)),
 				il => PatchShiftDeposit(il, custody)));
-			Mod.Logger.Info("Magic Storage 0.7.0.11 potion row selection installed.");
+			_hooks.Add(new ILHook(Method(heart, "DepositItem", typeof(Item)),
+				il => PatchDirectDeposit(il, custody)));
+			_hooks.Add(new ILHook(Method(heart, "TryDeposit", typeof(Item)),
+				il => PatchClientDirectTryDeposit(il, custody)));
+			_hooks.Add(new ILHook(Method(net, "ClientRequestDepositFromBank", typeof(Item[]), typeof(Point16), typeof(Action<Player, Item[]>)),
+				PatchClientBankDeposit));
+			Mod.Logger.Info("Magic Storage 0.7.0.11 potion and wand row selection installed.");
 		}
 		catch (Exception error) {
 			Unload();
@@ -163,7 +172,28 @@ public sealed class MagicStoragePotionSelection : ModSystem
 		cursor.Goto(call, MoveType.AfterLabel);
 		cursor.Remove();
 		cursor.EmitDelegate<Func<Item, bool, bool, Item>>((item, inventory, keepOne) => {
-			if (item.stack != 1 || item.ModItem is not NoitaThing { IsPotion: true } potion)
+			if (item.stack != 1)
+				return original(item, inventory, keepOne);
+			if (item.ModItem is NoitaWand wand) {
+				wand.StorageSelection = true;
+				try {
+					RuntimeDiagnostics.Observer?.Event("magic_storage_wand_row", new {
+						right = offset == 0x00b3, inventory, wand.NetworkId,
+					});
+					return original(item, inventory, keepOne);
+				}
+				finally { wand.StorageSelection = false; }
+			}
+			if (item.ModItem is NoitaThing { IsPowderStash: true } pouch) {
+				if (Main.netMode != NetmodeID.SinglePlayer)
+					return original(item, inventory, keepOne);
+				pouch.StorageSelection = true;
+				try {
+					return original(item, inventory, keepOne);
+				}
+				finally { pouch.StorageSelection = false; }
+			}
+			if (item.ModItem is not NoitaThing { IsPotion: true } potion)
 				return original(item, inventory, keepOne);
 			potion.StorageSelection = true;
 			try {
@@ -215,9 +245,99 @@ public sealed class MagicStoragePotionSelection : ModSystem
 		});
 	}
 
+	private static void PatchDirectDeposit(ILContext il, PotionMagicStorageCustody custody)
+	{
+		var cursor = new ILCursor(il);
+		var allow = cursor.DefineLabel();
+		cursor.Emit(OpCodes.Ldarg_1);
+		cursor.EmitDelegate<Func<Item, bool>>(custody.BlocksDirectDeposit);
+		cursor.Emit(OpCodes.Brfalse, allow);
+		cursor.Emit(OpCodes.Ret);
+		cursor.MarkLabel(allow);
+	}
+
+	private static void PatchClientDirectTryDeposit(ILContext il, PotionMagicStorageCustody custody)
+	{
+		var cursor = new ILCursor(il);
+		var allow = cursor.DefineLabel();
+		cursor.Emit(OpCodes.Ldarg_1);
+		cursor.EmitDelegate<Func<Item, bool>>(custody.BlocksClientDirectTryDeposit);
+		cursor.Emit(OpCodes.Brfalse, allow);
+		cursor.Emit(OpCodes.Ret);
+		cursor.MarkLabel(allow);
+	}
+
+	private static void PatchClientBankDeposit(ILContext il)
+	{
+		var cursor = new ILCursor(il);
+		var proceed = cursor.DefineLabel();
+		cursor.Emit(OpCodes.Ldarga, il.Method.Parameters[0]);
+		cursor.Emit(OpCodes.Ldarga, il.Method.Parameters[2]);
+		cursor.EmitDelegate<BankDepositFilter>(FilterClientBankDeposit);
+		cursor.Emit(OpCodes.Brfalse, proceed);
+		cursor.Emit(OpCodes.Ret);
+		cursor.MarkLabel(proceed);
+	}
+
+	private static bool FilterClientBankDeposit(ref Item[] inventory, ref Action<Player, Item[]> netResult)
+	{
+		if (Main.netMode != NetmodeID.MultiplayerClient || inventory == null)
+			return false;
+		bool anyManaged = false;
+		bool anyEligibleOrdinary = false;
+		for (int i = 0; i < inventory.Length; i++) {
+			Item item = inventory[i];
+			if (item == null || item.IsAir) continue;
+			if (World.PotionStorageExchange.IsManaged(item)) anyManaged = true;
+			else if (!item.favorited) anyEligibleOrdinary = true;
+		}
+		if (!anyManaged) return false;
+		if (!anyEligibleOrdinary) return true;
+		Item[] source = inventory;
+		var wire = (Item[])inventory.Clone();
+		var skipped = new List<int>();
+		for (int i = 0; i < wire.Length; i++) {
+			if (World.PotionStorageExchange.IsManaged(wire[i])) {
+				skipped.Add(i);
+				wire[i] = new Item();
+			}
+		}
+		inventory = wire;
+		Action<Player, Item[]> originalAction = netResult;
+		netResult = (player, returned) => {
+			if (returned != null) {
+				for (int k = 0; k < skipped.Count; k++) {
+					int idx = skipped[k];
+					if ((uint)idx < (uint)returned.Length && (uint)idx < (uint)source.Length)
+						returned[idx] = source[idx] ?? new Item();
+				}
+			}
+			originalAction?.Invoke(player, returned);
+		};
+		return false;
+	}
+
 	private static bool AcceptCandidate(Item query, Item candidate)
 	{
 		if (query.ModItem is SpellItem card) return card.CanStack(candidate);
+		if (query.ModItem is NoitaWand { StorageSelection: true } requestedWand) {
+			bool wandMatch = query.stack == 1 && candidate.stack == 1 && query.type == candidate.type &&
+				query.prefix == candidate.prefix && candidate.ModItem is NoitaWand { StorageSelection: false } actualWand &&
+				Core.Lite.MagicStorageWandMatch.Matches(
+					requestedWand.NetworkId, requestedWand.Tier, requestedWand.Level, requestedWand.SpriteId, requestedWand.SpritePath,
+					requestedWand.WandName, requestedWand.OwnName, requestedWand.PerkUpgrades, requestedWand.Edited, requestedWand.State,
+					actualWand.NetworkId, actualWand.Tier, actualWand.Level, actualWand.SpriteId, actualWand.SpritePath,
+					actualWand.WandName, actualWand.OwnName, actualWand.PerkUpgrades, actualWand.Edited, actualWand.State);
+			RuntimeDiagnostics.Observer?.Event("magic_storage_wand_candidate", new {
+				mode = Main.netMode, match = wandMatch, requestedWand.NetworkId,
+			});
+			return wandMatch;
+		}
+		if (query.ModItem is NoitaThing { IsPowderStash: true, StorageSelection: true } requestedPouch) {
+			return query.stack == 1 && candidate.stack == 1 && query.type == candidate.type &&
+				query.prefix == candidate.prefix && candidate.ModItem is NoitaThing { IsPowderStash: true, StorageSelection: false } actualPouch &&
+				SamePotionContents(requestedPouch.Contents, actualPouch.Contents);
+		}
 		if (query.ModItem is not NoitaThing { IsPotion: true, StorageSelection: true } requested)
 			return true;
 		bool match = query.stack == 1 && candidate.stack == 1 && query.type == candidate.type &&
@@ -253,9 +373,8 @@ public sealed class MagicStoragePotionSelection : ModSystem
 	private void RecoverReplica(TileEntity unit, Item query)
 	{
 		// The original method already rejects clients outside its NetReceive replay scope.
-		if (Main.netMode != NetmodeID.MultiplayerClient ||
-			query.ModItem is not NoitaThing { IsPotion: true, StorageSelection: true } ||
-			!_replicaRefresh.TryAdd(unit, this))
+		bool exactQuery = query.ModItem is NoitaThing { IsPotion: true, StorageSelection: true } or NoitaWand { StorageSelection: true };
+		if (Main.netMode != NetmodeID.MultiplayerClient || !exactQuery || !_replicaRefresh.TryAdd(unit, this))
 			return;
 		RuntimeDiagnostics.Observer?.Event("magic_storage_potion_replica_refresh", new { unit.Position.X, unit.Position.Y });
 		_syncUnit(unit.Position);

@@ -187,7 +187,8 @@ public sealed class LiteNaturalSpawns : GlobalNPC
 				return;
 			}
 		}
-		TryStartEncounter(world, members, origins, host);
+		if (!TryStartEncounter(world, members, origins, host))
+			host.active = false;
 	}
 
 	internal static bool TrySummonBossEncounter(Player player, string leaderId, out string failKey)
@@ -218,8 +219,10 @@ public sealed class LiteNaturalSpawns : GlobalNPC
 		failKey = "NoSpace";
 		var members = EncounterMembers(boss);
 		if (FreeSlots() < members.Length || !LiteSpawnPlacement.TryResolveSummonPlacements(
-			members.Select(member => member.Entry).ToArray(), members.Select(member => member.Definition).ToArray(), player.Center, out var origins) ||
-			!TryStartEncounter(world, members, origins)) return false;
+			members.Select(member => member.Entry).ToArray(), members.Select(member => member.Definition).ToArray(), player.Center, out var origins))
+			return false;
+		failKey = "Unavailable";
+		if (!TryStartEncounter(world, members, origins)) return false;
 
 		failKey = "";
 		if (Main.netMode == NetmodeID.Server) {
@@ -241,12 +244,21 @@ public sealed class LiteNaturalSpawns : GlobalNPC
 
 	private static bool TryStartEncounter(TWorld world, LiteEnemyRegistry.Enemy[] members, Vector2[] origins, NPC host = null)
 	{
-		var leader = members[0].Entry;
-		Guid encounter = world.BeginGroupEncounter(leader.Id, leader.File, members.Select(member => member.Entry.Id).ToArray());
-		var reserved = new List<NPC>(members.Length);
+		var reserved = new List<NPC>(members?.Length ?? 0);
 		if (host != null) reserved.Add(host);
+		Guid encounter = Guid.Empty;
 		bool initialized = false;
 		try {
+			if (world == null || members is not { Length: > 0 } || origins == null || origins.Length != members.Length)
+				return false;
+			int needed = host == null ? members.Length : members.Length - 1;
+			if (FreeSlots() < needed) return false;
+			for (int i = 0; i < members.Length; i++) {
+				EntityDef def = world.Factory.Xml.Load(members[i].Entry.File);
+				if (def == null || (members[i].Physics && !PhysicsCreature.Accepts(def))) return false;
+			}
+			var leader = members[0].Entry;
+			encounter = world.BeginGroupEncounter(leader.Id, leader.File, members.Select(member => member.Entry.Id).ToArray());
 			if (encounter == Guid.Empty) return false;
 			for (int i = 0; i < members.Length; i++) {
 				if (i != 0 || host == null) {
@@ -261,7 +273,7 @@ public sealed class LiteNaturalSpawns : GlobalNPC
 		}
 		finally {
 			if (!initialized) {
-				world.AbortEncounter(encounter);
+				if (encounter != Guid.Empty) world?.AbortEncounter(encounter);
 				foreach (var npcHost in reserved) npcHost.active = false;
 			}
 		}
@@ -269,11 +281,18 @@ public sealed class LiteNaturalSpawns : GlobalNPC
 
 	private static bool Initialize(NPC host, LiteEnemyRegistry.Enemy enemy, Vector2 origin, NpcSpawnOrigin spawnOrigin, Guid encounter = default)
 	{
-		bool initialized = host.ModNPC switch {
-			NoitaCreature creature => creature.SpawnNatural(enemy.Entry.File, origin, spawnOrigin, encounter, forceBoss: enemy.Entry.Boss),
-			PhysicsCreature creature => creature.SpawnNatural(enemy.Entry.File, origin, spawnOrigin, encounter, forceBoss: enemy.Entry.Boss),
-			_ => false,
-		};
+		bool initialized;
+		try {
+			initialized = host.ModNPC switch {
+				NoitaCreature creature => creature.SpawnNatural(enemy.Entry.File, origin, spawnOrigin, encounter, forceBoss: enemy.Entry.Boss),
+				PhysicsCreature creature => creature.SpawnNatural(enemy.Entry.File, origin, spawnOrigin, encounter, forceBoss: enemy.Entry.Boss),
+				_ => false,
+			};
+		}
+		catch (Exception error) when (error is not OutOfMemoryException) {
+			NoitaWorldMod.Instance?.Logger.Error($"Failed to initialize Noita creature '{enemy.Entry.Id}'.", error);
+			return false;
+		}
 		if (!initialized || !host.active) return false;
 		host.netUpdate = true;
 		return true;

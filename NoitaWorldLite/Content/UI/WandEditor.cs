@@ -63,7 +63,10 @@ public sealed class WandEditor : ModSystem
 		i = layers.FindIndex(l => l.Name == "Vanilla: Inventory");
 		layers.Insert(i + 1, new LegacyGameInterfaceLayer("NoitaWorld: Wand Editor", () => {
 			LastLayout = null;
-			if (!Main.playerInventory) LastStorageSlots.Clear();
+			if (!Main.playerInventory) {
+				LastStorageSlots.Clear();
+				Multiplayer.NetworkSpellMoves.ClearQueuedClicks();
+			}
 			if (!Hidden)
 				Draw(Main.spriteBatch, Main.LocalPlayer);
 			WandGamepad.Sync(LastLayout);
@@ -413,7 +416,7 @@ public sealed class WandEditor : ModSystem
 				ItemSlot.RightClick(p.inventory, ItemSlot.Context.InventoryItem, slot);
 				if (click) {
 					Main.mouseLeftRelease = false;
-					Recipe.FindRecipes();
+					Recipe.FindRecipes(canDelayCheck: true);
 				}
 			}
 		}

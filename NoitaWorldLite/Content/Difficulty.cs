@@ -21,6 +21,18 @@ namespace NoitaWorld.Content;
 public static class Difficulty
 {
 	private static readonly ConditionalWeakTable<NoitaVfs, NightmareDifficultyCatalog> NightmareCatalogs = new();
+
+	private static NightmareDifficultyCatalog ResolveNightmareCatalog(NoitaVfs vfs) =>
+		NightmareCatalogs.GetValue(vfs, static source => {
+			if (NightmareDifficultyCatalog.TryLoad(source, out var catalog, out var error))
+				return catalog;
+			string reason = error == null
+				? "optional file not found in the active Noita directory"
+				: error.Message;
+			NoitaWorldMod.Instance?.Logger.Warn(
+				$"Nightmare difficulty initializer '{NightmareDifficultyCatalog.Script}' is unavailable ({reason}); using default Master attack interval.");
+			return NightmareDifficultyCatalog.Empty;
+		});
 	private static float Slider {
 		get {
 			return Main.GameModeInfo.IsJourneyMode && CreativePowerManager.Instance.GetPower<CreativePowers.DifficultySliderPower>() is { } power && power.GetIsUnlocked()
@@ -63,7 +75,7 @@ public static class Difficulty
 		string combatBiome = CombatBiomeAt(at);
 		string nativeBiome = NightmareBiomeAt(at);
 		NativeEnemyDifficulty nativeNightmare = mode == NoitaDifficultyMode.Nightmare && NoitaRuntime.Vfs is { } vfs
-			? NightmareCatalogs.GetValue(vfs, NightmareDifficultyCatalog.Load).For(nativeBiome)
+			? ResolveNightmareCatalog(vfs).For(nativeBiome)
 			: new NativeEnemyDifficulty(1f, 0.5f);
 
 		GameModeData gm = Main.GameModeInfo;
@@ -94,7 +106,7 @@ public static class Difficulty
 			return Mode switch {
 				NoitaDifficultyMode.NewGamePlus => NoitaDifficultyRules.LiteNewGamePlus(stage, at.Y, surfaceY, underworldY, biome),
 				NoitaDifficultyMode.Nightmare when NoitaRuntime.Vfs is { } vfs =>
-					NoitaDifficultyRules.LiteNightmare(stage, biome, NightmareCatalogs.GetValue(vfs, NightmareDifficultyCatalog.Load).For(NightmareBiomeAt(at)), depth),
+					NoitaDifficultyRules.LiteNightmare(stage, biome, ResolveNightmareCatalog(vfs).For(NightmareBiomeAt(at)), depth),
 				_ => NoitaDifficultyRules.LiteNormal(stage, biome, depth),
 			};
 		}

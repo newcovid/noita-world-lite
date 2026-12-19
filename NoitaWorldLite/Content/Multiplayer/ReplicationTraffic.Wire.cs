@@ -53,7 +53,8 @@ public sealed partial class ReplicationTraffic
 
 	private static void Dispatch(Packet packet) => packet.Send();
 	private static bool Urgent(PacketKind kind) => kind is PacketKind.Welcome or PacketKind.RunNotice or
-		PacketKind.Damage or PacketKind.ProbeReply or PacketKind.PortalFlash or PacketKind.OwnerMovementEpoch or PacketKind.HookPull;
+		PacketKind.Damage or PacketKind.ProbeReply or PacketKind.PortalFlash or PacketKind.OwnerMovementEpoch or PacketKind.HookPull or
+		PacketKind.SpellMoveResult or PacketKind.SpellMoveFinished or PacketKind.PerkUseResult or PacketKind.PerkUseFinished;
 
 	internal static void Queue(NetworkPeer peer, PacketKind kind, ModPacket prepared)
 	{

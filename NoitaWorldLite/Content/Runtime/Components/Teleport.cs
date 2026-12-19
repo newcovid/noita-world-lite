@@ -26,30 +26,77 @@ public sealed class TeleportBehaviour() : NoitaComponent("TeleportComponent")
 	public static int Count;
 	public static (Vector2 from, Vector2 to, string piece, bool exact) Last;
 
+	private static bool CanTeleportPlayer(Player player) =>
+		player is { active: true, dead: false, ghost: false } &&
+		!PlayerCessation.IsAbsent(player) &&
+		PlayerPolymorph.ShapeOf(player) < 0;
+
+	private static (float X, float Y) ClampPlayerDestinationNoita(Player player, float noitaX, float noitaY)
+	{
+		var clampedCenter = TeleportDestinationRules.ClampCenter(
+			new(noitaX * NoitaScale.Px, noitaY * NoitaScale.Px),
+			player.width,
+			player.height,
+			Main.maxTilesX,
+			Main.maxTilesY);
+		return (clampedCenter.X / NoitaScale.Px, clampedCenter.Y / NoitaScale.Px);
+	}
+
 	internal static void SwapPositions(SpellWorld world, NoitaEntity shooter, NoitaEntity target)
 	{
+		if (shooter is PlayerProxy || target is PlayerProxy) {
+			if (world.IsPrivateCast || !Core.Multiplayer.Authority.Write())
+				return;
+			if (shooter is PlayerProxy sp && !CanTeleportPlayer(sp.Player))
+				return;
+			if (target is PlayerProxy tp && !CanTeleportPlayer(tp.Player))
+				return;
+		}
 		var from = world.ReadLuaTransform(shooter);
 		var to = world.ReadLuaTransform(target);
+		(float shooterToX, float shooterToY) = shooter is PlayerProxy shooterPlayer
+			? ClampPlayerDestinationNoita(shooterPlayer.Player, to.X, to.Y)
+			: (to.X, to.Y);
+		(float targetToX, float targetToY) = target is PlayerProxy targetPlayer
+			? ClampPlayerDestinationNoita(targetPlayer.Player, from.X, from.Y)
+			: (from.X, from.Y);
 		// The native passes move each actor to the other's saved origin and retain motion.
-		world.SetLuaTransform(shooter, to.X, to.Y, null, null, null, apply: true);
-		world.SetLuaTransform(target, from.X, from.Y, null, null, null, apply: true);
+		world.SetLuaTransform(shooter, shooterToX, shooterToY, null, null, null, apply: true);
+		world.SetLuaTransform(target, targetToX, targetToY, null, null, null, apply: true);
+		if (shooter is PlayerProxy movedShooter)
+			movedShooter.Player.fallStart = (int)(movedShooter.Player.position.Y / Core.WorldScale.TileWorldPixels);
+		if (target is PlayerProxy movedTarget)
+			movedTarget.Player.fallStart = (int)(movedTarget.Player.position.Y / Core.WorldScale.TileWorldPixels);
 		if (world is TWorld && Main.netMode == NetmodeID.Server) {
 			PublishActorPosition(shooter);
 			PublishActorPosition(target);
 		}
 		const string cue = "player_projectiles/swapper/swap";
-		world.AccountVoiceStart(cue, new Vector2(to.X, to.Y));
-		NativeAudioSystem.TryPlay("data/audio/Desktop/projectiles.bank", cue, to.X, to.Y, null);
+		world.AccountVoiceStart(cue, new Vector2(shooterToX, shooterToY));
+		NativeAudioSystem.TryPlay("data/audio/Desktop/projectiles.bank", cue, shooterToX, shooterToY, null);
 	}
 
 	internal static void PublishActorPosition(NoitaEntity entity)
 	{
 		if (entity is PlayerProxy { Player: { } player }) {
-			Vector2 at = player.position;
-			RemoteClient.CheckSection(player.whoAmI, at);
-			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, player.whoAmI, at.X, at.Y, TeleportationStyleID.DebugTeleport);
+			if (!Core.Multiplayer.Authority.Write() || !CanTeleportPlayer(player))
+				return;
+			var clamped = TeleportDestinationRules.ClampTopLeft(
+				new(player.position.X, player.position.Y),
+				player.width,
+				player.height,
+				Main.maxTilesX,
+				Main.maxTilesY);
+			Vector2 at = new(clamped.X, clamped.Y);
+			if (player.position != at)
+				player.position = at;
+			player.fallStart = (int)(player.position.Y / Core.WorldScale.TileWorldPixels);
+			if (Main.netMode == NetmodeID.Server) {
+				RemoteClient.CheckSection(player.whoAmI, at);
+				NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, player.whoAmI, at.X, at.Y, TeleportationStyleID.DebugTeleport);
+			}
 		}
-		else if (entity is NpcProxy { Npc: { } npc }) {
+		else if (entity is NpcProxy { Npc: { active: true } npc }) {
 			npc.netUpdate = true;
 		}
 	}
@@ -63,12 +110,14 @@ public sealed class TeleportBehaviour() : NoitaComponent("TeleportComponent")
 
 	public override void Update()
 	{
+		if (World.IsPrivateCast || !Core.Multiplayer.Authority.Write())
+			return;
 		if ((World.Frame + Entity.Id) % 3 != 0)
 			return;
 		Rectangle box = Hitbox();
 		foreach (Player p in Main.ActivePlayers) {
 			// the world's owner moves whoever steps in (a server tells the client where its player went)
-			if (p.dead || !p.Hitbox.Intersects(box))
+			if (!CanTeleportPlayer(p) || !p.Hitbox.Intersects(box))
 				continue;
 			if (NextUse.TryGetValue(p.whoAmI, out long next) && World.Frame < next)
 				continue;

@@ -29,8 +29,10 @@ public sealed class SpellMoveCheckpoint : ModSystem
 	private static readonly Dictionary<string, DiskHash> DiskHashes =
 		new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 	[ThreadStatic] private static PlayerFileData _checkpoint;
+	[ThreadStatic] private static PlayerFileData _skipArchive;
 	[ThreadStatic] private static PlayerFileData _writing;
 	[ThreadStatic] private static bool _written;
+	[ThreadStatic] private static bool _writtenSidecar;
 	[ThreadStatic] private static PlayerFileData _capturing;
 	[ThreadStatic] private static CapturedRoleSave _captured;
 
@@ -55,7 +57,9 @@ public sealed class SpellMoveCheckpoint : ModSystem
 		lock (DiskCacheGate) DiskHashes.Clear();
 	}
 
-	internal static void DrainRoleWrites(TimeSpan? timeout = null) =>
+	public override void OnWorldUnload() => DrainRoleWrites();
+
+	internal static bool DrainRoleWrites(TimeSpan? timeout = null) =>
 		RoleWrites.Drain(timeout ?? TimeSpan.FromSeconds(5));
 
 	internal static Task RunRoleIoLeaf(Action work) => RoleWrites.RunLeaf(work);
@@ -116,32 +120,61 @@ public sealed class SpellMoveCheckpoint : ModSystem
 
 	private static void Serialize(On_Player.orig_InternalSavePlayerFile orig, PlayerFileData file)
 	{
-		// Drain any in-flight async leaf role write outside lock(file.Player) so a newer host snapshot is never overwritten by an older leaf write.
-		if (!ReferenceEquals(_capturing, file))
-			DrainRoleWrites();
-		// Serialize host saves and spell-move checkpoints for the same character.
-		lock (file.Player)
-			if (PotionThrowRoleEscrow.CanSerialize(file) && NaturalPotionRoleCheckpoint.CanSerialize(file) && PotionIncomingRole.CanSerialize(file) &&
-				MagicStorageCoreRole.CanSerialize(file))
-				PotionStorageRole.Serialize(file, () => orig(file));
+		bool capturing = ReferenceEquals(_capturing, file);
+		while (true) {
+			// Drain any in-flight async leaf role write outside lock(file.Player) so a newer host snapshot is never overwritten by an older leaf write.
+			if (!capturing && !DrainRoleWrites())
+				return;
+			// Serialize host saves and spell-move checkpoints for the same character.
+			lock (file.Player) {
+				if (!capturing && RoleWrites.ActiveCount > 0)
+					continue;
+				if (!capturing)
+					NetworkSpellMoves.AbortInFlightSaveForHostSave(file.Player);
+				if (PotionThrowRoleEscrow.CanSerialize(file) && NaturalPotionRoleCheckpoint.CanSerialize(file) && PotionIncomingRole.CanSerialize(file) &&
+					MagicStorageCoreRole.CanSerialize(file))
+					PotionStorageRole.Serialize(file, () => orig(file));
+				return;
+			}
+		}
 	}
 
 	internal static bool Available(Player player) =>
 		_save != null && !Main.ServerSideCharacter && Main.ActivePlayerFileData is { ServerSideCharacter: false } file &&
 		ReferenceEquals(file.Player, player) && !string.IsNullOrEmpty(file.Path);
 
-	internal static void SavePotionRole(PlayerFileData file) => FileUtilities.ProtectedInvoke(() => _save(file));
+	internal static void SavePotionRole(PlayerFileData file)
+	{
+		var previous = _skipArchive;
+		try {
+			_skipArchive = file;
+			FileUtilities.ProtectedInvoke(() => _save(file));
+		}
+		finally {
+			_skipArchive = previous;
+		}
+	}
 
 	/// <summary>Capture an immutable main-thread snapshot of the role files without running synchronous disk I/O.</summary>
-	internal static bool CapturePotionRole(PlayerFileData file, out CapturedRoleSave captured)
+	internal static bool CapturePotionRole(PlayerFileData file, out CapturedRoleSave captured) =>
+		CaptureRole(file, verifySpellMoveReceipt: false, out captured);
+
+	/// <summary>Capture an immutable main-thread snapshot verifying the pending spell-move receipt without running synchronous disk I/O.</summary>
+	internal static bool CaptureSpellMoveRole(PlayerFileData file, out CapturedRoleSave captured) =>
+		CaptureRole(file, verifySpellMoveReceipt: true, out captured);
+
+	private static bool CaptureRole(PlayerFileData file, bool verifySpellMoveReceipt, out CapturedRoleSave captured)
 	{
 		captured = null;
 		if (!Program.IsMainThread || _save == null || file is not { IsCloudSave: false, ServerSideCharacter: false } ||
 			string.IsNullOrEmpty(file.Path))
 			return false;
+		var previousCheckpoint = _checkpoint;
 		var previousCapturing = _capturing;
 		var previousCaptured = _captured;
 		try {
+			if (verifySpellMoveReceipt)
+				_checkpoint = file;
 			_capturing = file;
 			_captured = null;
 			FileUtilities.ProtectedInvoke(() => _save(file));
@@ -149,6 +182,7 @@ public sealed class SpellMoveCheckpoint : ModSystem
 			return captured != null;
 		}
 		finally {
+			_checkpoint = previousCheckpoint;
 			_capturing = previousCapturing;
 			_captured = previousCaptured;
 		}
@@ -163,13 +197,17 @@ public sealed class SpellMoveCheckpoint : ModSystem
 				gzip.Write(captured.RawTags, 0, captured.RawTags.Length);
 			compressed = zipped.ToArray();
 		}
+		if (compressed.Length < 2 || compressed[0] != 31 || compressed[1] != 139)
+			throw new IOException("Compressed character sidecar stream is missing the GZip header.");
 
 		string plrPath = captured.Path;
 		string tplrPath = Path.ChangeExtension(plrPath, ".tplr");
 		lock (RoleWriteGate) {
 			var previous = _writing;
+			bool previousSidecar = _writtenSidecar;
 			try {
 				_writing = captured.File;
+				_writtenSidecar = false;
 				FileUtilities.ProtectedInvoke(() => {
 					if (FileUtilities.Exists(plrPath, cloud: false))
 						FileUtilities.Copy(plrPath, plrPath + ".bak", cloud: false);
@@ -178,9 +216,12 @@ public sealed class SpellMoveCheckpoint : ModSystem
 						FileUtilities.Copy(tplrPath, tplrPath + ".bak", cloud: false);
 					FileUtilities.WriteAllBytes(tplrPath, compressed, cloud: false);
 				});
+				if (!_writtenSidecar)
+					throw new IOException("Atomic character sidecar replacement did not complete.");
 			}
 			finally {
 				_writing = previous;
+				_writtenSidecar = previousSidecar;
 			}
 		}
 		return (Convert.ToHexString(SHA256.HashData(captured.Vanilla)), Convert.ToHexString(SHA256.HashData(compressed)));
@@ -188,7 +229,10 @@ public sealed class SpellMoveCheckpoint : ModSystem
 
 	internal static bool Save()
 	{
+		var previousCheckpoint = _checkpoint;
+		var previousSkipArchive = _skipArchive;
 		_checkpoint = Main.ActivePlayerFileData;
+		_skipArchive = _checkpoint;
 		_written = false;
 		try {
 			FileUtilities.ProtectedInvoke(() => _save(_checkpoint));
@@ -199,8 +243,30 @@ public sealed class SpellMoveCheckpoint : ModSystem
 			return _written;
 		}
 		finally {
-			_checkpoint = null;
+			_checkpoint = previousCheckpoint;
+			_skipArchive = previousSkipArchive;
 		}
+	}
+
+	private static void WritePlayerFilesWithoutArchive(PlayerFileData file, byte[] vanilla, TagCompound tags)
+	{
+		using var zipped = new MemoryStream(4096);
+		TagIO.ToStream(tags, zipped, compress: true);
+		byte[] compressed = zipped.ToArray();
+		if (compressed.Length < 2 || compressed[0] != 31 || compressed[1] != 139)
+			throw new IOException("Compressed character sidecar stream is missing the GZip header.");
+
+		bool cloud = file.IsCloudSave;
+		string plrPath = file.Path;
+		string tplrPath = Path.ChangeExtension(plrPath, ".tplr");
+		if (FileUtilities.Exists(plrPath, cloud))
+			FileUtilities.Copy(plrPath, plrPath + ".bak", cloud);
+		FileUtilities.WriteAllBytes(plrPath, vanilla, cloud);
+		if (FileUtilities.Exists(tplrPath, cloud))
+			FileUtilities.Copy(tplrPath, tplrPath + ".bak", cloud);
+		FileUtilities.WriteAllBytes(tplrPath, compressed, cloud);
+		if (!cloud && !_writtenSidecar)
+			throw new IOException("Atomic character sidecar replacement did not complete.");
 	}
 
 	private static void Write(On_Player.orig_SavePlayerFile_Write orig, PlayerFileData file, byte[] vanilla, TagCompound tags)
@@ -225,14 +291,21 @@ public sealed class SpellMoveCheckpoint : ModSystem
 			_captured = new(file, file.Path, vanilla, raw.ToArray());
 			return;
 		}
+		bool skipArchive = ReferenceEquals(_skipArchive, file);
 		var previous = _writing;
+		bool previousSidecar = _writtenSidecar;
 		lock (RoleWriteGate) {
 			try {
 				_writing = file;
-				orig(file, vanilla, tags);
+				_writtenSidecar = false;
+				if (skipArchive)
+					WritePlayerFilesWithoutArchive(file, vanilla, tags);
+				else
+					orig(file, vanilla, tags);
 			}
 			finally {
 				_writing = previous;
+				_writtenSidecar = previousSidecar;
 			}
 		}
 		if (checkpoint && file.IsCloudSave) {
@@ -258,7 +331,10 @@ public sealed class SpellMoveCheckpoint : ModSystem
 			}
 			File.Move(temp, path, overwrite: true);
 			RememberFileHash(path, data.AsSpan(0, length));
-			if (mod && _writing == _checkpoint) _written = true;
+			if (mod) {
+				_writtenSidecar = true;
+				if (_writing == _checkpoint) _written = true;
+			}
 		}
 		finally {
 			if (File.Exists(temp)) File.Delete(temp);

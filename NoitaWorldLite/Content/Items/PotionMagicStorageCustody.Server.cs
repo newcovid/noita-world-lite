@@ -60,8 +60,13 @@ public sealed partial class PotionMagicStorageCustody
 		if (Main.netMode != NetmodeID.MultiplayerClient || !NetworkSession.Ready ||
 			Main.LocalPlayer.GetModPlayer<PotionStorageRole>().Waiting ||
 			_clientMoves.Values.Any(move => move.Deadline > Environment.TickCount64) ||
-			_getHeart?.Invoke(null, null) is not TileEntity heart || requested.ModItem is not NoitaThing { IsPotion: true })
+			_getHeart?.Invoke(null, null) is not TileEntity heart || requested.ModItem is not NoitaThing { IsPotion: true } potion)
 			return false;
+		if (!store && PlayerHoldsContainerAnywhere(Main.LocalPlayer, potion.ContainerIdentity)) {
+			WarnWithdrawBlocked($"mp-player-holds-copy:{potion.ContainerIdentity:N}",
+				$"Managed potion {potion.ContainerIdentity:N} cannot be withdrawn while the character already holds a copy.");
+			return false;
+		}
 		Item query = RememberClient(heart, requested, roleSlot, store, 12_000);
 		RuntimeDiagnostics.Observer?.Event("magic_storage_potion_submitted", new {
 			action = ((NoitaThing)query.ModItem).StorageAction, store, roleSlot, inventory, heart.Position.X, heart.Position.Y,
@@ -175,12 +180,8 @@ public sealed partial class PotionMagicStorageCustody
 		_serverMoves.Values.Any(move => move.Transfer.Exchange.Role == role ||
 			(move.Transfer.Exchange.Store ?? move.Transfer.Exchange.Receive).Container == container);
 
-	internal bool IsVerifiedStorageItem(TileEntity heart, Item item)
-	{
-		if (item.ModItem is not NoitaThing { IsPotion: true } potion || potion.ContainerIdentity == Guid.Empty)
-			return false;
-		return _generations.ContainsKey(heart.Position);
-	}
+	internal bool IsVerifiedStorageItem(TileEntity heart, Item item) =>
+		item.ModItem is NoitaThing { IsPotion: true } potion && potion.ContainerIdentity != Guid.Empty;
 
 	private bool Current(ServerMove move) => Current(move.File, move.Live, move.Heart) &&
 		_generations.TryGetValue(move.Heart.Position, out Guid generation) && generation == move.Transfer.Endpoint;
@@ -208,24 +209,44 @@ public sealed partial class PotionMagicStorageCustody
 				Decline(heart, owner, action, "scope");
 				return;
 			}
-			if (!_generations.TryGetValue(heart.Position, out Guid id)) {
-				if (!store) {
-					Decline(heart, owner, action, "generation");
-					return;
-				}
-				_generations.Add(heart.Position, id = Guid.NewGuid());
+			if (!store && PlayerHoldsContainerAnywhere(Main.player[owner.Guard.Sender], potion.ContainerIdentity)) {
+				Decline(heart, owner, action, "duplicate-carrier");
+				return;
 			}
 			var exchange = store
 				? PotionStorageExchange.Plan(action, file.UniqueId, owner.PerkCharacter, new Item(), item)
 				: PotionStorageExchange.Plan(action, file.UniqueId, owner.PerkCharacter, item, new Item());
-			var transfer = new PotionStorageLedger(exchange, heart.Position.X, heart.Position.Y, -1, id, roleSlot,
-				PotionStorageLedger.StorageKind.MagicStorage);
 			var leg = exchange.Store ?? exchange.Receive;
-			if (!WorldMatches(heart, leg.Container, exchange.ChestBefore) || exchange.Receive != null &&
-				!PotionStorageLedger.IsStoredAt(log.Snapshot, leg.Container, leg.Before, transfer.X, transfer.Y, id, transfer.Kind)) {
+			if (!WorldMatches(heart, leg.Container, exchange.ChestBefore)) {
 				Decline(heart, owner, action, "source");
 				return;
 			}
+			bool hasGeneration = _generations.TryGetValue(heart.Position, out Guid id);
+			if (store) {
+				if (!hasGeneration)
+					_generations.Add(heart.Position, id = Guid.NewGuid());
+			}
+			else {
+				bool normalOk = hasGeneration && PotionStorageLedger.IsStoredAt(log.Snapshot, leg.Container, leg.Before,
+					heart.Position.X, heart.Position.Y, id, PotionStorageLedger.StorageKind.MagicStorage);
+				if (!normalOk) {
+					var metas = PotionStorageLedger.CollectWorldEntries(log.Snapshot, leg.Container,
+						heart.Position.X, heart.Position.Y, id, PotionStorageLedger.StorageKind.MagicStorage);
+					int liveCopies = PotionStorageChest.CountLiveCopiesAnywhere(leg.Container);
+					var auth = MagicStorageWithdrawRescue.EvaluateMagicWithdraw(
+						leg.Container, leg.Before, owner.PerkCharacter, isMultiplayerServer: true, hasGeneration,
+						liveCopies, playerHoldsContainerAnywhere: false, roleOwnsEpoch: false, metas);
+					if (auth == MagicStorageWithdrawRescue.WithdrawAuthorization.Denied) {
+						Decline(heart, owner, action, hasGeneration ? "source" : "generation");
+						return;
+					}
+					if (!hasGeneration)
+						_generations.Add(heart.Position, id = Guid.NewGuid());
+					Mod.Logger.Info($"Server rescuing Magic Storage potion {leg.Container:N} via {auth}.");
+				}
+			}
+			var transfer = new PotionStorageLedger(exchange, heart.Position.X, heart.Position.Y, -1, id, roleSlot,
+				PotionStorageLedger.StorageKind.MagicStorage);
 			Wire.Encode(new Wire.Prepare(transfer.Save()));
 			var move = new ServerMove(owner, heart, file, live, network, transfer) { Phase = Phase.Offered };
 			if (_serverMoves.TryAdd(action, move)) Advance(move);

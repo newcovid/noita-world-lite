@@ -303,14 +303,17 @@ public sealed class PotionStorageChest : ModSystem
 				Endpoints.TryAdd((row.GetInt("x"), row.GetInt("y")), id);
 	}
 
-	internal static bool HasLiveContainerAnywhere(Guid container)
+	internal static bool HasLiveContainerAnywhere(Guid container) => CountLiveCopiesAnywhere(container) > 0;
+
+	internal static int CountLiveCopiesAnywhere(Guid container)
 	{
-		if (container == Guid.Empty) return false;
+		if (container == Guid.Empty) return 0;
+		int count = 0;
 		for (int i = 0; i < Main.chest.Length; i++) {
 			if (Main.chest[i] is not { } chest) continue;
 			for (int slot = 0; slot < chest.item.Length; slot++) {
 				if (chest.item[slot]?.ModItem is NoitaThing { IsPotion: true } p && p.ContainerIdentity == container)
-					return true;
+					count++;
 			}
 		}
 		if (_magicBridge != null) {
@@ -319,9 +322,11 @@ public sealed class PotionStorageChest : ModSystem
 			var containers = new List<Reconciler.ContainerState>();
 			int token = 0;
 			_magicBridge.CollectLive(live, purgers, containers, ref token);
-			if (live.Any(item => item.Container == container)) return true;
+			for (int i = 0; i < live.Count; i++)
+				if (live[i].Container == container)
+					count++;
 		}
-		return false;
+		return count;
 	}
 
 	/// <summary>Unified eager two-pass world storage reconciliation across all vanilla chests and Magic Storage units.</summary>

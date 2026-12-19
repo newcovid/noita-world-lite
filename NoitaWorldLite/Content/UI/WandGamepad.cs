@@ -31,6 +31,11 @@ public sealed class WandGamepad : ModSystem
 	private static readonly Dictionary<int, UiRect> Active = new();
 	/// <summary>Terraria's own links out of the ammo column, put back when the interface is not shown.</summary>
 	private static readonly Dictionary<int, int> AmmoRight = new();
+	private static readonly Dictionary<int, int> CachedAmmoTarget = new();
+	private static readonly Dictionary<int, UiRect> LastActive = new();
+	private static readonly Vector2[] LastAmmoPositions = new Vector2[AmmoLast - AmmoFirst + 1];
+	private static readonly bool[] LastAmmoPresent = new bool[AmmoLast - AmmoFirst + 1];
+	private static float _lastScale = float.NaN;
 	private static int _ammoPageRight = -1;
 
 	public static bool Registered => _page != null;
@@ -84,6 +89,11 @@ public sealed class WandGamepad : ModSystem
 		foreach (int id in _page.LinkMap.Keys)
 			UILinkPointNavigator.Points.Remove(id);
 		AmmoRight.Clear();
+		CachedAmmoTarget.Clear();
+		LastActive.Clear();
+		Array.Clear(LastAmmoPositions);
+		Array.Clear(LastAmmoPresent);
+		_lastScale = float.NaN;
 		_page = null;
 	}
 
@@ -109,6 +119,11 @@ public sealed class WandGamepad : ModSystem
 				for (int k = 0; k < layout.Panels[c].Slots.Count && k < SlotsPerCard; k++)
 					Active[SlotPoint(c, k)] = layout.Panels[c].Slots[k];
 		}
+		if (LayoutUnchanged()) {
+			ApplyAmmoLinks();
+			return;
+		}
+		SaveLayoutCache();
 		foreach (var (id, box) in Active) {
 			UILinkPoint p = _page.LinkMap[id];
 			UILinkPointNavigator.SetPosition(id, Center(box));
@@ -118,6 +133,42 @@ public sealed class WandGamepad : ModSystem
 			p.Left = Nearest(box, -1, 0) ?? NearestAmmo(Center(box).Y) ?? -3;
 		}
 		LinkAmmo();
+	}
+
+	private static bool LayoutUnchanged()
+	{
+		if (_lastScale != Main.UIScale || Active.Count != LastActive.Count)
+			return false;
+		foreach (var (id, box) in Active) {
+			if (!LastActive.TryGetValue(id, out UiRect previous) || previous != box)
+				return false;
+		}
+		for (int id = AmmoFirst; id <= AmmoLast; id++) {
+			int idx = id - AmmoFirst;
+			bool present = UILinkPointNavigator.Points.TryGetValue(id, out UILinkPoint p);
+			if (present != LastAmmoPresent[idx] || present && p.Position != LastAmmoPositions[idx])
+				return false;
+		}
+		return true;
+	}
+
+	private static void SaveLayoutCache()
+	{
+		_lastScale = Main.UIScale;
+		LastActive.Clear();
+		foreach (var (id, box) in Active)
+			LastActive[id] = box;
+		for (int id = AmmoFirst; id <= AmmoLast; id++) {
+			int idx = id - AmmoFirst;
+			if (UILinkPointNavigator.Points.TryGetValue(id, out UILinkPoint p)) {
+				LastAmmoPresent[idx] = true;
+				LastAmmoPositions[idx] = p.Position;
+			}
+			else {
+				LastAmmoPresent[idx] = false;
+				LastAmmoPositions[idx] = Vector2.Zero;
+			}
+		}
 	}
 
 	private static Vector2 Center(UiRect r) => new(r.X + r.W / 2f, r.Y + r.H / 2f);
@@ -160,14 +211,28 @@ public sealed class WandGamepad : ModSystem
 	/// <summary>The ammo column's right links and the ammo page's next page: into the interface while it is shown, else Terraria's own.</summary>
 	private static void LinkAmmo()
 	{
+		CachedAmmoTarget.Clear();
 		if (!UILinkPointNavigator.Pages.TryGetValue(AmmoPage, out UILinkPage ammo))
 			return;
 		bool shown = Active.Count > 0;
 		foreach (var (id, right) in AmmoRight) {
 			if (!ammo.LinkMap.TryGetValue(id, out UILinkPoint p))
 				continue;
-			int? into = shown ? NearestFrom(p.Position / Main.UIScale) : null;
-			p.Right = into ?? right;
+			int target = (shown ? NearestFrom(p.Position / Main.UIScale) : null) ?? right;
+			CachedAmmoTarget[id] = target;
+			p.Right = target;
+		}
+		ammo.PageOnRight = shown ? PageId : _ammoPageRight;
+	}
+
+	private static void ApplyAmmoLinks()
+	{
+		if (!UILinkPointNavigator.Pages.TryGetValue(AmmoPage, out UILinkPage ammo))
+			return;
+		bool shown = Active.Count > 0;
+		foreach (var (id, target) in CachedAmmoTarget) {
+			if (ammo.LinkMap.TryGetValue(id, out UILinkPoint p))
+				p.Right = target;
 		}
 		ammo.PageOnRight = shown ? PageId : _ammoPageRight;
 	}
