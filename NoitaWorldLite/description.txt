@@ -1,0 +1,12 @@
+Noita World Lite 将 Noita 的魔杖、422 种法术、像素物质与液体化学、100 项天赋、192 种生物（含 19 个 Boss）与物理刚体带入普通泰拉瑞亚世界，保留原版地图生成、尺寸与主线进度。
+从敌怪、Boss、宝箱、宝藏袋、钓鱼匣、商店与配方中收集装备；打开背包即可随地编排魔杖法术，耗尽的限次法术会在每个黎明刷新。
+可直接加入新建或已有普通世界，游玩前请先备份存档；卸载不会复原已发生的地形破坏，且不自动转换完整版 Noita World 存档，请勿与完整版同时启用。
+运行需本机已安装 Noita（运行时读取 data.wak；Windows 客户端加载原装 FMOD 音效与可选配乐）。联机须保持客户端与服务器版本一致，Lights And Shadows 需 >= 1.5。完整图鉴、规则与源码见：https://wiki.mchaut.top/noita-world-lite/ | https://github.com/newcovid/noita-world-lite
+
+Noita World Lite brings Noita's wands, 422 spells, reactive pixel matter & liquid chemistry, 100 perks, 192 creatures (19 bosses), and rigid bodies into ordinary Terraria worlds while keeping vanilla world generation, size, and main progression.
+Gather gear from enemies, bosses, chests, treasure bags, crates, shops, and recipes — then open your inventory to edit wands anywhere, with limited-use spells refilling every dawn.
+Drop directly into new or existing ordinary worlds and back up your saves first; uninstalling does not undo terrain changes, full Noita World saves are not auto-converted, and the two mods must not be enabled together.
+Requires a local Noita installation (reads data.wak at runtime; Windows clients also load native FMOD audio and optional music). Multiplayer requires matching mod builds; Lights And Shadows requires >= 1.5. Full Wiki & source: https://wiki.mchaut.top/noita-world-lite/en/ | https://github.com/newcovid/noita-world-lite
+
+Original code & docs: GPL-3.0-only. Noita © Nolla Games.
+FMOD Studio by Firelight Technologies Pty Ltd.

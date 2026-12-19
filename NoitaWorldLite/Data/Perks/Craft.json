@@ -1,0 +1,9 @@
+[
+  { "Id": "ALWAYS_CAST",     "Carrier": "wand-craft", "Tier": 3, "Ingredient": "HellstoneBar", "Count": 12, "Station": "Anvils" },
+  { "Id": "EXTRA_MANA",      "Carrier": "wand-craft", "Tier": 2, "Ingredient": "ManaCrystal", "Count": 3, "Station": "Anvils" },
+  { "Id": "NO_MORE_SHUFFLE", "Carrier": "wand-craft", "Tier": 3, "Ingredient": "Obsidian", "Count": 24, "Station": "Anvils" },
+  { "Id": "FASTER_WANDS",    "Carrier": "wand-craft", "Tier": 4, "Ingredient": "SoulofLight", "Count": 10, "Station": "MythrilAnvil" },
+  { "Id": "EXTRA_SLOTS",     "Carrier": "wand-craft", "Tier": 2, "Ingredient": "FallenStar", "Count": 15, "Station": "Anvils" },
+  { "Id": "GAMBLE",          "Carrier": "consumable", "Tier": 2, "Ingredient": "GoldCoin", "Count": 8, "Station": "Anvils" },
+  { "Id": "MEGA_BEAM_STONE", "Carrier": "world-use", "Tier": 6, "Ingredient": "Ectoplasm", "Count": 18, "Station": "MythrilAnvil" }
+]

@@ -1,0 +1,15 @@
+[
+  { "Id": "FREEZE_FIELD",      "Carrier": "accessory", "Tier": 2, "Ingredient": "IceBlock",       "Count": 35, "Station": "Anvils" },
+  { "Id": "FIRE_GAS",          "Carrier": "accessory", "Tier": 3, "Ingredient": "HellstoneBar",   "Count": 5,  "Station": "Anvils" },
+  { "Id": "DISSOLVE_POWDERS",  "Carrier": "accessory", "Tier": 1, "Ingredient": "SandBlock",      "Count": 35, "Station": "Anvils" },
+  { "Id": "ELECTRICITY",       "Carrier": "accessory", "Tier": 5, "Ingredient": "Wire",           "Count": 35, "Station": "MythrilAnvil" },
+  { "Id": "BLEED_SLIME",       "Carrier": "accessory", "Tier": 1, "Ingredient": "PinkGel",        "Count": 12, "Station": "Anvils" },
+  { "Id": "BLEED_OIL",         "Carrier": "accessory", "Tier": 3, "Ingredient": "Obsidian",       "Count": 25, "Station": "Anvils" },
+  { "Id": "BLEED_GAS",         "Carrier": "accessory", "Tier": 3, "Ingredient": "Stinger",        "Count": 12, "Station": "Anvils" },
+  { "Id": "GLOBAL_GORE",       "Carrier": "accessory", "Tier": 1, "Ingredient": "Vertebrae",      "Count": 6,  "Station": "Anvils" },
+  { "Id": "EXPLODING_CORPSES", "Carrier": "accessory", "Tier": 4, "Ingredient": "Explosives",      "Count": 3,  "Station": "Anvils" },
+  { "Id": "REVENGE_EXPLOSION", "Carrier": "accessory", "Tier": 4, "Ingredient": "Dynamite",        "Count": 5,  "Station": "Anvils" },
+  { "Id": "MOLD",              "Carrier": "accessory", "Tier": 2, "Ingredient": "GlowingMushroom", "Count": 20, "Station": "Anvils" },
+  { "Id": "FUNGAL_DISEASE",    "Carrier": "accessory", "Tier": 4, "Ingredient": "GlowingMushroom", "Count": 50, "Station": "MythrilAnvil" },
+  { "Id": "VOMIT_RATS",        "Carrier": "accessory", "Tier": 2, "Ingredient": "RottenChunk",     "Count": 6,  "Station": "Anvils" }
+]

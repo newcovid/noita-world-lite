@@ -1,0 +1,1033 @@
+Items: {
+	BossSummon_boss_dragon: {
+		DisplayName: 龙巢召唤印
+		Tooltip:
+			'''
+			封印着地底巨鳞的灼热印记。
+			击败任意机械 Boss 后，于丛林洞穴唤出巨龙。
+			'''
+	}
+
+	BossSummon_boss_limbs: {
+		DisplayName: 金字塔魔印
+		Tooltip:
+			'''
+			染着沙尘与多足刻痕的古老石印。
+			击败任意机械 Boss 后，于沙漠地表唤出金字塔之主。
+			'''
+	}
+
+	BossSummon_boss_alchemist: {
+		DisplayName: 炼金圣印
+		Tooltip:
+			'''
+			刻满禁忌符号的古代圣印，至今仍在低鸣。
+			击败世纪之花后，于地牢深处唤出高阶炼金术士。
+			'''
+	}
+
+	BossSummon_parallel_alchemist: {
+		DisplayName: 暗影炼金印
+		Tooltip:
+			'''
+			映出另一重世界倒影的黯淡圣印。
+			击败世纪之花后，于地牢深处唤出平行炼金术士。
+			'''
+	}
+
+	BossSummon_boss_pit: {
+		DisplayName: 鉴杖魔印
+		Tooltip:
+			'''
+			只回应法杖嗡鸣的深渊印记。
+			击败世纪之花后，于腐化或猩红洞穴唤出鉴杖者。
+			'''
+	}
+
+	BossSummon_boss_meat: {
+		DisplayName: 血肉之心印
+		Tooltip:
+			'''
+			仍在掌心微微搏动的温热印记。
+			击败世纪之花后，于腐化或猩红地下深处唤出血肉之心。
+			'''
+	}
+
+	BossSummon_boss_ghost: {
+		DisplayName: 遗忘幽印
+		Tooltip:
+			'''
+			早已被世人遗忘的冰冷铭文。
+			击败世纪之花后，于夜晚地表唤出被遗忘者。
+			'''
+	}
+
+	BossSummon_boss_robot: {
+		DisplayName: 机械之瞳印
+		Tooltip:
+			'''
+			金属与符文咬合而成的冷硬机印。
+			击败石巨人后，于地表唤出机械之瞳。
+			'''
+	}
+
+	BossSummon_islandspirit: {
+		DisplayName: 森灵召印
+		Tooltip:
+			'''
+			缠绕着苔息与旧誓的林中印记。
+			击败石巨人后，于高空唤出森林之灵。
+			'''
+	}
+
+	BossSummon_boss_sky: {
+		DisplayName: 奇石召印
+		Tooltip:
+			'''
+			重若山岳的无名巨石微缩印记。
+			击败石巨人后，于高空唤出奇石。
+			'''
+	}
+
+	BossSummon_fish_giga: {
+		DisplayName: 深海巨兽印
+		Tooltip:
+			'''
+			渗着咸腥与渊底暗流的潮湿印记。
+			击败石巨人后，于海洋水边或水中唤出深海巨兽。
+			'''
+	}
+
+	BossSummon_maggot_tiny: {
+		DisplayName: 巨蛆召印
+		Tooltip:
+			'''
+			地层最深处蠕动不休的诡异印记。
+			击败石巨人后，于丛林洞穴唤出巨蛆。
+			'''
+	}
+
+	BossSummon_parallel_tentacles: {
+		DisplayName: 暗影触手印
+		Tooltip:
+			'''
+			来自镜面彼端、缠满触须的诡秘魔印。
+			击败石巨人后，于腐化或猩红洞穴唤出平行鉴杖者。
+			'''
+	}
+
+	BossSummon_gate_monster_a: {
+		DisplayName: 门神四象印
+		Tooltip:
+			'''
+			四道守门古纹汇聚于一石。
+			击败月亮领主后，于神圣洞穴唤出四体门神。
+			'''
+	}
+
+	BossSummon_boss_wizard: {
+		DisplayName: 法师领主印
+		Tooltip:
+			'''
+			统御诸派秘法的至高法印。
+			击败月亮领主后，于地牢洞穴唤出法师领主。
+			'''
+	}
+
+	BossSummon_boss_centipede: {
+		DisplayName: 三眼终印
+		Tooltip:
+			'''
+			三瞳凝视之处，伟业静候其终。
+			击败月亮领主后，于地狱深渊唤出三眼。
+			'''
+	}
+
+	NoitaWand: {
+		DisplayName: 女巫魔杖
+		Tooltip: 打开背包即可编排魔杖中的法术。
+	}
+
+	WitchRobe: {
+		DisplayName: 女巫长袍
+		Tooltip: 一身沾着洞穴灰尘的紫色长袍。显示外观时，化身寻道女巫米娜。
+	}
+}
+
+Configs: {
+	NoitaWorldClientConfig: {
+		DisplayName: Noita World Lite - 客户端
+
+		Headers: {
+			AudioAndControls: 音频与操控
+			HudAndBanners: 界面与横幅
+			FeedbackAndEffects: 反馈与特效
+			LightingAndAtmosphere: 光照与氛围
+			WorldVisuals: 世界外观
+			ExplorationFog: 探索迷雾
+			ColorAndSampling: 调色与采样
+		}
+
+		NativeMusic: {
+			Label: Noita 原装配乐
+			Tooltip: 在对应的 Noita 区域与事件中播放本机 Noita 的配乐，音量跟随泰拉音乐滑条。
+		}
+
+		EnableLevitation: {
+			Label: Noita 漂浮
+			Tooltip: 在空中按住跳跃键消耗浮空能量漂浮。
+		}
+
+		LevitationStart: {
+			Label: 漂浮启动时机
+			Tooltip: 选择在原版跳跃和飞行结束后，何时接入 Noita 漂浮。
+		}
+
+		NativeStatusSidebar: {
+			Label: Noita 右侧状态栏
+			Tooltip: 在屏幕右侧显示污渍、饱食度、摄入状态和生效的天赋，悬停图标查看详情。
+		}
+
+		NativePotionFill: {
+			Label: 原作药瓶液量图标
+			Tooltip: 在背包和快捷栏的药瓶图标上显示液面高度与主要液体颜色。
+		}
+
+		FungalShiftBanner: {
+			Label: 菌变横幅
+			Tooltip: 菌变生效时在画面上显示原作横幅。
+		}
+
+		ImportantNoticeBanner: {
+			Label: 重要通知横幅
+			Tooltip: 以原作横幅样式显示重要提示；关闭后改为在聊天栏输出。
+		}
+
+		TerrariaEventBanner: {
+			Label: 泰拉事件横幅
+			Tooltip: 泰拉原版 Boss 召唤与支持的世界事件也以 Noita 横幅样式提示。
+		}
+
+		BiomeEntryBanner: {
+			Label: 群系进入横幅
+			Tooltip: 进入群系时显示 Noita 风格的群系标题，每个群系在同一世界首次进入时显示。
+		}
+
+		RepeatBiomeEntryBanner: {
+			Label: 重复显示群系横幅
+			Tooltip: 离开后再次进入同一群系时重新显示标题，需开启“群系进入横幅”。
+		}
+
+		ShowProjectileDamageNumbers: {
+			Label: 投射物伤害数字
+			Tooltip: 为花粉等可受击投射物显示伤害数字；敌怪与特殊目标的伤害数字不受影响。
+		}
+
+		ScreenShake: {
+			Label: 屏幕震动
+			Tooltip: 开启 Noita 的屏幕震动与施法镜头后移效果。
+		}
+
+		DamageScreenFlash: {
+			Label: 受伤红闪
+			Tooltip: 受到伤害时在屏幕边缘短暂闪红。
+		}
+
+		TeleportScreenFlash: {
+			Label: 传送闪暗
+			Tooltip: 触发 Noita 传送状态或穿过回城传送门时，画面短暂压暗。
+		}
+
+		SmoothTeleportLight: {
+			Label: 平滑传送光
+			Tooltip: 让混沌传送杖与同类传送落点的紫光平滑淡出，保留粒子与尾迹。
+		}
+
+		LowHealthVignette: {
+			Label: 低生命红晕
+			Tooltip: 生命值偏低时在屏幕边缘显示脉动红晕。
+		}
+
+		StatusDistortion: {
+			Label: 迷幻与醉酒画面
+			Tooltip: 开启迷幻扭曲、色彩变化与醉酒重影。夜视与失明不受影响。
+		}
+
+		ScriptScreenOverlay: {
+			Label: 脚本全屏叠色
+			Tooltip: 允许玩法脚本在世界画面上叠加全屏色调。
+		}
+
+		NativeLighting: {
+			Label: Noita 分层照明
+			Tooltip: 分层绘制远景与前景，并将 Noita 局部灯光与泰拉光照合成到前景。
+		}
+
+		NativeSkylight: {
+			Label: Noita 附加天光
+			Tooltip: 为分层照明额外加入 Noita 天光与屋顶遮蔽阴影。
+		}
+
+		TemporalGlow: {
+			Label: 跨帧泛光
+			Tooltip: 让火焰粒子与发光物质的光晕在数帧间柔和扩散并衰减。
+		}
+
+		ExpandedGlowHistory: {
+			Label: 扩展泛光范围
+			Tooltip: 将跨帧泛光延伸至画面边缘之外，使附近画外发光体的光晕透入视野。
+		}
+
+		LiquidRefraction: {
+			Label: 液体折射
+			Tooltip: 在像素液体覆盖处添加轻微的水波折射。
+		}
+
+		WeatherHaze: {
+			Label: 天气雾
+			Tooltip: 随云量与降雨为地表远景和受光前景叠加薄雾。
+		}
+
+		AtmosphericDust: {
+			Label: 大气尘雾
+			Tooltip: 调节随光照显现的空气浮尘浓度。
+		}
+
+		NativeBiomeAtmosphere: {
+			Label: Noita 群系调色与尘雾
+			Tooltip: 按当前所处群系应用 Noita 风格的色调与受光浮尘。
+		}
+
+		NativeSky: {
+			Label: Noita 地表天空
+			Tooltip: 在地表绘制 Noita 的昼夜天色、流动云层与风暴云，随泰拉时间与天气变化。
+		}
+
+		NativeSkyMountains: {
+			Label: Noita 远山
+			Tooltip: 开启“Noita 地表天空”后，在普通地表远景中绘制多层远山。
+		}
+
+		NativeForestCoat: {
+			Label: Noita 森林草皮覆边
+			Tooltip: 为普通地表草块外露的上沿覆上一层 Noita 风格的草皮，贴合斜坡与半砖。
+		}
+
+		NativeCrystalAppearance: {
+			Label: Noita 结晶物质外观
+			Tooltip: 凝固为方块的 Noita 物质保留原作材质与透明度；涂漆、涂层或虚化时沿用泰拉外观。
+		}
+
+		NativeRain: {
+			Label: Noita 雨线
+			Tooltip: 将泰拉雨滴绘制为 Noita 的细水线，不影响原有天气判定。
+		}
+
+		NativeSnow: {
+			Label: Noita 降雪外观
+			Tooltip: 将泰拉飘雪绘制为 Noita 的点状雪粒或短雪线。
+		}
+
+		HostBlizzardVisuals: {
+			Label: 泰拉暴雪画面
+			Tooltip: 显示泰拉原版暴雪的前景横纹、远景飘雪与天空底色；关闭后便于看清 Noita 雪粒。
+		}
+
+		IndependentFog: {
+			Label: 探索迷雾
+			Tooltip: 在泰拉光照之上额外叠加的迷雾效果。
+		}
+
+		RememberFog: {
+			Label: 记住已探索区域
+			Tooltip: 将各世界的迷雾探索进度保存在本地角色数据中；关闭后仅当前会话生效。
+		}
+
+		FogMode: {
+			Label: 探索迷雾模式
+			Tooltip: 选择揭开探索迷雾的规则。
+		}
+
+		FogRefill: {
+			Label: 探索迷雾回填
+			Tooltip: 玩家附近已揭开的迷雾会随时间缓缓重新合拢。
+		}
+
+		SceneTint: {
+			Label: 场景色调
+			Tooltip: 调整世界画面的整体色调，纯白为无偏移，不影响界面。
+		}
+
+		SceneGrayscale: {
+			Label: 场景灰度
+			Tooltip: 将世界画面按比例过渡为灰度，不影响界面。
+		}
+
+		SceneBrightness: {
+			Label: 场景亮度
+			Tooltip: 调节世界画面的亮度偏移，0 为中性。
+		}
+
+		SceneContrast: {
+			Label: 场景对比度
+			Tooltip: 调节世界画面的对比度，1 为中性。
+		}
+
+		SceneGamma: {
+			Label: 场景伽马
+			Tooltip: 调节世界画面的伽马值，1 为中性。
+		}
+
+		LightingDither: {
+			Label: 光照去色带
+			Tooltip: 为光照、泛光、探索迷雾与天气雾加入细微抖动，减轻暗部色带。
+		}
+
+		SceneLowQuality: {
+			Label: 简化场景采样
+			Tooltip: 以较低画质采样迷雾、天光与泛光，提升性能。
+		}
+
+		SceneLowResolution: {
+			Label: 原作低分辨率采样
+			Tooltip: 按 Noita 的 426×240 像素网格采样前景与远景，不影响界面清晰度。
+		}
+
+		PostFxImageInit: {
+			Label: PostFX 初始化脚本
+			Tooltip: 填写 Noita 安装内 data/ 或 mods/ 下的虚拟 Lua 路径，仅单人载入世界时执行。日常游玩留空即可。
+		}
+	}
+
+	NoitaWorldServerConfig: {
+		DisplayName: Noita World Lite - 世界规则
+
+		Headers: {
+			TerrainAndProtection: 地形与保护
+			CombatAndDifficulty: 战斗与难度
+			WorldAndWeather: 世界与天气
+		}
+
+		TerrainDestruction: {
+			Label: 法术地形破坏
+			Tooltip: 法术、爆炸与挖掘是否会破坏地形。选择“建筑除外”时，玩家手动放置的背景墙前方及其外沿一格内的方块不会被破坏。
+		}
+
+		MatterOnTiles: {
+			Label: 化学反应地形破坏
+			Tooltip: 酸液、火焰等化学反应是否会破坏地形。选择“建筑除外”时，玩家手动放置的背景墙前方及其外沿一格内的方块不会被破坏。
+		}
+
+		EnemyTerrainDestruction: {
+			Label: 敌怪地形破坏
+			Tooltip: 允许 Noita 敌怪的攻击与反应物质破坏地形，仍受建筑保护约束。
+		}
+
+		EnemyDeathMatter: {
+			Label: 敌怪死亡残留物质
+			Tooltip: Noita 敌怪死亡时留下物理尸体、尸体喷血与死亡溢出物质；关闭后仅保留视觉效果与战利品，不在场景中残留物质格。
+		}
+
+		CorpseDespawnSeconds: {
+			Label: 尸体自动消失时间（秒）
+			Tooltip: 死亡尸块在存在达到该秒数后自动消失；设为 0 则永不自动消失（保持 Noita 原作行为）。正在被念力抓持或复生为随从的尸体不计时。
+		}
+
+		GroundSpriteDespawnSeconds: {
+			Label: 嵌入弹体残留消失时间（秒）
+			Tooltip: 锯片、箭矢等嵌在地面上的投射物残留精灵在存在达到该秒数后自动旋转淡出；设为 0 则永不自动消失，不影响自然生长的植被。
+		}
+
+		ProtectPlatforms: {
+			Label: 保护平台
+			Tooltip: 法术与化学反应不会破坏平台，玩家工具不受影响。
+		}
+
+		ProtectRopes: {
+			Label: 保护绳索
+			Tooltip: 法术与化学反应不会破坏各类绳索，玩家工具不受影响。
+		}
+
+		ProtectTorches: {
+			Label: 保护火把
+			Tooltip: 法术与化学反应不会破坏火把及其依附支撑，玩家工具不受影响。
+		}
+
+		SelfDamage: {
+			Label: 法术自伤
+			Tooltip: 你释放的某些法术可能会伤害自己。联机友伤由 PvP 开关控制。
+		}
+
+		PlayerPolymorph: {
+			Label: 玩家变形
+			Tooltip: 变形法术与药水会把你变成羊或其他生物。变身期间无法使用物品。
+		}
+
+		BalanceAdjustment: {
+			Label: 难度平衡调整
+			Tooltip: 按泰拉生命与防御换算角色承伤，并按经典、专家、大师分别对应 Noita 普通、NG+1、噩梦的敌怪强度。
+		}
+
+		NightmareEncounters: {
+			Label: 大师噩梦遭遇
+			Tooltip: 大师难度下，自然生成的 Noita 敌怪有概率携带随机天赋或法杖。
+		}
+
+		NativeBiomeGameplay: {
+			Label: Noita 群系玩法
+			Tooltip: 启用对应的 Noita 区域规则（如猩红地块的治疗限制），需重载模组生效。
+		}
+
+		NaturalPropDensity: {
+			Label: 新世界环境物件密度
+			Tooltip: 控制新建世界生成的 Noita 环境物件、天然魔药瓶与小型洞穴遗迹数量倍率（0 为关闭，1 为标准密度，仅影响新生成的世界）。
+		}
+
+		PhysicalRain: {
+			Label: 真实清水降雨
+			Tooltip: 下雨时露天区域会落下少量可收集的真实清水。
+		}
+
+		PhysicalSnow: {
+			Label: 真实降雪
+			Tooltip: 地表雪原在风暴中会落下真实的雪或雪泥。
+		}
+
+		PhysicalRareRain: {
+			Label: 稀有实物雨
+			Tooltip: 雪原之外的少数天气现象会降下真实的鲜血、酸液或黏液。
+		}
+
+		TileMaterials: {
+			Label: 方块材质映射
+			Tooltip: 每行填写“模组名/方块名 = Noita 材质名”（如 CalamityMod/Voidstone = rock_static），填 = inert 表示不参与化学反应；原版方块用 Terraria/方块名。
+		}
+	}
+
+	FogExplorationMode: {
+		Tooltip: ""
+
+		Default: {
+			Label: 标准视野
+			Tooltip: 靠近、直视线内、X 射线或手持太阳种子时揭开迷雾。
+		}
+
+		HeavyClearAtPlayer: {
+			Label: 仅近身揭雾
+			Tooltip: 仅在靠近、使用 X 射线或手持太阳种子时揭开迷雾。
+		}
+
+		HeavyClearWithMagic: {
+			Label: 仅法术与道具揭雾
+			Tooltip: 仅使用 X 射线或手持太阳种子时揭开迷雾。
+		}
+
+		HeavyNoClear: {
+			Label: 永久迷雾
+			Tooltip: 迷雾始终不会永久消散，仅临时光源可短暂照穿。
+		}
+	}
+
+	LevitationTiming: {
+		Tooltip: ""
+
+		NativeReservesFirst: {
+			Label: 原版能力耗尽后
+			Tooltip: 原版跳跃与飞行结束后，若仍有额外跳跃，松开再按优先触发它；全部用完后按住跳跃即可漂浮。
+		}
+
+		ContinuousHold: {
+			Label: 按住跳跃直接接续
+			Tooltip: 原版跳跃与飞行结束后继续按住即可漂浮；松开再按仍可使用剩余的额外跳跃。
+		}
+	}
+
+	MatterTileMode: {
+		Tooltip: ""
+
+		Off: {
+			Label: 关闭
+			Tooltip: ""
+		}
+
+		ExceptBuildings: {
+			Label: 建筑除外
+			Tooltip: ""
+		}
+
+		Everywhere: {
+			Label: 全部方块
+			Tooltip: ""
+		}
+	}
+}
+
+Death.OwnSpell: "{0}死在了自己的法术下。"
+SpellsRefreshed: ✦ 晨光破晓，限次法术已再度充盈。
+FirstTip: 打开背包即可编排快捷栏中的魔杖。耗尽的限次法术会在每个黎明重新充盈。
+WandCardsNoRoom: 屏幕空间不足，无法展开魔杖编辑栏，请适当调低界面缩放。
+
+Gamepad: {
+	Take: 取出 / 放入
+	ToInventory: 收回背包
+}
+
+Hearts: {
+	Gain: 生命上限 +{0}（当前 {1}）。
+	Full: 生命已完全充盈。
+}
+
+Buffs: {
+	NativeStatusBuff: {
+		DisplayName: 中毒
+		Description: 毒素正在侵蚀你的躯体。
+	}
+
+	NativeRadiationStatusBuff: {
+		DisplayName: 剧毒淤泥
+		Description: 放射性淤泥正灼伤你的表皮。
+	}
+
+	NativeFireStatusBuff: {
+		DisplayName: 燃烧
+		Description: 烈焰缠身。
+	}
+
+	NativeBloodyStatusBuff: {
+		DisplayName: 沾血
+		Description: 浑身浴血。
+	}
+
+	NativeJarateStatusBuff: {
+		DisplayName: 沾尿
+		Description: 浑身湿透，气味难言。
+	}
+
+	NativeAlcoholicStatusBuff: {
+		DisplayName: 沾酒
+		Description: 浸满烈酒，遇火即燃。
+	}
+
+	NativeMovementStatusBuff: {
+		DisplayName: 疾行
+		Description: 奇异液体让你的步伐轻快异常。
+	}
+
+	NativeLevitationStatusBuff: {
+		DisplayName: 轻身
+		Description: 奇异液体令浮空更加迅疾。
+	}
+
+	NoitaEffectsBuff: {
+		DisplayName: 秘法状态
+		Description: 来自 Noita 的庇护或异象。
+	}
+}
+
+NPCs: {
+	// NoitaCreature.DisplayName: Noita Creature
+	PhysicsCreature.DisplayName: 无名之物
+}
+
+Multiplayer: {
+	SpellMoveSaveFailed: 角色保存未能完成，法术卡已退回原位。
+	ProtocolError: 联机协议版本不一致，请确保客户端与服务器使用同一版本的 Noita World Lite。
+}
+
+Fusion: {
+	Cmd.LedgerLine: "{0}：{1} +{2} / -{3}（估值 {4} 银币）"
+
+	Flask: {
+		EmptyFlask: 空瓶子
+		EmptyPouch: 空粉末口袋
+		Use: 手持左键按住喷洒，右键掷出整瓶。
+		UsePouch: 手持左键按住洒出粉末，右键掷出整袋。
+		Drink: 在快捷栏或背包中右键点击药瓶即可饮用。
+		Scoop: 手持靠近液体即可自动装瓶。
+		ScoopPouch: 手持靠近松散粉末即可自动装袋。
+	}
+
+	Tablet.ActiveLimit: 场上最多同时保留 {0} 块已掷出的翡翠石板，请先拾回后再投掷。
+}
+
+DeathMessages: {
+	Curse: {
+		Creature.1: "{0}的名字被{1}从名册上抹去了。"
+
+		Own: {
+			1: "{0}给自己下了个咒，灵验得令人遗憾。"
+			2: "{0}把诅咒念反了方向。"
+		}
+	}
+
+	Drill: {
+		Creature: {
+			1: "{1}在{0}身上打了一排整齐的孔。"
+			2: "{1}把{0}当成了矿脉。"
+			3: "{1}的钻头从{0}的后背探出了头。"
+		}
+
+		Own: {
+			1: "{0}在自己身上钻了一口井。"
+			2: "{0}试图从自己身上开采矿石。"
+		}
+	}
+
+	Electricity: {
+		Env: {
+			1: "{0}在通电的水里游出了一串耀眼的火花。"
+			2: "{0}顺手扶了一下带电的金属板。"
+		}
+
+		Own: {
+			1: "{0}的闪电挑了最近的路——最近的路正是{0}。"
+			2: "{0}把自己充得满满当当。"
+		}
+	}
+
+	Explosion: {
+		Creature: {
+			1: "{1}的爆炸把{0}拆成了一地零件。"
+			2: "{1}试着把{0}拼回去，但没能成功。"
+			3: "{0}在{1}的烈爆中化作了漫天烟尘。"
+		}
+
+		Env: {
+			1: "{0}踢了油桶一脚。"
+			2: 一枚地雷替{0}脱掉了靴子，连带双腿一起。
+			3: "{0}朝丙烷罐开了一枪，只为看看会发生什么。"
+		}
+
+		Own: {
+			1: 爆炸半径是个圆，而{0}恰好站在圆心。
+			2: "{0}的炸弹大获成功，遗憾的是观测者未能留下报告。"
+			3: "{0}把自己炸成了宝贵的实验数据。"
+		}
+	}
+
+	Fire: {
+		Creature: {
+			1: "{0}被{1}点成了一支火把。"
+			2: "{0}用自己替{1}暖了一回手。"
+			3: "{0}被{1}的烈焰吞没了。"
+		}
+
+		Env: {
+			1: "{0}踩进燃烧的油里，跳了一支极短的舞。"
+			2: "{0}去救着火的木屋，成了木屋的一部分。"
+		}
+
+		Own: {
+			1: "{0}把自己烤得外焦，里也焦。"
+			2: "{0}亲自示范了什么叫玩火自焚。"
+			3: "{0}只是想取个暖。"
+		}
+	}
+
+	Generic: {
+		Own: {
+			1: "{0}死于自己的法术。"
+			2: "{0}施了一道法术，具体死因仍在调查。"
+			3: "{0}死在了自己魔杖下，魔杖拒绝透露细节。"
+		}
+	}
+
+	Healing: {
+		Own: {
+			1: "{0}喝下了一口致命的“良药”。"
+			2: "{0}切身体会了医者难自医。"
+		}
+	}
+
+	Holy: {
+		Creature: {
+			1: "{0}被{1}的圣火净化了，过程不太体面。"
+			2: "{1}为{0}办了一场格外耀眼的葬礼。"
+		}
+
+		Own: {
+			1: "{0}唤来的圣光将自己焚成了灰。"
+			2: "{0}的神圣法术替主人点了一场火葬。"
+			3: 或许{0}骨子里是只亡灵。
+		}
+	}
+
+	Ice: {
+		Creature: {
+			1: "{1}把{0}冻成了一根冰棍。"
+			2: "{1}把{0}敲成了满地冰碴。"
+		}
+
+		Own: {
+			1: "{0}觉得今天实在有点热。"
+			2: "{0}亲身研究了如何让血液停止流动。"
+			3: "{0}给自己降了降温，降过头了。"
+		}
+	}
+
+	Kick: {
+		Creature: {
+			1: "{0}被{1}一脚踹飞。"
+			2: "{0}被{1}踢了个正着。"
+		}
+	}
+
+	Material: {
+		acid: {
+			1: "{0}悄无声息地溶解了。"
+			2: "{0}融成了一滩泡影。"
+		}
+
+		cursed_rock.1: "{0}被一块不安分的诅咒之石带走了。"
+
+		freezing: {
+			1: "{0}冷得发抖，抖着抖着就不抖了。"
+			2: "{0}僵死在了严寒里。"
+		}
+
+		frozen_acid.1: "{0}嚼了一块{2}，误以为那是冰糖。"
+
+		generic: {
+			1: "{2}一直很安分，直到{0}走了过去。"
+			2: "{0}碰{2}之前忘了看警告。"
+			3: "{0}被{2}嬗变成了别的东西。"
+			4: "{0}以为{2}无害——这是个很常见的误会。"
+		}
+
+		greed_liquid.1: "{0}被一滩贪婪的诅咒之液吞噬了。"
+		greed_rock.1: "{0}被一块贪婪的诅咒之石带走了。"
+
+		nauseating_gas: {
+			1: "{0}被{2}熏死了，这死法实在不好跟人开口。"
+			2: "{0}宁愿死于任何别的东西，但{2}极有耐心。"
+			3: "{0}的墓志铭上只有两个字：别问。"
+		}
+
+		toxic_gold: {
+			1: "{2}看着像黄金，摸起来像{0}的终点。"
+			2: "{0}在山顶的{2}堆里打滚，富得发绿。"
+			3: "{0}咬了口{2}验成色，成色剧毒。"
+		}
+	}
+
+	Midas: {
+		Own: {
+			1: "{0}想试试点金术，第一个试验品就是自己。"
+			2: "{0}摸了摸自己的胸口，从此价值连城。"
+			3: "{0}终于发了大财，只是得按斤称。"
+		}
+	}
+
+	Overeating.Own.1: "{0}硬生生把自己撑死了。"
+
+	PhysicsHit: {
+		Env: {
+			1: "{0}被一块落石砸了个正着。"
+			2: "{0}试图用脑袋拦下一块巨石。"
+		}
+
+		Own: {
+			1: "{0}以身验证了动能定理。"
+			2: "{0}终于明白不要高空抛物。"
+		}
+	}
+
+	PlasmaBeam: {
+		Creature.1: "{1}用电浆束替{0}做了次针灸。"
+		Own.1: "{0}被自己的电浆束整齐地一分为二。"
+	}
+
+	Poison: {
+		Creature: {
+			1: "{0}倒在了{1}的剧毒下。"
+			2: "{0}领教了没带解药别招惹{1}。"
+		}
+	}
+
+	Projectile: {
+		Creature: {
+			1: "{0}被{1}的弹幕钉在了原地。"
+			2: "{0}被{1}打成了一只漏勺。"
+			3: "{0}替{1}试了试新弹药的手感。"
+		}
+
+		Own: {
+			1: "{0}的魔杖走火了。"
+			2: "{0}一头撞上了自己刚射出的法术。"
+			3: "{0}用脑门稳稳接住了自己的法术。"
+		}
+	}
+
+	Slice: {
+		Creature: {
+			1: "{0}这才发现，{1}的锯片比骨头硬得多。"
+			2: "{0}试了试空手接白刃，结果并不理想。"
+			3: "{0}在{1}的锯片下化作了碎末。"
+		}
+
+		Own: {
+			1: "{0}的锯片顿了一下，随后兴冲冲弹回了自己身上。"
+			2: "{0}把自己切成了薄片。"
+			3: 如果{0}早点被锯片切掉手，现在就不会切掉脖子了。
+		}
+	}
+
+	Special: {
+		BloodLink.1: "{0}忘了那团血肉和自己连着同一根血管。"
+
+		BloodToPower: {
+			1: "{0}把自己抽成空壳，只为让那一发更响亮。"
+			2: "{0}终究没学会节制。"
+		}
+
+		DarkSun.1: "{0}凝视暗日太久，被它吞了进去。"
+
+		GhostlyTouch: {
+			1: "{0}总觉得身后有人，可那里一直空无一物。"
+			2: 虚空中伸出一根看不见的手指，轻轻点了点{0}。
+		}
+
+		Greed.1: "{0}咽气前还在算还差多少金子。"
+
+		HolyMountain: {
+			1: "{0}触怒了神明。"
+			2: "{0}未能承受神明的怒火。"
+		}
+
+		IslandSpirit: {
+			1: 森林之灵对{0}降下了致命的古老诅咒。
+			2: "{0}向森灵索求秘宝，换来了一句致命的诅咒。"
+		}
+
+		Kolmi.1: "{1}用一条长足将{0}按死在地上。"
+
+		Polymorphed: {
+			1: 羊不会施法，{0}也没来得及想起自己原本会。
+			2: "{0}死时是只羊，葬礼上没人认得出来。"
+			3: "{0}死时还是一只羊，墓碑上只好刻了个“咩”。"
+		}
+
+		RockCurse.1: "{0}被一块不安分的诅咒之石带走了。"
+		Steve.1: "{0}未能承受{1}的怒火。"
+
+		Sun: {
+			1: "{0}离自己的杰作太近，被烤成了灰。"
+			2: "{0}亲手点亮了新日，又亲身试了它的温度。"
+		}
+
+		Supernova: {
+			1: "{0}想近距离记录一场超新星。"
+			2: 一颗星辰熄灭时，顺手带走了{0}。
+		}
+	}
+
+	Status: {
+		Freezing: {
+			1: "{0}冷得发抖，抖着抖着就不抖了。"
+			2: "{0}被严寒冻毙了。"
+		}
+	}
+
+	Toxic: {
+		Creature: {
+			1: "{1}喷出的剧毒淤泥把{0}熬成了一锅绿汤。"
+			2: "{0}倒在了{1}的剧毒淤泥里。"
+		}
+	}
+
+	Wetness: {
+		Env: {
+			1: "{0}大概对水严重过敏。"
+			2: "{0}或许是团棉花糖。"
+		}
+	}
+}
+
+Acquisition: {
+	OutsideNightmare: 非噩梦难度
+	NightmarePerkRestriction: 噩梦难度下无法新制作或研究复制，已持有的仍可正常使用。
+	Stage1: 击败克苏鲁之眼后
+	Stage2: 击败邪恶群系 Boss 后
+	Stage3: 击败骷髅王后
+	Stage4: 进入困难模式后
+	Stage5: 击败任意机械 Boss 后
+	Stage6: 击败世纪之花后
+	Stage7: 击败石巨人后
+	Stage8: 击败月亮领主后
+}
+
+PerkState: {
+	Active: 已生效
+	Inactive: 未生效
+	Satiety: 饱食度 {0}%
+	MorePerks: 另有 {0} 项
+}
+
+BossSummon: {
+	StageLocked: 世界进度尚未达到此印记的要求。
+	BossActive: 已有强敌现身，印记暂不回应。
+	WrongLocation: 此印记需在对应的群系与深度唤醒。
+	WrongTime: 此刻天时未合，印记沉寂无声。
+	WrongWater: 需在水中或水畔唤醒此印记。
+	NoSpace: 附近无处落脚，或当前生物数量已满。
+	Unavailable: 此印记眼下毫无反应。
+	Summoned: "{0}现身了！"
+}
+
+BossChecklist: {
+	SpawnInfo: 可用对应召唤印唤醒，亦可自然遭遇。进度：{0}；群系：{1}；深度：{2}；事件：{3}；环境：{4}。
+	Separator: 、
+
+	Biomes: {
+		any: 任意群系
+		jungle: 丛林
+		desert: 沙漠
+		crimson: 猩红
+		corruption: 腐化
+		dungeon: 地牢
+		forest: 森林
+		snow: 雪原
+		ocean: 海洋
+		hallow: 神圣
+		underworld: 地狱
+	}
+
+	Layers: {
+		surface: 地表
+		underground: 地下
+		cavern: 洞穴
+		sky: 太空
+		underworld: 地狱
+	}
+
+	Events: {
+		none: 常规时段
+		pumpkinMoon: 南瓜月
+		martianMadness: 火星暴乱
+	}
+
+	Water: {
+		dry: 陆地
+		wet: 水域
+	}
+}
+
+BiomeNames: {
+	Forest: 森林
+	Underground: 地下
+	Cavern: 洞穴
+	Snow: 雪原
+	Ice: 冰雪洞穴
+	Jungle: 丛林
+	Desert: 沙漠
+	UndergroundDesert: 地下沙漠
+	Mushroom: 发光蘑菇地
+	Dungeon: 地牢
+	Temple: 丛林神庙
+	Corruption: 腐化之地
+	Crimson: 猩红之地
+	Hallow: 神圣之地
+	Ocean: 海洋
+	Space: 太空
+	Underworld: 地狱
+}

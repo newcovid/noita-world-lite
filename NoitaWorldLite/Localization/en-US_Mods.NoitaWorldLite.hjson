@@ -1,0 +1,1033 @@
+Items: {
+	BossSummon_boss_dragon: {
+		DisplayName: Dragon Cave Sigil
+		Tooltip:
+			'''
+			A warm sigil etched with buried scales.
+			Summons the Dragon in Jungle caverns after any mechanical boss.
+			'''
+	}
+
+	BossSummon_boss_limbs: {
+		DisplayName: Pyramid Sigil
+		Tooltip:
+			'''
+			A sand-worn stone carved with many legs.
+			Summons the Pyramid Boss on the Desert surface after any mechanical boss.
+			'''
+	}
+
+	BossSummon_boss_alchemist: {
+		DisplayName: Alchemist Sigil
+		Tooltip:
+			'''
+			An ancient seal scored with forbidden glyphs, still humming faintly.
+			Summons the High Alchemist deep in the Dungeon after Plantera.
+			'''
+	}
+
+	BossSummon_parallel_alchemist: {
+		DisplayName: Shadow Alchemist Sigil
+		Tooltip:
+			'''
+			A dim seal reflecting a world beside this one.
+			Summons the Shadow Alchemist deep in the Dungeon after Plantera.
+			'''
+	}
+
+	BossSummon_boss_pit: {
+		DisplayName: Connoisseur Sigil
+		Tooltip:
+			'''
+			A deep-carved mark that answers only to wands.
+			Summons the Wand Connoisseur in Corruption or Crimson caverns after Plantera.
+			'''
+	}
+
+	BossSummon_boss_meat: {
+		DisplayName: Meat Core Sigil
+		Tooltip:
+			'''
+			Still beating faintly in your palm.
+			Summons the Meat Core deep in the Corruption or Crimson after Plantera.
+			'''
+	}
+
+	BossSummon_boss_ghost: {
+		DisplayName: Forgotten Sigil
+		Tooltip:
+			'''
+			Cold lettering no one remembers writing.
+			Summons The Forgotten on the surface at night after Plantera.
+			'''
+	}
+
+	BossSummon_boss_robot: {
+		DisplayName: Mecha-Kolmi Sigil
+		Tooltip:
+			'''
+			Interlocking metal and runes, cold to the touch.
+			Summons Mecha-Kolmi on the surface after Golem.
+			'''
+	}
+
+	BossSummon_islandspirit: {
+		DisplayName: Forest Spirit Sigil
+		Tooltip:
+			'''
+			A moss-bound mark of an older bargain.
+			Summons the Forest Spirit in Space after Golem.
+			'''
+	}
+
+	BossSummon_boss_sky: {
+		DisplayName: Kivi Sigil
+		Tooltip:
+			'''
+			A tiny stone carrying the weight of a mountain.
+			Summons Kivi in Space after Golem.
+			'''
+	}
+
+	BossSummon_fish_giga: {
+		DisplayName: Leviathan Sigil
+		Tooltip:
+			'''
+			Damp with salt and abyssal currents.
+			Summons the Leviathan in or beside Ocean water after Golem.
+			'''
+	}
+
+	BossSummon_maggot_tiny: {
+		DisplayName: Tiny Sigil
+		Tooltip:
+			'''
+			Something deep beneath the rock refuses to sit still.
+			Summons Tiny in Jungle caverns after Golem.
+			'''
+	}
+
+	BossSummon_parallel_tentacles: {
+		DisplayName: Shadow Connoisseur Sigil
+		Tooltip:
+			'''
+			A mirrored mark tangled in restless tendrils.
+			Summons the Shadow Connoisseur in Corruption or Crimson caverns after Golem.
+			'''
+	}
+
+	BossSummon_gate_monster_a: {
+		DisplayName: Gate Guardian Sigil
+		Tooltip:
+			'''
+			Four wardens' runes cut into one stone.
+			Summons the four Gate Guardians in Hallow caverns after the Moon Lord.
+			'''
+	}
+
+	BossSummon_boss_wizard: {
+		DisplayName: Master of Masters Sigil
+		Tooltip:
+			'''
+			A supreme crest governing every school of craft.
+			Summons the Master of Masters in Dungeon caverns after the Moon Lord.
+			'''
+	}
+
+	BossSummon_boss_centipede: {
+		DisplayName: Kolmisilmä Sigil
+		Tooltip:
+			'''
+			Where three eyes watch, the Work awaits.
+			Summons Kolmisilmä in the Underworld after the Moon Lord.
+			'''
+	}
+
+	NoitaWand: {
+		DisplayName: Witch's Wand
+		Tooltip: Open your inventory to arrange the spells in this wand.
+	}
+
+	WitchRobe: {
+		DisplayName: Witch's Robe
+		Tooltip: A cave-dusted violet cloak. Wear with vanity visible to take the form of Minä.
+	}
+}
+
+Configs: {
+	NoitaWorldClientConfig: {
+		DisplayName: Noita World Lite - Client
+
+		Headers: {
+			AudioAndControls: Audio & Controls
+			HudAndBanners: HUD & Banners
+			FeedbackAndEffects: Feedback & Effects
+			LightingAndAtmosphere: Lighting & Atmosphere
+			WorldVisuals: World Visuals
+			ExplorationFog: Exploration Fog
+			ColorAndSampling: Color & Sampling
+		}
+
+		NativeMusic: {
+			Label: Original Noita music
+			Tooltip: Plays tracks from your Noita installation during matching areas and events, scaled by Terraria's music volume.
+		}
+
+		EnableLevitation: {
+			Label: Noita levitation
+			Tooltip: Hold Jump in midair to levitate using your levitation meter.
+		}
+
+		LevitationStart: {
+			Label: Levitation timing
+			Tooltip: Choose when Noita levitation takes over after Terraria's jumps and flight.
+		}
+
+		NativeStatusSidebar: {
+			Label: Noita status sidebar
+			Tooltip: Shows stains, satiety, ingestion effects, and active perks on the right. Hover icons for details.
+		}
+
+		NativePotionFill: {
+			Label: Native potion fill icon
+			Tooltip: Draws current liquid level and main material color directly on flask icons.
+		}
+
+		FungalShiftBanner: {
+			Label: Fungal shift banner
+			Tooltip: Shows Noita's banner when a fungal shift occurs.
+		}
+
+		ImportantNoticeBanner: {
+			Label: Important notice banners
+			Tooltip: Shows important Noita notices as banners. When off, prints titles to chat instead.
+		}
+
+		TerrariaEventBanner: {
+			Label: Terraria event banners
+			Tooltip: Displays vanilla boss summons and supported world events in Noita banner style.
+		}
+
+		BiomeEntryBanner: {
+			Label: Biome entry banner
+			Tooltip: Shows a Noita-style banner when entering a biome for the first time in a world.
+		}
+
+		RepeatBiomeEntryBanner: {
+			Label: Repeat biome banners
+			Tooltip: Shows the biome banner again whenever you re-enter a biome. Requires "Biome entry banner".
+		}
+
+		ShowProjectileDamageNumbers: {
+			Label: Projectile damage numbers
+			Tooltip: Shows damage numbers on hittable projectiles such as Pollen; enemies and special targets always show damage.
+		}
+
+		ScreenShake: {
+			Label: Screen shake
+			Tooltip: Enables Noita's screen shake and casting camera kickback.
+		}
+
+		DamageScreenFlash: {
+			Label: Damage flash
+			Tooltip: Briefly flashes the edges of the screen red when taking damage.
+		}
+
+		TeleportScreenFlash: {
+			Label: Teleport flash
+			Tooltip: Briefly dims the view when moved by Noita teleportation or a return portal.
+		}
+
+		SmoothTeleportLight: {
+			Label: Smooth teleport light
+			Tooltip: Smoothly fades the purple glow at Rod of Discord and matching teleport landings while keeping particles.
+		}
+
+		LowHealthVignette: {
+			Label: Low health vignette
+			Tooltip: Pulses a red vignette along the screen edges at low health.
+		}
+
+		StatusDistortion: {
+			Label: Psychedelic and drunk visuals
+			Tooltip: Enables tripping distortion, color shifts, and drunken double vision. Night vision and blindness stay independent.
+		}
+
+		ScriptScreenOverlay: {
+			Label: Scripted screen overlay
+			Tooltip: Lets gameplay scripts tint the full world view.
+		}
+
+		NativeLighting: {
+			Label: Noita layered lighting
+			Tooltip: Renders background and foreground separately and blends local Noita lights with Terraria lighting.
+		}
+
+		NativeSkylight: {
+			Label: Extra Noita skylight
+			Tooltip: Adds Noita skylight and roof shadows on top of layered lighting.
+		}
+
+		TemporalGlow: {
+			Label: Temporal glow
+			Tooltip: Softly diffuses and fades glow from fire particles and emissive materials across frames.
+		}
+
+		ExpandedGlowHistory: {
+			Label: Expanded glow range
+			Tooltip: Extends temporal glow beyond screen edges so nearby off-screen lights bleed into view.
+		}
+
+		LiquidRefraction: {
+			Label: Liquid refraction
+			Tooltip: Adds subtle water ripples across pixel liquids.
+		}
+
+		WeatherHaze: {
+			Label: Weather haze
+			Tooltip: Adds surface haze to scenery and lit foreground based on clouds and rain.
+		}
+
+		AtmosphericDust: {
+			Label: Atmospheric dust
+			Tooltip: Controls the amount of drifting dust caught by local light.
+		}
+
+		NativeBiomeAtmosphere: {
+			Label: Noita biome grading and dust
+			Tooltip: Applies Noita color grading and lit atmospheric dust per biome.
+		}
+
+		NativeSky: {
+			Label: Noita surface sky
+			Tooltip: Draws Noita's day-night sky, drifting clouds, and storm banks synced with Terraria time and weather.
+		}
+
+		NativeSkyMountains: {
+			Label: Noita distant mountains
+			Tooltip: Draws layered Noita mountains on standard surface backgrounds when "Noita surface sky" is on.
+		}
+
+		NativeForestCoat: {
+			Label: Noita forest grass edges
+			Tooltip: Adds a thin Noita grass coat along exposed surface grass, matching slopes and half blocks.
+		}
+
+		NativeCrystalAppearance: {
+			Label: Crystallized material visuals
+			Tooltip: Keeps original Noita textures on solidified matter tiles. Painted, coated, and actuated blocks keep Terraria visuals.
+		}
+
+		NativeRain: {
+			Label: Noita rain streaks
+			Tooltip: Draws Terraria rain as thin Noita water streaks without changing weather rules.
+		}
+
+		NativeSnow: {
+			Label: Noita snowfall
+			Tooltip: Draws Terraria snowfall as Noita snow pixels and short streaks.
+		}
+
+		HostBlizzardVisuals: {
+			Label: Terraria blizzard visuals
+			Tooltip: Shows vanilla blizzard streaks, distant snow, and sky tint. Turn off for a clearer view of Noita snow.
+		}
+
+		IndependentFog: {
+			Label: Exploration fog
+			Tooltip: Adds exploration fog on top of Terraria's lighting.
+		}
+
+		RememberFog: {
+			Label: Remember explored areas
+			Tooltip: Saves explored fog per world in local character data. When off, progress lasts only for the current session.
+		}
+
+		FogMode: {
+			Label: Exploration fog mode
+			Tooltip: Choose how exploration fog clears.
+		}
+
+		FogRefill: {
+			Label: Refilling fog
+			Tooltip: Cleared fog near you slowly closes back in over time.
+		}
+
+		SceneTint: {
+			Label: Scene tint
+			Tooltip: Tints the world view. Pure white is neutral; UI stays untouched.
+		}
+
+		SceneGrayscale: {
+			Label: Scene grayscale
+			Tooltip: Blends the world view toward grayscale. UI stays untouched.
+		}
+
+		SceneBrightness: {
+			Label: Scene brightness
+			Tooltip: Shifts world view brightness. Zero is neutral.
+		}
+
+		SceneContrast: {
+			Label: Scene contrast
+			Tooltip: Adjusts world view contrast. One is neutral.
+		}
+
+		SceneGamma: {
+			Label: Scene gamma
+			Tooltip: Adjusts world view gamma. One is neutral.
+		}
+
+		LightingDither: {
+			Label: Lighting dither
+			Tooltip: Adds fine dither to reduce banding in lighting, glow, fog, and haze.
+		}
+
+		SceneLowQuality: {
+			Label: Reduced scene sampling
+			Tooltip: Samples fog, skylight, and final glow at lower quality for better performance.
+		}
+
+		SceneLowResolution: {
+			Label: Native 426×240 sampling
+			Tooltip: Samples foreground and background on Noita's 426×240 grid while keeping the UI sharp.
+		}
+
+		PostFxImageInit: {
+			Label: PostFX init script
+			Tooltip: Virtual Lua path under data/ or mods/ in your Noita folder, run on single-player world load. Leave blank for normal play.
+		}
+	}
+
+	NoitaWorldServerConfig: {
+		DisplayName: Noita World Lite - World Rules
+
+		Headers: {
+			TerrainAndProtection: Terrain & Protection
+			CombatAndDifficulty: Combat & Difficulty
+			WorldAndWeather: World & Weather
+		}
+
+		TerrainDestruction: {
+			Label: Spell terrain destruction
+			Tooltip: Whether spells, explosions, and digging alter terrain. With "Except buildings", tiles in front of player-placed walls and their 1-tile outer border are spared.
+		}
+
+		MatterOnTiles: {
+			Label: Chemistry terrain destruction
+			Tooltip: Whether acid, fire, and other chemical reactions alter terrain. With "Except buildings", tiles in front of player-placed walls and their 1-tile outer border are spared.
+		}
+
+		EnemyTerrainDestruction: {
+			Label: Enemy terrain destruction
+			Tooltip: Lets Noita enemy attacks and reactive matter alter terrain, still respecting building protection.
+		}
+
+		EnemyDeathMatter: {
+			Label: Enemy death matter
+			Tooltip: Noita enemies leave physical corpses, corpse bleeding, and spilled death matter when slain; turn off to keep only visuals and loot without lingering matter cells.
+		}
+
+		CorpseDespawnSeconds: {
+			Label: Corpse auto-despawn (seconds)
+			Tooltip: Dead corpse ragdolls disappear automatically after this many seconds; set to 0 to keep corpses indefinitely as in Noita. Corpses held by Telekinesis or raised as minions pause their timer.
+		}
+
+		GroundSpriteDespawnSeconds: {
+			Label: Embedded projectile sprite despawn (seconds)
+			Tooltip: Sawblades, arrows, and other projectile sprites embedded in terrain spin and fade away after this many seconds; set to 0 to keep them indefinitely. Natural growing vegetation is unaffected.
+		}
+
+		ProtectPlatforms: {
+			Label: Protect platforms
+			Tooltip: Spells and chemistry leave platforms intact. Player tools still work normally.
+		}
+
+		ProtectRopes: {
+			Label: Protect ropes
+			Tooltip: Spells and chemistry leave ropes intact. Player tools still work normally.
+		}
+
+		ProtectTorches: {
+			Label: Protect torches
+			Tooltip: Spells and chemistry leave torches and their supporting tiles intact. Player tools still work normally.
+		}
+
+		SelfDamage: {
+			Label: Spell self-damage
+			Tooltip: Some spells you cast can hurt you. Friendly fire follows the PvP switch.
+		}
+
+		PlayerPolymorph: {
+			Label: Player polymorph
+			Tooltip: Polymorph spells and potions turn you into a sheep or other creature. Items cannot be used while transformed.
+		}
+
+		BalanceAdjustment: {
+			Label: Difficulty balance
+			Tooltip: Scales incoming player damage for Terraria life and defense, and maps Classic, Expert, and Master to Noita Normal, NG+1, and Nightmare enemy stats.
+		}
+
+		NightmareEncounters: {
+			Label: Master Nightmare encounters
+			Tooltip: In Master difficulty, naturally spawned Noita enemies can carry random perks or wands.
+		}
+
+		NativeBiomeGameplay: {
+			Label: Noita biome rules
+			Tooltip: Enables matching Noita biome rules, such as Crimson healing limits. Requires a mod reload.
+		}
+
+		NaturalPropDensity: {
+			Label: New world prop density
+			Tooltip: Multiplier for Noita props, natural flasks, and small cave nooks placed during world generation (0 disables generation, 1 is standard; affects newly created worlds).
+		}
+
+		PhysicalRain: {
+			Label: Real rainwater
+			Tooltip: Terraria rain drops small amounts of real, collectable water in exposed areas.
+		}
+
+		PhysicalSnow: {
+			Label: Real snowfall
+			Tooltip: Storms in surface snow biomes drop real snow or slush.
+		}
+
+		PhysicalRareRain: {
+			Label: Rare material rain
+			Tooltip: Rare storms outside snow biomes rain real blood, acid, or slime.
+		}
+
+		TileMaterials: {
+			Label: Tile material overrides
+			Tooltip: One entry per line: ModName/TileName = noita_material (e.g. CalamityMod/Voidstone = rock_static). Use = inert to disable reactions, or Terraria/TileName for vanilla tiles.
+		}
+	}
+
+	FogExplorationMode: {
+		Tooltip: ""
+
+		Default: {
+			Label: Standard sight
+			Tooltip: Clears nearby, along direct line of sight, with X-Ray, or while holding the Sun Seed.
+		}
+
+		HeavyClearAtPlayer: {
+			Label: Near player only
+			Tooltip: Clears only near you, with X-Ray, or while holding the Sun Seed.
+		}
+
+		HeavyClearWithMagic: {
+			Label: Magic and relics only
+			Tooltip: Clears only with X-Ray or while holding the Sun Seed.
+		}
+
+		HeavyNoClear: {
+			Label: Permanent fog
+			Tooltip: Fog never clears permanently; only temporary lights pierce it.
+		}
+	}
+
+	LevitationTiming: {
+		Tooltip: ""
+
+		NativeReservesFirst: {
+			Label: After vanilla abilities
+			Tooltip: After jumps and flight end, release and press Jump to use remaining extra jumps first, then hold to levitate.
+		}
+
+		ContinuousHold: {
+			Label: Continuous hold
+			Tooltip: Keep holding Jump after vanilla flight ends to levitate immediately. Release and press again to use remaining extra jumps.
+		}
+	}
+
+	MatterTileMode: {
+		Tooltip: ""
+
+		Off: {
+			Label: Off
+			Tooltip: ""
+		}
+
+		ExceptBuildings: {
+			Label: Except buildings
+			Tooltip: ""
+		}
+
+		Everywhere: {
+			Label: All blocks
+			Tooltip: ""
+		}
+	}
+}
+
+Death.OwnSpell: "{0} was undone by their own spell."
+SpellsRefreshed: ✦ Dawn breaks. Limited spells are restored.
+FirstTip: Open your inventory to arrange spells on hotbar wands. Limited spells refill at every dawn.
+WandCardsNoRoom: Not enough screen space to open the wand editor. Try lowering UI scale.
+
+Gamepad: {
+	Take: Take / Place
+	ToInventory: To Inventory
+}
+
+Hearts: {
+	Gain: Max life +{0} (now {1}).
+	Full: Your life is completely restored.
+}
+
+Buffs: {
+	NativeStatusBuff: {
+		DisplayName: Poisoned
+		Description: Venom courses through your veins.
+	}
+
+	NativeRadiationStatusBuff: {
+		DisplayName: Toxic Sludge
+		Description: Radioactive sludge eats away at your skin.
+	}
+
+	NativeFireStatusBuff: {
+		DisplayName: On Fire
+		Description: Engulfed in flames.
+	}
+
+	NativeBloodyStatusBuff: {
+		DisplayName: Bloody
+		Description: Soaked in blood.
+	}
+
+	NativeJarateStatusBuff: {
+		DisplayName: Jarate
+		Description: Thoroughly drenched. Best not to ask.
+	}
+
+	NativeAlcoholicStatusBuff: {
+		DisplayName: Alcoholic
+		Description: Doused in spirits. Keep clear of sparks.
+	}
+
+	NativeMovementStatusBuff: {
+		DisplayName: Hastened
+		Description: Strange liquid lends unnatural speed to your stride.
+	}
+
+	NativeLevitationStatusBuff: {
+		DisplayName: Weightless
+		Description: Strange liquid accelerates your levitation.
+	}
+
+	NoitaEffectsBuff: {
+		DisplayName: Arcane Conditions
+		Description: Wards and afflictions from Noita.
+	}
+}
+
+NPCs: {
+	NoitaCreature.DisplayName: Noita Creature
+	PhysicsCreature.DisplayName: Nameless Thing
+}
+
+Multiplayer: {
+	SpellMoveSaveFailed: Character save failed. The spell card returned to its slot.
+	ProtocolError: Multiplayer protocol mismatch. Make sure client and server run the same version of Noita World Lite.
+}
+
+Fusion: {
+	Cmd.LedgerLine: "{0}: {1} +{2} / -{3} (value {4} silver)"
+
+	Flask: {
+		EmptyFlask: Empty Flask
+		EmptyPouch: Empty Powder Pouch
+		Use: Hold left click to spray, or right-click to throw the flask.
+		UsePouch: Hold left click to pour powder, or right-click to throw the pouch.
+		Drink: Right-click the flask in your hotbar or inventory to drink.
+		Scoop: Hold near liquids to fill automatically.
+		ScoopPouch: Hold near loose powders to fill automatically.
+	}
+
+	Tablet.ActiveLimit: You can only have {0} thrown Emerald Tablets in the world at once. Pick one up before throwing another.
+}
+
+DeathMessages: {
+	Curse: {
+		Creature.1: "{1} struck {0}'s name from the roll."
+
+		Own: {
+			1: "{0} cursed themselves. It worked distressingly well."
+			2: "{0} aimed a curse the wrong way."
+		}
+	}
+
+	Drill: {
+		Creature: {
+			1: "{1} drilled a tidy row of holes in {0}."
+			2: "{1} mistook {0} for an ore vein."
+			3: "{1}'s drill bit poked out of {0}'s back."
+		}
+
+		Own: {
+			1: "{0} sank a well into themselves."
+			2: "{0} tried mining themselves for ore."
+		}
+	}
+
+	Electricity: {
+		Env: {
+			1: "{0} swam a bright trail of sparks through live water."
+			2: "{0} leaned casually on a live metal plate."
+		}
+
+		Own: {
+			1: "{0}'s lightning took the shortest path — which was {0}."
+			2: "{0} charged themselves to capacity."
+		}
+	}
+
+	Explosion: {
+		Creature: {
+			1: "{1}'s blast took {0} apart."
+			2: "{1} tried to put {0} back together and gave up."
+			3: "{0} was scattered into smoke by {1}'s blast."
+		}
+
+		Env: {
+			1: "{0} kicked an oil barrel."
+			2: A landmine relieved {0} of their boots, and their legs.
+			3: "{0} shot a propane tank to see what would happen."
+		}
+
+		Own: {
+			1: The blast radius was a circle, and {0} stood dead center.
+			2: "{0}'s bomb was a success; the observer filed no report."
+			3: "{0} reduced themselves to experimental data."
+		}
+	}
+
+	Fire: {
+		Creature: {
+			1: "{1} turned {0} into a torch."
+			2: "{0} warmed {1}'s hands with themselves."
+			3: "{0} was swallowed by {1}'s flames."
+		}
+
+		Env: {
+			1: "{0} stepped into burning oil and danced a very brief dance."
+			2: "{0} tried to save a burning cabin and became part of it."
+		}
+
+		Own: {
+			1: "{0} cooked themselves crisp outside and in."
+			2: "{0} demonstrated why you do not play with fire."
+			3: "{0} was only trying to keep warm."
+		}
+	}
+
+	Generic: {
+		Own: {
+			1: "{0} died by their own spell."
+			2: "{0} cast a spell; the exact cause of death remains under study."
+			3: "{0} was slain by their own wand, which declined to comment."
+		}
+	}
+
+	Healing: {
+		Own: {
+			1: "{0} took a sip of fatal medicine."
+			2: "{0} learned that a healer cannot always heal themselves."
+		}
+	}
+
+	Holy: {
+		Creature: {
+			1: "{1}'s holy fire purified {0}, not gracefully."
+			2: "{1} gave {0} an excessively bright funeral."
+		}
+
+		Own: {
+			1: The holy light {0} called down reduced them to ash.
+			2: "{0}'s holy spell held a cremation for its caster."
+			3: Perhaps {0} was undead all along.
+		}
+	}
+
+	Ice: {
+		Creature: {
+			1: "{1} froze {0} solid."
+			2: "{1} shattered {0} into frost."
+		}
+
+		Own: {
+			1: "{0} felt a touch too warm."
+			2: "{0} researched how to stop blood from flowing."
+			3: "{0} cooled themselves down a bit too far."
+		}
+	}
+
+	Kick: {
+		Creature: {
+			1: "{0} was sent flying by {1}'s boot."
+			2: "{1} kicked {0} out of the living."
+		}
+	}
+
+	Material: {
+		acid: {
+			1: "{0} quietly dissolved."
+			2: "{0} melted into froth."
+		}
+
+		cursed_rock.1: "{0} was claimed by a restless cursed stone."
+
+		freezing: {
+			1: "{0} shivered, and shivered, and stopped."
+			2: "{0} froze solid."
+		}
+
+		frozen_acid.1: "{0} chewed a chunk of {2}, mistaking it for rock candy."
+
+		generic: {
+			1: "{2} sat peacefully until {0} wandered over."
+			2: "{0} forgot to read the warning label on {2}."
+			3: "{0} was transmuted into something else by {2}."
+			4: "{0} assumed {2} was harmless — a common mistake."
+		}
+
+		greed_liquid.1: "{0} was claimed by a pool of cursed greed."
+		greed_rock.1: "{0} was claimed by a stone of cursed greed."
+
+		nauseating_gas: {
+			1: "{0} was done in by {2} — a death hard to explain."
+			2: "{0} would have preferred almost anything else, but {2} was patient."
+			3: "{0}'s epitaph reads two words: don't ask."
+		}
+
+		toxic_gold: {
+			1: "{2} shone like gold and felt like the end of {0}."
+			2: "{0} rolled in {2} and died filthy, greenly rich."
+			3: "{0} bit {2} to test its purity. It tested lethal."
+		}
+	}
+
+	Midas: {
+		Own: {
+			1: "{0} tested the Midas touch on themselves first."
+			2: "{0} touched their own chest and became priceless."
+			3: "{0} finally struck it rich, sold by weight."
+		}
+	}
+
+	Overeating.Own.1: "{0} ate themselves to death."
+
+	PhysicsHit: {
+		Env: {
+			1: "{0} caught a falling boulder."
+			2: "{0} tried to stop a boulder with their skull."
+		}
+
+		Own: {
+			1: "{0} proved kinetic energy in person."
+			2: "{0} learned why not to drop heavy things from above."
+		}
+	}
+
+	PlasmaBeam: {
+		Creature.1: "{1} gave {0} plasma acupuncture."
+		Own.1: "{0} was neatly halved by their own plasma beam."
+	}
+
+	Poison: {
+		Creature: {
+			1: "{0} succumbed to {1}'s venom."
+			2: "{0} learned not to provoke {1} without an antidote."
+		}
+	}
+
+	Projectile: {
+		Creature: {
+			1: "{0} was pinned down by {1}'s volley."
+			2: "{1} turned {0} into a colander."
+			3: "{0} tested the weight of {1}'s ammunition."
+		}
+
+		Own: {
+			1: "{0}'s wand misfired."
+			2: "{0} ran straight into their own spell."
+			3: "{0} caught their own spell with their forehead."
+		}
+	}
+
+	Slice: {
+		Creature: {
+			1: "{0} learned that {1}'s saw blade outranked their bones."
+			2: "{0} tried catching a spinning blade bare-handed."
+			3: "{0} was diced under {1}'s saw blade."
+		}
+
+		Own: {
+			1: "{0}'s saw blade paused, then came eagerly back."
+			2: "{0} sliced themselves thin."
+			3: Had {0} lost a hand to saw blades earlier, they might have kept their neck today.
+		}
+	}
+
+	Special: {
+		BloodLink.1: "{0} forgot that mass of flesh shared their veins."
+
+		BloodToPower: {
+			1: "{0} bled themselves dry for one louder shot."
+			2: "{0} never learned moderation."
+		}
+
+		DarkSun.1: "{0} stared too long into the dark sun and was pulled in."
+
+		GhostlyTouch: {
+			1: "{0} swore someone stood behind them, yet nothing was there."
+			2: An unseen finger reached from the void and tapped {0}.
+		}
+
+		Greed.1: "{0} died still counting how much gold they lacked."
+
+		HolyMountain: {
+			1: "{0} angered the gods."
+			2: "{0} could not withstand the wrath of the gods."
+		}
+
+		IslandSpirit: {
+			1: The Forest Spirit laid a lethal ancient curse upon {0}.
+			2: "{0} asked the spirit for treasure and received an older curse."
+		}
+
+		Kolmi.1: "{1} pinned {0} flat with a single leg."
+
+		Polymorphed: {
+			1: Sheep cannot cast spells, and {0} remembered too late that they could.
+			2: "{0} died a sheep; no one at the funeral recognized them."
+			3: '''{0} died a sheep. The gravestone reads "Baa."'''
+		}
+
+		RockCurse.1: "{0} was claimed by a restless cursed stone."
+		Steve.1: "{0} could not withstand {1}'s wrath."
+
+		Sun: {
+			1: "{0} stood too close to their masterpiece and turned to ash."
+			2: "{0} kindled a new sun, then tested its heat in person."
+		}
+
+		Supernova: {
+			1: "{0} tried to observe a supernova up close."
+			2: When a star died, it took {0} along.
+		}
+	}
+
+	Status: {
+		Freezing: {
+			1: "{0} shivered, and shivered, and stopped."
+			2: "{0} froze to death."
+		}
+	}
+
+	Toxic: {
+		Creature: {
+			1: "{1}'s toxic sludge reduced {0} to green soup."
+			2: "{0} fell to {1}'s toxic sludge."
+		}
+	}
+
+	Wetness: {
+		Env: {
+			1: "{0} proved fatally allergic to water."
+			2: "{0} may have been spun from cotton candy."
+		}
+	}
+}
+
+Acquisition: {
+	OutsideNightmare: Outside Nightmare difficulty
+	NightmarePerkRestriction: Nightmare disables crafting and research duplication; existing items still work.
+	Stage1: After Eye of Cthulhu
+	Stage2: After evil biome boss
+	Stage3: After Skeletron
+	Stage4: In Hardmode
+	Stage5: After any mechanical boss
+	Stage6: After Plantera
+	Stage7: After Golem
+	Stage8: After Moon Lord
+}
+
+PerkState: {
+	Active: Active
+	Inactive: Inactive
+	Satiety: Satiety {0}%
+	MorePerks: +{0} more
+}
+
+BossSummon: {
+	StageLocked: The world is not yet ready for this sigil.
+	BossActive: Another great foe is already present.
+	WrongLocation: This sigil answers only in its matching biome and depth.
+	WrongTime: The hour is wrong; the sigil stays silent.
+	WrongWater: Wake this sigil in or beside water.
+	NoSpace: No room to summon nearby, or the world is full of creatures.
+	Unavailable: The sigil does not respond right now.
+	Summoned: "{0} has appeared!"
+}
+
+BossChecklist: {
+	SpawnInfo: Summon with its sigil or encounter naturally. Progression: {0}; Biome: {1}; Depth: {2}; Event: {3}; Area: {4}.
+	Separator: ", "
+
+	Biomes: {
+		any: Any biome
+		jungle: Jungle
+		desert: Desert
+		crimson: Crimson
+		corruption: Corruption
+		dungeon: Dungeon
+		forest: Forest
+		snow: Snow
+		ocean: Ocean
+		hallow: Hallow
+		underworld: Underworld
+	}
+
+	Layers: {
+		surface: Surface
+		underground: Underground
+		cavern: Cavern
+		sky: Space
+		underworld: Underworld
+	}
+
+	Events: {
+		none: Normal time
+		pumpkinMoon: Pumpkin Moon
+		martianMadness: Martian Madness
+	}
+
+	Water: {
+		dry: Land
+		wet: Water
+	}
+}
+
+BiomeNames: {
+	Forest: Forest
+	Underground: Underground
+	Cavern: Cavern
+	Snow: Snow
+	Ice: Ice Caverns
+	Jungle: Jungle
+	Desert: Desert
+	UndergroundDesert: Underground Desert
+	Mushroom: Glowing Mushroom
+	Dungeon: Dungeon
+	Temple: Jungle Temple
+	Corruption: Corruption
+	Crimson: Crimson
+	Hallow: Hallow
+	Ocean: Ocean
+	Space: Space
+	Underworld: Underworld
+}

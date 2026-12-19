@@ -1,0 +1,13 @@
+{
+  "package": "MoonSharp/2.0.0",
+  "packageUrl": "https://api.nuget.org/v3-flatcontainer/moonsharp/2.0.0/moonsharp.2.0.0.nupkg",
+  "packageSha256": "6be871a1c30b36503900737d0b2c5c769942286a6e865d96a2a6912ca45ae060",
+  "upstreamDll": "lib/netstandard1.6/MoonSharp.Interpreter.dll",
+  "upstreamDllSha256": "d1caf8c1a1cd7669b749d4cacdda88e949d5138b86e8ac3f73943abebd6e7e18",
+  "dllSha256": "1ead0c4103ff72694d21e209a55fc44362212e2b5b4fff0d4cb224ac26ec9fc3",
+  "cecilVersion": "0.11.6.0",
+  "initialCapacity": 256,
+  "maximumVmCapacity": 131072,
+  "patchedExistingMethods": 14,
+  "addedMethods": 3
+}

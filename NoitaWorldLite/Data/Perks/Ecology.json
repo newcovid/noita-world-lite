@@ -1,0 +1,14 @@
+[
+  { "Id": "WORM_ATTRACTOR", "Carrier": "accessory", "Tier": 1, "Ingredient": "WormTooth", "Count": 8, "Station": "Anvils" },
+  { "Id": "WORM_SMALLER_HOLES", "Carrier": "accessory", "Tier": 2, "Ingredient": "WormTooth", "Count": 12, "Station": "Anvils" },
+  { "Id": "GENOME_MORE_HATRED", "Carrier": "accessory", "Tier": 3, "Ingredient": "SoulofNight", "Count": 8, "Station": "MythrilAnvil" },
+  { "Id": "GENOME_MORE_LOVE", "Carrier": "accessory", "Tier": 3, "Ingredient": "SoulofLight", "Count": 8, "Station": "MythrilAnvil" },
+  { "Id": "REVENGE_RATS", "Carrier": "accessory", "Tier": 1, "Ingredient": "Bone", "Count": 8, "Station": "Anvils" },
+  { "Id": "PLAGUE_RATS", "Carrier": "accessory", "Tier": 2, "Ingredient": "Bone", "Count": 18, "Station": "Anvils" },
+  { "Id": "CORDYCEPS", "Carrier": "accessory", "Tier": 2, "Ingredient": "GlowingMushroom", "Count": 20, "Station": "Anvils" },
+  { "Id": "DEATH_GHOST", "Carrier": "accessory", "Tier": 4, "Ingredient": "Ectoplasm", "Count": 8, "Station": "MythrilAnvil" },
+  { "Id": "HOMUNCULUS", "Carrier": "accessory", "Tier": 3, "Ingredient": "SoulofLight", "Count": 12, "Station": "MythrilAnvil" },
+  { "Id": "ANGRY_GHOST", "Carrier": "accessory", "Tier": 2, "Ingredient": "Bone", "Count": 14, "Station": "Anvils" },
+  { "Id": "HUNGRY_GHOST", "Carrier": "accessory", "Tier": 4, "Ingredient": "SoulofNight", "Count": 16, "Station": "MythrilAnvil" },
+  { "Id": "LUKKI_MINION", "Carrier": "summon", "Tier": 4, "Ingredient": "SpiderFang", "Count": 20, "Station": "MythrilAnvil" }
+]

@@ -1,0 +1,76 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Import tModLoader mod properties from its installation (this repo lives outside ModSources; the path comes from
+	     Directory.Build.props) -->
+	<Import Project="$(TModLoaderPath)\tMLMod.targets" />
+
+	<PropertyGroup>
+		<AssemblyName>NoitaWorldLite</AssemblyName>
+		<RootNamespace>NoitaWorld</RootNamespace>
+		<Nullable>disable</Nullable>
+		<NoWarn>1701;1702</NoWarn>
+		<!-- JIT-optimised in every build (the matter simulation and the network encoding run several times slower without it);
+		     portable symbols stay enabled for Debug builds and are omitted in Release packages -->
+		<Optimize>true</Optimize>
+		<DebugType Condition="'$(Configuration)' != 'Release'">portable</DebugType>
+		<DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+		<DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+		<!-- DevTest harnesses are compiled in Debug/test builds when DevTest\LiteSmoke.cs is present, and omitted from Release and public snapshots -->
+		<IncludeDevTest Condition="'$(IncludeDevTest)' == '' and '$(Configuration)' != 'Release' and Exists('$(MSBuildThisFileDirectory)DevTest\LiteSmoke.cs')">true</IncludeDevTest>
+		<IncludeDevTest Condition="'$(IncludeDevTest)' == ''">false</IncludeDevTest>
+		<DefineConstants Condition="'$(IncludeDevTest)' == 'true'">$(DefineConstants);NOITAWORLD_DEVTEST</DefineConstants>
+		<!-- Keep Release+IncludeDevTest bin/obj separate from clean Release so clean candidate DLLs are never overwritten -->
+		<IntermediateOutputPath Condition="'$(IntermediateOutputPath)' == '' and '$(Configuration)' == 'Release' and '$(IncludeDevTest)' == 'true'">obj\ReleaseDevTest\net8.0\</IntermediateOutputPath>
+		<OutputPath Condition="'$(OutputPath)' == '' and '$(Configuration)' == 'Release' and '$(IncludeDevTest)' == 'true'">bin\ReleaseDevTest\</OutputPath>
+		<!-- Pack clean Release builds into out\tml-save and DevTest-enabled builds into out\tml-save-devtest -->
+		<NoitaWorldModSaveDir Condition="'$(NoitaWorldModSaveDir)' == '' and '$(IncludeDevTest)' == 'true'">$(MSBuildThisFileDirectory)..\out\tml-save-devtest</NoitaWorldModSaveDir>
+		<NoitaWorldModSaveDir Condition="'$(NoitaWorldModSaveDir)' == ''">$(MSBuildThisFileDirectory)..\out\tml-save</NoitaWorldModSaveDir>
+		<ExtraBuildModFlags Condition="'$(ExtraBuildModFlags)' == ''">-tmlsavedirectory "$(NoitaWorldModSaveDir)"</ExtraBuildModFlags>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Remove="bin\**;obj\**" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(IncludeDevTest)' != 'true'">
+		<Compile Remove="DevTest\**\*.cs" />
+		<None Include="DevTest\**\*.cs" Condition="Exists('$(MSBuildThisFileDirectory)DevTest')" />
+		<AdditionalFiles Remove="DevTest\**" />
+	</ItemGroup>
+
+	<!-- Remove any leftover Release PDB before tModLoader packs the -eac output -->
+	<Target Name="CleanReleasePdbBeforeBuildMod" BeforeTargets="BuildMod" Condition="'$(Configuration)' == 'Release'">
+		<Delete Files="$(TargetDir)$(AssemblyName).pdb" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" />
+	</Target>
+
+	<!-- Export versioned Release artifacts (both raw .tmod and ready-to-unzip .zip keeping inner NoitaWorldLite.tmod name) -->
+	<Target Name="CopyVersionedReleasePackage" AfterTargets="BuildMod" Condition="'$(Configuration)' == 'Release' and '$(IncludeDevTest)' != 'true'">
+		<PropertyGroup>
+			<_BuildTxtContent>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)build.txt'))</_BuildTxtContent>
+			<NoitaWorldModVersion>$([System.Text.RegularExpressions.Regex]::Match('$(_BuildTxtContent)', '(?m)^version\s*=\s*([^\r\n]+)').Groups[1].Value.Trim())</NoitaWorldModVersion>
+			<_BuiltTmodPath>$([System.IO.Path]::GetFullPath('$(NoitaWorldModSaveDir)\Mods\$(AssemblyName).tmod'))</_BuiltTmodPath>
+			<_ReleaseOutDir>$([System.IO.Path]::GetFullPath('$(NoitaWorldModSaveDir)\Releases'))</_ReleaseOutDir>
+			<_VersionedTmodPath>$(_ReleaseOutDir)\$(AssemblyName)-v$(NoitaWorldModVersion).tmod</_VersionedTmodPath>
+			<_VersionedZipStageDir>$(_ReleaseOutDir)\.stage-$(AssemblyName)-v$(NoitaWorldModVersion)</_VersionedZipStageDir>
+			<_VersionedZipPath>$(_ReleaseOutDir)\$(AssemblyName)-v$(NoitaWorldModVersion).zip</_VersionedZipPath>
+		</PropertyGroup>
+		<MakeDir Directories="$(_ReleaseOutDir);$(_VersionedZipStageDir)" />
+		<Copy SourceFiles="$(_BuiltTmodPath)" DestinationFiles="$(_VersionedTmodPath)" />
+		<Copy SourceFiles="$(_BuiltTmodPath)" DestinationFiles="$(_VersionedZipStageDir)\$(AssemblyName).tmod" />
+		<ZipDirectory SourceDirectory="$(_VersionedZipStageDir)" DestinationFile="$(_VersionedZipPath)" Overwrite="true" />
+		<RemoveDir Directories="$(_VersionedZipStageDir)" />
+		<Message Importance="High" Text="Versioned Release package: $(_VersionedTmodPath) (and $(_VersionedZipPath))" />
+	</Target>
+
+	<ItemGroup>
+		<Reference Include="MoonSharp.Interpreter">
+			<HintPath>lib\MoonSharp.Interpreter.dll</HintPath>
+		</Reference>
+		<Reference Include="Box2D.NetStandard">
+			<HintPath>lib\Box2D.NetStandard.dll</HintPath>
+		</Reference>
+	</ItemGroup>
+
+	<!-- Explicit local development extension; absent from normal builds. -->
+	<Import Project="$(NoitaWorldTestExtension)" Condition="'$(NoitaWorldTestExtension)' != ''" />
+</Project>

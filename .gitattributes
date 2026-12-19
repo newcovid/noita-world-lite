@@ -1,0 +1,48 @@
+* text=auto eol=lf
+
+# Explicit text files enforced as LF across Windows/macOS/Linux
+*.cs text eol=lf
+*.csproj text eol=lf
+*.props text eol=lf
+*.targets text eol=lf
+*.sln text eol=lf
+*.slnx text eol=lf
+*.config text eol=lf
+*.xml text eol=lf
+*.json text eol=lf
+*.jsonc text eol=lf
+*.hjson text eol=lf
+*.fx text eol=lf
+*.py text eol=lf
+*.ps1 text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.astro text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.ts text eol=lf
+*.css text eol=lf
+*.lua text eol=lf
+*.txt text eol=lf
+
+# Explicit binary assets (never run line-ending conversion)
+*.png binary
+*.ico binary
+*.dll binary
+*.exe binary
+*.pdb binary
+*.fxb binary
+*.bin binary
+*.tmod binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.bank binary
+*.zip binary
+*.7z binary
+*.tar binary
+*.gz binary
+*.nupkg binary

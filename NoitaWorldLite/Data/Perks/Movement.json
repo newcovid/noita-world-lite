@@ -1,0 +1,15 @@
+[
+  { "Id": "HOVER_BOOST",       "Carrier": "accessory", "Tier": 2, "Ingredient": "Feather",       "Count": 8,  "Station": "Anvils" },
+  { "Id": "FASTER_LEVITATION", "Carrier": "accessory", "Tier": 3, "Ingredient": "Feather",       "Count": 16, "Station": "Anvils" },
+  { "Id": "STRONG_KICK",       "Carrier": "accessory", "Tier": 1, "Ingredient": "IronBar",       "Count": 12, "Station": "Anvils" },
+  { "Id": "TELEKINESIS",       "Carrier": "accessory", "Tier": 3, "Ingredient": "FallenStar",    "Count": 15, "Station": "Anvils" },
+  { "Id": "LEVITATION_TRAIL",  "Carrier": "accessory", "Tier": 3, "Ingredient": "JungleSpores",  "Count": 8,  "Station": "Anvils" },
+  { "Id": "ATTACK_FOOT",       "Carrier": "accessory", "Tier": 4, "Ingredient": "SpiderFang",    "Count": 16, "Station": "Anvils" },
+  { "Id": "LEGGY_FEET",        "Carrier": "accessory", "Tier": 2, "Ingredient": "Cobweb",        "Count": 40, "Station": "Anvils", "Enemy": "chest_leggy" },
+  { "Id": "ANGRY_LEVITATION",  "Carrier": "accessory", "Tier": 4, "Ingredient": "SoulofFlight",  "Count": 8,  "Station": "MythrilAnvil" },
+  { "Id": "REMOVE_FOG_OF_WAR", "Carrier": "accessory", "Tier": 6, "Ingredient": "Ectoplasm",     "Count": 12, "Station": "MythrilAnvil" },
+  { "Id": "RADAR_ENEMY",       "Carrier": "accessory", "Tier": 0, "Ingredient": "Lens",          "Count": 8,  "Station": "Anvils" },
+  { "Id": "WAND_RADAR",        "Carrier": "accessory", "Tier": 1, "Ingredient": "FallenStar",    "Count": 8,  "Station": "Anvils" },
+  { "Id": "ITEM_RADAR",        "Carrier": "accessory", "Tier": 1, "Ingredient": "GoldBar",       "Count": 8,  "Station": "Anvils" },
+  { "Id": "ADVENTURER",        "Carrier": "accessory", "Tier": 2, "Ingredient": "JungleSpores",  "Count": 5,  "Station": "Anvils" }
+]

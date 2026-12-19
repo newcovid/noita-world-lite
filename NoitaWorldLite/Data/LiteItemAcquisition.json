@@ -1,0 +1,821 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "tablet_00",
+      "entityFile": "data/entities/items/books/book_00.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "StoneBlock",
+            "stack": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_01",
+      "entityFile": "data/entities/items/books/book_01.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "SandBlock",
+            "stack": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_02",
+      "entityFile": "data/entities/items/books/book_02.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "Wood",
+            "stack": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_03",
+      "entityFile": "data/entities/items/books/book_03.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "StoneBlock",
+            "stack": 30
+          },
+          {
+            "item": "FallenStar",
+            "stack": 3
+          },
+          {
+            "item": "Gel",
+            "stack": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_04",
+      "entityFile": "data/entities/items/books/book_04.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "Obsidian",
+            "stack": 20
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_05",
+      "entityFile": "data/entities/items/books/book_05.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "Anvils",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "HellstoneBar",
+            "stack": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_06",
+      "entityFile": "data/entities/items/books/book_06.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "MudBlock",
+            "stack": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_07",
+      "entityFile": "data/entities/items/books/book_07.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "SnowBlock",
+            "stack": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_08",
+      "entityFile": "data/entities/items/books/book_08.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "SiltBlock",
+            "stack": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_09",
+      "entityFile": "data/entities/items/books/book_09.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "AshBlock",
+            "stack": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "tablet_10",
+      "entityFile": "data/entities/items/books/book_10.xml",
+      "category": "tablet",
+      "noteZh": "不可堆叠。左键掷出（共享 0.75 秒投掷冷却，场上最多保留 3 块），右键研读，落地后可拾回再用。以物理撞击击杀普通敌怪可获双倍基础钱币；砸击 Boss 仍无视防御，但受无敌帧与动态减伤约束。",
+      "noteEn": "Non-stackable. Left-click to throw (shared 0.75s cooldown, max 3 active in the world per player), right-click to read, and pick back up after throwing. Physical trick kills on ordinary enemies grant double base coins; hits on Bosses still ignore defense but trigger shared invincibility frames and dynamic damage reduction.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          {
+            "item": "Emerald",
+            "stack": 1
+          },
+          {
+            "item": "Granite",
+            "stack": 25
+          }
+        ]
+      }
+    },
+    {
+      "id": "witch_robe",
+      "modItem": "WitchRobe",
+      "category": "vanity",
+      "nameZh": "女巫长袍",
+      "nameEn": "Witch Robe",
+      "noteZh": "社交饰品。显示外观时化身寻道女巫米娜，不影响原有装备属性；旅途模式研究 1 件即可复制。",
+      "noteEn": "Vanity accessory that gives you Minä's appearance without changing equipment stats. Research one in Journey mode.",
+      "recipe": {
+        "station": "Loom",
+        "ingredients": [
+          {
+            "item": "Silk",
+            "stack": 10
+          },
+          {
+            "item": "Amethyst",
+            "stack": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "potion",
+      "entityFile": "data/entities/items/pickup/potion.xml",
+      "category": "bottle",
+      "sourceZh": "拾取 Noita 法术或生物脚本生成的瓶子（含炼金术士敌怪掷出的未碎瓶子），在新建世界的各群系洞穴与小型遗迹台面中寻得天然魔药瓶（按群系与深度随机包含加速魔药、漂浮魔药、传送魔药、变形魔药、狂暴魔药、神佑魔药、水、油、酸等 27 种原装液体），或自行制作空瓶子与 30 种分阶段魔药，也可在树妖与巫师商店按月相购入。瓶中材料和液量随物品保存。",
+      "sourceEn": "Pick up flasks from Noita spells or creature scripts (including unbroken bottles thrown by Alchemist enemies), find wild flasks across biome caves and small cave nooks in newly created worlds (rolling from 27 native liquids stratified by biome and depth, including Acceleratium, Levitatium, Teleportatium, Polymorphine, Berserkium, Ambrosia, water, oil, and acid), craft Empty Flasks and 30 tiered potions, or buy rotating flasks from the Dryad and Wizard. Materials and fill amount stay with the item.",
+      "noteZh": "背包或快捷栏中右键饮用；手持靠近液体自动装瓶（排除微光、蜂蜜与松散金粉），按住左键逐格喷洒，右键掷出整瓶（空瓶亦可投掷）。可在客户端设置中开启原作液量图标。",
+      "noteEn": "Right-click in inventory or hotbar to drink. While held, move near liquids to auto-fill (excluding Shimmer, Honey, and loose Gold powder), hold left click to spray cell by cell, or right-click to throw (empty flasks too). Native liquid fill icons can be enabled in client settings."
+    },
+    {
+      "id": "sun_seed",
+      "entityFile": "data/entities/items/pickup/sun/sunseed.xml",
+      "category": "special",
+      "sourceZh": "击败被遗忘者后拾取其原生掉落。被遗忘者在南瓜月自然出现，也可用遗忘幽印在地表夜晚召唤。",
+      "sourceEn": "Pick up the native drop from The Forgotten. The Forgotten appears naturally during the Pumpkin Moon and can be summoned on the surface at night with a Forgotten Sigil.",
+      "noteZh": "在快捷栏选中并手持时，可驱散身旁开启的探索迷雾；右键即可掷出。落地后的物质转化受敌怪地形破坏与建筑保护约束；普通世界未接入原作完整太阳主线。",
+      "noteEn": "Hold in your hand to clear enabled exploration fog around you; right-click to throw. Material conversion on the ground obeys enemy terrain and building protection. Noita's full Sun quest is not part of ordinary worlds."
+    },
+    {
+      "id": "evil_eye",
+      "entityFile": "data/entities/items/pickup/evil_eye.xml",
+      "category": "special",
+      "noteZh": "在快捷栏选中并手持时，可令附近的无形怪与被遗忘者现形并射出等离子光束；右键可掷出并持续显形，落地后可右键拾回。",
+      "noteEn": "Hold in your hotbar to reveal nearby ethereal enemies and The Forgotten and fire a plasma beam; right-click to throw so it keeps revealing on the ground, and right-click to pick back up.",
+      "recipe": {
+        "station": "Anvils",
+        "ingredients": [
+          {
+            "item": "Lens",
+            "stack": 2
+          },
+          {
+            "item": "Bone",
+            "stack": 10
+          },
+          {
+            "item": "SoulofNight",
+            "stack": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "egg_fire",
+      "entityFile": "data/entities/items/pickup/egg_fire.xml",
+      "category": "egg",
+      "sourceZh": "原生法术或生物脚本生成后，可在近处右键拾取；具体变种取决于脚本。",
+      "sourceEn": "Right click nearby eggs created by native spells or creature scripts. The script determines the variant.",
+      "noteZh": "左键掷出，落地后按原作脚本孵化。",
+      "noteEn": "Left-click to throw and hatch using its original script."
+    },
+    {
+      "id": "egg_hollow",
+      "entityFile": "data/entities/items/pickup/egg_hollow.xml",
+      "category": "egg",
+      "sourceZh": "原生法术或生物脚本生成后，可在近处右键拾取；具体变种取决于脚本。",
+      "sourceEn": "Right click nearby eggs created by native spells or creature scripts. The script determines the variant.",
+      "noteZh": "左键掷出，落地后按原作脚本孵化。",
+      "noteEn": "Left-click to throw and hatch using its original script."
+    },
+    {
+      "id": "egg_monster",
+      "entityFile": "data/entities/items/pickup/egg_monster.xml",
+      "category": "egg",
+      "sourceZh": "原生法术或生物脚本生成后，可在近处右键拾取；具体变种取决于脚本。",
+      "sourceEn": "Right click nearby eggs created by native spells or creature scripts. The script determines the variant.",
+      "noteZh": "左键掷出，落地后按原作脚本孵化。",
+      "noteEn": "Left-click to throw and hatch using its original script."
+    },
+    {
+      "id": "egg_purple",
+      "entityFile": "data/entities/items/pickup/egg_purple.xml",
+      "category": "egg",
+      "sourceZh": "原生法术或生物脚本生成后，可在近处右键拾取；具体变种取决于脚本。",
+      "sourceEn": "Right click nearby eggs created by native spells or creature scripts. The script determines the variant.",
+      "noteZh": "左键掷出，落地后按原作脚本孵化。",
+      "noteEn": "Left-click to throw and hatch using its original script."
+    },
+    {
+      "id": "egg_red",
+      "entityFile": "data/entities/items/pickup/egg_red.xml",
+      "category": "egg",
+      "sourceZh": "原生法术或生物脚本生成后，可在近处右键拾取；具体变种取决于脚本。",
+      "sourceEn": "Right click nearby eggs created by native spells or creature scripts. The script determines the variant.",
+      "noteZh": "左键掷出，落地后按原作脚本孵化。",
+      "noteEn": "Left-click to throw and hatch using its original script."
+    },
+    {
+      "id": "egg_slime",
+      "entityFile": "data/entities/items/pickup/egg_slime.xml",
+      "category": "egg",
+      "sourceZh": "原生法术或生物脚本生成后，可在近处右键拾取；具体变种取决于脚本。",
+      "sourceEn": "Right click nearby eggs created by native spells or creature scripts. The script determines the variant.",
+      "noteZh": "左键掷出，落地后按原作脚本孵化。",
+      "noteEn": "Left-click to throw and hatch using its original script."
+    },
+    {
+      "id": "egg_spiders",
+      "entityFile": "data/entities/items/pickup/egg_spiders.xml",
+      "category": "egg",
+      "sourceZh": "原生法术或生物脚本生成后，可在近处右键拾取；具体变种取决于脚本。",
+      "sourceEn": "Right click nearby eggs created by native spells or creature scripts. The script determines the variant.",
+      "noteZh": "左键掷出，落地后按原作脚本孵化。",
+      "noteEn": "Left-click to throw and hatch using its original script."
+    },
+    {
+      "id": "egg_worm",
+      "entityFile": "data/entities/items/pickup/egg_worm.xml",
+      "category": "egg",
+      "sourceZh": "原生法术或生物脚本生成后，可在近处右键拾取；具体变种取决于脚本。",
+      "sourceEn": "Right click nearby eggs created by native spells or creature scripts. The script determines the variant.",
+      "noteZh": "左键掷出，落地后按原作脚本孵化。",
+      "noteEn": "Left-click to throw and hatch using its original script."
+    },
+    {
+      "id": "boss_summon_dragon",
+      "modItem": "BossSummon_boss_dragon",
+      "category": "boss_summon",
+      "bossEncounter": "boss_dragon",
+      "minTier": 5,
+      "nameZh": "龙巢召唤印",
+      "nameEn": "Dragon Cave Sigil",
+      "noteZh": "击败任意机械 Boss 后，于丛林洞穴唤出巨龙。不可微光分解。",
+      "noteEn": "Summons the Dragon in Jungle caverns after any mechanical boss. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "HallowedBar",
+            "stack": 6
+          },
+          {
+            "item": "JungleSpores",
+            "stack": 10
+          },
+          {
+            "item": "Stinger",
+            "stack": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_limbs",
+      "modItem": "BossSummon_boss_limbs",
+      "category": "boss_summon",
+      "bossEncounter": "boss_limbs",
+      "minTier": 5,
+      "nameZh": "金字塔魔印",
+      "nameEn": "Pyramid Sigil",
+      "noteZh": "击败任意机械 Boss 后，于沙漠地表唤出金字塔之主。不可微光分解。",
+      "noteEn": "Summons the Pyramid Boss on the Desert surface after any mechanical boss. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "HallowedBar",
+            "stack": 6
+          },
+          {
+            "item": "SandBlock",
+            "stack": 30
+          },
+          {
+            "item": "Bone",
+            "stack": 15
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_alchemist",
+      "modItem": "BossSummon_boss_alchemist",
+      "category": "boss_summon",
+      "bossEncounter": "boss_alchemist",
+      "minTier": 6,
+      "nameZh": "炼金圣印",
+      "nameEn": "Alchemist Sigil",
+      "noteZh": "击败世纪之花后，于地牢地下或洞穴层唤出高阶炼金术士。不可微光分解。",
+      "noteEn": "Summons the High Alchemist in the Dungeon underground or caverns after Plantera. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "Ectoplasm",
+            "stack": 8
+          },
+          {
+            "item": "ChlorophyteBar",
+            "stack": 6
+          },
+          {
+            "item": "BottledWater",
+            "stack": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_parallel_alchemist",
+      "modItem": "BossSummon_parallel_alchemist",
+      "category": "boss_summon",
+      "bossEncounter": "parallel_alchemist",
+      "minTier": 6,
+      "nameZh": "暗影炼金印",
+      "nameEn": "Shadow Alchemist Sigil",
+      "noteZh": "击败世纪之花后，于地牢地下或洞穴层唤出平行炼金术士。不可微光分解。",
+      "noteEn": "Summons the Shadow Alchemist in the Dungeon underground or caverns after Plantera. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "Ectoplasm",
+            "stack": 8
+          },
+          {
+            "item": "SoulofNight",
+            "stack": 8
+          },
+          {
+            "item": "Obsidian",
+            "stack": 15
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_pit",
+      "modItem": "BossSummon_boss_pit",
+      "category": "boss_summon",
+      "bossEncounter": "boss_pit",
+      "minTier": 6,
+      "nameZh": "鉴杖魔印",
+      "nameEn": "Connoisseur Sigil",
+      "noteZh": "击败世纪之花后，于腐化或猩红洞穴唤出鉴杖者。不可微光分解。",
+      "noteEn": "Summons the Wand Connoisseur in Corruption or Crimson caverns after Plantera. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "ChlorophyteBar",
+            "stack": 6
+          },
+          {
+            "item": "SoulofNight",
+            "stack": 8
+          },
+          {
+            "item": "FallenStar",
+            "stack": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_meat",
+      "modItem": "BossSummon_boss_meat",
+      "category": "boss_summon",
+      "bossEncounter": "boss_meat",
+      "minTier": 6,
+      "nameZh": "血肉之心印",
+      "nameEn": "Meat Core Sigil",
+      "noteZh": "击败世纪之花后，于腐化或猩红地下或洞穴层唤出血肉之心。不可微光分解。",
+      "noteEn": "Summons the Meat Core in Corruption or Crimson underground or caverns after Plantera. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "ChlorophyteBar",
+            "stack": 6
+          },
+          {
+            "item": "SoulofNight",
+            "stack": 8
+          },
+          {
+            "item": "HealingPotion",
+            "stack": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_ghost",
+      "modItem": "BossSummon_boss_ghost",
+      "category": "boss_summon",
+      "bossEncounter": "boss_ghost",
+      "minTier": 6,
+      "nameZh": "遗忘幽印",
+      "nameEn": "Forgotten Sigil",
+      "noteZh": "击败世纪之花后，于任意群系夜晚地表唤出被遗忘者（无需南瓜月）。不可微光分解。",
+      "noteEn": "Summons The Forgotten on the surface at night after Plantera (no Pumpkin Moon needed). Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "Ectoplasm",
+            "stack": 8
+          },
+          {
+            "item": "SoulofNight",
+            "stack": 6
+          },
+          {
+            "item": "Pumpkin",
+            "stack": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_robot",
+      "modItem": "BossSummon_boss_robot",
+      "category": "boss_summon",
+      "bossEncounter": "boss_robot",
+      "minTier": 7,
+      "nameZh": "机械之瞳印",
+      "nameEn": "Mecha-Kolmi Sigil",
+      "noteZh": "击败石巨人后，于任意群系地表唤出机械之瞳（无需火星暴乱）。不可微光分解。",
+      "noteEn": "Summons Mecha-Kolmi on the surface after Golem (no Martian Madness needed). Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "BeetleHusk",
+            "stack": 4
+          },
+          {
+            "item": "HallowedBar",
+            "stack": 8
+          },
+          {
+            "item": "Wire",
+            "stack": 20
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_spirit",
+      "modItem": "BossSummon_islandspirit",
+      "category": "boss_summon",
+      "bossEncounter": "islandspirit",
+      "minTier": 7,
+      "nameZh": "森灵召印",
+      "nameEn": "Forest Spirit Sigil",
+      "noteZh": "击败石巨人后，于任意群系太空唤出森林之灵。不可微光分解。",
+      "noteEn": "Summons the Forest Spirit in Space after Golem. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "BeetleHusk",
+            "stack": 4
+          },
+          {
+            "item": "SoulofFlight",
+            "stack": 10
+          },
+          {
+            "item": "Cloud",
+            "stack": 20
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_sky",
+      "modItem": "BossSummon_boss_sky",
+      "category": "boss_summon",
+      "bossEncounter": "boss_sky",
+      "minTier": 7,
+      "nameZh": "奇石召印",
+      "nameEn": "Kivi Sigil",
+      "noteZh": "击败石巨人后，于任意群系太空唤出奇石。不可微光分解。",
+      "noteEn": "Summons Kivi in Space after Golem. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "BeetleHusk",
+            "stack": 4
+          },
+          {
+            "item": "SoulofFlight",
+            "stack": 10
+          },
+          {
+            "item": "FallenStar",
+            "stack": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_fish",
+      "modItem": "BossSummon_fish_giga",
+      "category": "boss_summon",
+      "bossEncounter": "fish_giga",
+      "minTier": 7,
+      "nameZh": "深海巨兽印",
+      "nameEn": "Leviathan Sigil",
+      "noteZh": "击败石巨人后，于海洋地表或地下水中、水畔唤出深海巨兽。不可微光分解。",
+      "noteEn": "Summons the Leviathan in or beside Ocean water on the surface or underground after Golem. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "BeetleHusk",
+            "stack": 4
+          },
+          {
+            "item": "ChlorophyteBar",
+            "stack": 6
+          },
+          {
+            "item": "Coral",
+            "stack": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_maggot",
+      "modItem": "BossSummon_maggot_tiny",
+      "category": "boss_summon",
+      "bossEncounter": "maggot_tiny",
+      "minTier": 7,
+      "nameZh": "巨蛆召印",
+      "nameEn": "Tiny Sigil",
+      "noteZh": "击败石巨人后，于丛林洞穴唤出巨蛆。不可微光分解。",
+      "noteEn": "Summons Tiny in Jungle caverns after Golem. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "BeetleHusk",
+            "stack": 4
+          },
+          {
+            "item": "ChlorophyteBar",
+            "stack": 6
+          },
+          {
+            "item": "MudBlock",
+            "stack": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_parallel_tentacles",
+      "modItem": "BossSummon_parallel_tentacles",
+      "category": "boss_summon",
+      "bossEncounter": "parallel_tentacles",
+      "minTier": 7,
+      "nameZh": "暗影触手印",
+      "nameEn": "Shadow Connoisseur Sigil",
+      "noteZh": "击败石巨人后，于腐化或猩红洞穴唤出平行鉴杖者。不可微光分解。",
+      "noteEn": "Summons the Shadow Connoisseur in Corruption or Crimson caverns after Golem. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          {
+            "item": "BeetleHusk",
+            "stack": 4
+          },
+          {
+            "item": "Ectoplasm",
+            "stack": 6
+          },
+          {
+            "item": "SoulofNight",
+            "stack": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_gate",
+      "modItem": "BossSummon_gate_monster_a",
+      "category": "boss_summon",
+      "bossEncounter": "gate_monster_a",
+      "minTier": 8,
+      "nameZh": "门神四象印",
+      "nameEn": "Gate Guardian Sigil",
+      "noteZh": "击败月亮领主后，于神圣洞穴唤出四体门神。不可微光分解。",
+      "noteEn": "Summons the four Gate Guardians in Hallow caverns after the Moon Lord. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "LunarCraftingStation",
+        "ingredients": [
+          {
+            "item": "LunarBar",
+            "stack": 6
+          },
+          {
+            "item": "SoulofLight",
+            "stack": 10
+          },
+          {
+            "item": "CrystalShard",
+            "stack": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_wizard",
+      "modItem": "BossSummon_boss_wizard",
+      "category": "boss_summon",
+      "bossEncounter": "boss_wizard",
+      "minTier": 8,
+      "nameZh": "法师领主印",
+      "nameEn": "Master of Masters Sigil",
+      "noteZh": "击败月亮领主后，于地牢洞穴唤出法师领主。不可微光分解。",
+      "noteEn": "Summons the Master of Masters in Dungeon caverns after the Moon Lord. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "LunarCraftingStation",
+        "ingredients": [
+          {
+            "item": "LunarBar",
+            "stack": 6
+          },
+          {
+            "item": "Ectoplasm",
+            "stack": 10
+          },
+          {
+            "item": "FragmentNebula",
+            "stack": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "boss_summon_kolmi",
+      "modItem": "BossSummon_boss_centipede",
+      "category": "boss_summon",
+      "bossEncounter": "boss_centipede",
+      "minTier": 8,
+      "nameZh": "三眼终印",
+      "nameEn": "Kolmisilmä Sigil",
+      "noteZh": "击败月亮领主后，于地狱深渊唤出三眼。不可微光分解。",
+      "noteEn": "Summons Kolmisilmä in the Underworld after the Moon Lord. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "LunarCraftingStation",
+        "ingredients": [
+          {
+            "item": "LunarBar",
+            "stack": 8
+          },
+          {
+            "item": "FragmentSolar",
+            "stack": 6
+          },
+          {
+            "item": "FragmentVortex",
+            "stack": 6
+          },
+          {
+            "item": "FragmentNebula",
+            "stack": 6
+          },
+          {
+            "item": "FragmentStardust",
+            "stack": 6
+          }
+        ]
+      }
+    }
+  ]
+}

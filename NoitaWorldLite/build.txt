@@ -1,0 +1,11 @@
+displayName = Noita World Lite
+author = newcovid
+version = 0.6.7
+homepage = https://wiki.mchaut.top/noita-world-lite/
+side = Both
+sortAfter = MagicStorage
+dllReferences = MoonSharp.Interpreter, Box2D.NetStandard
+hideCode = false
+hideResources = false
+includeSource = false
+buildIgnore = *.md, Effects/*.fx, obj/*, bin/*, .vs/*, *.user, *.log

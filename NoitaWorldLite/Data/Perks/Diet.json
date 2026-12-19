@@ -1,0 +1,5 @@
+[
+  { "Id": "VAMPIRISM", "Carrier": "accessory", "Tier": 3, "Ingredient": "BottledHoney", "Count": 12, "Station": "Anvils" },
+  { "Id": "FOOD_CLOCK", "Carrier": "accessory", "Tier": 2, "Ingredient": "Pumpkin", "Count": 20, "Station": "CookingPots" },
+  { "Id": "IRON_STOMACH", "Carrier": "accessory", "Tier": 2, "Ingredient": "IronBar", "Count": 12, "Station": "Anvils" }
+]

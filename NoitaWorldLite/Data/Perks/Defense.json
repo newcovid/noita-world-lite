@@ -1,0 +1,9 @@
+[
+  { "Id": "PROTECTION_FIRE", "Carrier": "accessory", "Tier": 2, "Ingredient": "Obsidian", "Count": 24, "Station": "Anvils" },
+  { "Id": "PROTECTION_RADIOACTIVITY", "Carrier": "accessory", "Tier": 3, "Ingredient": "JungleSpores", "Count": 12, "Station": "Anvils" },
+  { "Id": "PROTECTION_EXPLOSION", "Carrier": "accessory", "Tier": 3, "Ingredient": "Bomb", "Count": 25, "Station": "Anvils" },
+  { "Id": "PROTECTION_MELEE", "Carrier": "accessory", "Tier": 5, "Ingredient": "HallowedBar", "Count": 12, "Station": "MythrilAnvil" },
+  { "Id": "PROTECTION_ELECTRICITY", "Carrier": "accessory", "Tier": 4, "Ingredient": "Wire", "Count": 50, "Station": "MythrilAnvil" },
+  { "Id": "REPELLING_CAPE", "Carrier": "accessory", "Tier": 1, "Ingredient": "Silk", "Count": 18, "Station": "Loom" },
+  { "Id": "STAINLESS_ARMOUR", "Carrier": "accessory", "Tier": 5, "Ingredient": "SoulofLight", "Count": 15, "Station": "MythrilAnvil" }
+]

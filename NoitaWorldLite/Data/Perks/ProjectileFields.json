@@ -1,0 +1,9 @@
+[
+  { "Id": "SHIELD", "Carrier": "accessory", "Tier": 5, "Ingredient": "SoulofLight", "Count": 18, "Station": "MythrilAnvil" },
+  { "Id": "PROJECTILE_REPULSION", "Carrier": "accessory", "Tier": 4, "Ingredient": "CrystalShard", "Count": 20, "Station": "MythrilAnvil" },
+  { "Id": "PROJECTILE_SLOW_FIELD", "Carrier": "accessory", "Tier": 3, "Ingredient": "FrostCore", "Count": 1, "Station": "Anvils" },
+  { "Id": "PROJECTILE_REPULSION_SECTOR", "Carrier": "accessory", "Tier": 2, "Ingredient": "Stinger", "Count": 12, "Station": "Anvils" },
+  { "Id": "PROJECTILE_EATER_SECTOR", "Carrier": "accessory", "Tier": 5, "Ingredient": "SoulofNight", "Count": 18, "Station": "MythrilAnvil" },
+  { "Id": "ORBIT", "Carrier": "accessory", "Tier": 6, "Ingredient": "Ectoplasm", "Count": 12, "Station": "MythrilAnvil" },
+  { "Id": "CONTACT_DAMAGE", "Carrier": "accessory", "Tier": 3, "Ingredient": "HellstoneBar", "Count": 12, "Station": "Anvils" }
+]

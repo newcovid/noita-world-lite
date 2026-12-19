@@ -1,0 +1,15 @@
+Title: Wand Reforging
+TargetHint: Right-click to preview
+Before: Before
+After: After
+Confirm: Reforge
+Cancel: Cancel
+Waiting: Confirming
+Unavailable: This wand cannot be reforged, or your inventory lacks room for returned spells.
+Changed: Items changed. Preview again.
+Done: Reforge complete
+Keep: Keeps uses
+Returned: Returned to inventory
+Uses: "{0} uses left"
+Spend: Consumes 1 item
+AlwaysCast: New Always Cast

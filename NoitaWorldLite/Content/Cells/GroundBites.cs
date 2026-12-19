@@ -1,0 +1,614 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using NoitaWorld.Core.Cells;
+using NoitaWorld.Content.World;
+using NoitaWorld.Content.Multiplayer;
+using NoitaWorld.Core.Multiplayer;
+using Terraria;
+using Terraria.ID;
+using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
+
+namespace NoitaWorld.Content.Cells;
+
+/// <summary>
+/// Pixel-exact ground: explosions, eaters and chemistry take Noita pixels
+/// out of the ground, so craters are round and acid eats rock grain by grain.
+/// <list type="bullet">
+/// <item>A bitten Terraria tile keeps its type (drops, biome counts, spreading, other mods' hooks all unchanged) and
+/// remembers which of its pixels are left: it is drawn with only those, the matter layer sees only those, and it
+/// collides as the Terraria shape nearest to them (full, half, one of four slopes; <see cref="PixelMasks.Fit"/>).
+/// When too little is left to stand on, the tile goes and its last pixels become matter that still looks like the block
+/// (<see cref="CellSkin"/>, drawn by <see cref="MatterRenderer"/>).</item>
+/// <item>Noita ground already has its pixels (<see cref="NoitaTileData"/>); bites change those.</item>
+/// <item>Conservation: an item is a whole tile's pixels (<see cref="WorldScale.TileArea"/>). Breaking a tile that
+/// has lost pixels drops its item only once the pixels of such tiles add up to a tile's (per tile kind, per world):
+/// blasted sand that settles back into a tile plus the bitten tile it came from can never give more items than
+/// there were tiles.</item>
+/// </list>
+/// Clients receive committed masks; pixel credit belongs to the world server.
+/// </summary>
+public sealed class GroundBites : ModSystem
+{
+	private static readonly Dictionary<int, ulong> Bites = new();
+	/// <summary>Pixels of partly gone tiles broken so far, by tile kind (type, and material for Noita ground).</summary>
+	private static readonly Dictionary<long, int> Credit = new();
+	[ThreadStatic] private static (int I, int J, bool Native, bool Wake)? _crumble;
+	internal static bool NativeCrumbleAt(int i, int j) => _crumble is { } c && c.Native && c.I == i && c.J == j;
+	internal static bool WakeOnKill(int i, int j) => _crumble is not { } c || c.Wake || c.I != i || c.J != j;
+
+	public static int Count => Bites.Count;
+	/// <summary>Pixels taken out of the ground and tiles that went because too little was left (tests, /noita stats).</summary>
+	public static long PixelsTaken, TilesCrumbled;
+
+	/// <summary>Debris cells one blast may put into the matter layer (a nuke over sand: the rest is gone).</summary>
+	public const int MaxDebrisCells = 16000;
+
+	private static int Key(int i, int j) => i << 16 | j;
+
+	public static ulong ShapeMask(Tile t) => PixelMasks.Shape(t.IsHalfBlock ? PixelMasks.Half : (int)t.Slope);
+
+	/// <summary>The pixels tile (i, j) covers now: Noita ground's own, a bitten tile's remembered ones, else its shape's.</summary>
+	public static ulong MaskOf(int i, int j, Tile t)
+	{
+		if (!t.HasTile)
+			return 0;
+		if (NoitaTileKinds.IsNoitaTile(t.TileType))
+			return NoitaTileData.PixelsAt(i, j);
+		return Bites.Count > 0 && Bites.TryGetValue(Key(i, j), out ulong m) ? m : ShapeMask(t);
+	}
+
+	/// <summary>The remembered pixels of a bitten Terraria tile (false: a whole tile, or none).</summary>
+	public static bool TryGetBite(int i, int j, out ulong mask)
+	{
+		mask = 0;
+		if (Bites.Count == 0 || !Bites.TryGetValue(Key(i, j), out mask))
+			return false;
+		if (!Main.tile[i, j].HasTile) {
+			// the tile went without KillTile (world generation, another mod's code): the bite went with it
+			if (Authority.IsOwner) Bites.Remove(Key(i, j));
+			return false;
+		}
+		return true;
+	}
+
+	/// <summary>A new tile at (i, j) (placed, or the old one broken): no bite.</summary>
+	public static void Forget(int i, int j)
+	{
+		if (!Authority.IsOwner) return;
+		if (Bites.Count > 0)
+			Bites.Remove(Key(i, j));
+	}
+
+	/// <summary>
+	/// The tile was hammered into another shape: what is left of it is what the new shape covers of its pixels (never
+	/// more: hammering must not make a bitten tile whole again).
+	/// </summary>
+	public static void Reshaped(int i, int j)
+	{
+		if (!Authority.Write()) return;
+		if (Bites.Count == 0 || !Bites.TryGetValue(Key(i, j), out ulong m))
+			return;
+		Tile t = Main.tile[i, j];
+		Bites[Key(i, j)] = m & ShapeMask(t);
+	}
+
+	/// <summary>Can tile (i, j) lose single pixels? Blocks with a Noita material; ores and gems go whole (they drop).</summary>
+	public static bool Bitable(int i, int j, Tile t, out ushort material, bool allowCursedRock = false)
+	{
+		material = 0;
+		if (!t.HasTile || t.IsActuated)
+			return false;
+		ushort type = t.TileType;
+		if (!Main.tileSolid[type] || Main.tileSolidTop[type] || Main.tileFrameImportant[type] || FusionMap.DropsInsteadOfMatter(type))
+			return false;
+		material = MatterSystem.MaterialOfTile(i, j, t);
+		// Keep the cursed material out of ordinary host chemistry. Native black holes can remove it pixel by pixel.
+		if (material == 0 && allowCursedRock && WorldBoundary.HasCursedRock(i, j, t))
+			material = NoitaTileData.MaterialAt(i, j);
+		return material != 0;
+	}
+
+	public struct Bite
+	{
+		public int I, J;
+		public ulong Taken, Leftover;
+		public ushort Material;
+		internal CellCastSource Cause;
+		/// <summary>A crumbled Terraria block's look for its leftover pixels (<see cref="CellSkin"/>), 0 for Noita ground.</summary>
+		public uint Skin;
+		/// <summary>Recorded material colours of the leftover pixels, captured before the host tile is removed.</summary>
+		public uint[] Colours, Stains;
+		public TileFragmentLook Fragment;
+		public TileFragmentLook[] FragmentPixels;
+	}
+
+	internal readonly record struct PreparedTerminalBite(int X, int Y, Tile Tile, ulong Bit, ulong Remainder, int Shape);
+
+	internal static bool TryPrepareTerminalBite(int x, int y, ushort type, ulong expected, ulong bit, out PreparedTerminalBite ready)
+	{
+		ready = default;
+		var tile = new Runtime.SpellTerrain.Foreground(x, y);
+		if (!tile.Active || tile.Type != type || Runtime.SpellTerrain.Liquids.LiquidAt(x, y, out byte volume) != 0 && volume != 0 ||
+			!tile.Bitable(out _) || (expected & bit) == 0 || tile.Pixels != expected)
+			return false;
+		ulong remainder = expected & ~bit;
+		int shape = PixelMasks.Fit(remainder);
+		if (shape == PixelMasks.None || type != TileID.WoodBlock) return false;
+		if (!TerrainPrediction.Simulating) Bites.EnsureCapacity(Bites.Count + 1);
+		ready = new(x, y, tile.Host, bit, remainder, shape);
+		return true;
+	}
+
+	internal static bool CommitTerminalBite(PreparedTerminalBite bite)
+	{
+		if (TerrainPrediction.Simulating) return Runtime.CastEvents.Current is { } key && TerrainPrediction.TryCut(key, bite.X, bite.Y, bite.Bit, out _);
+		var tile = bite.Tile;
+		TerrainPrediction.BeforeAuthoritative(bite.X, bite.Y);
+		Bites[Key(bite.X, bite.Y)] = bite.Remainder;
+		tile.IsHalfBlock = bite.Shape == PixelMasks.Half;
+		tile.Slope = tile.IsHalfBlock ? SlopeType.Solid : (SlopeType)bite.Shape;
+		PixelsTaken++;
+		TerrainPrediction.NotePartialCut(bite.X, bite.Y, bite.Bit);
+		return true;
+	}
+
+	internal readonly record struct BarrelBite(int X, int Y, ushort NativeType, ushort Material,
+		ulong Before, ulong Remaining, SlopeType OldSlope, bool OldHalf, int Shape);
+
+	internal static bool TryPrepareBarrelBite(int x, int y, ulong bit, ushort expected, out BarrelBite result)
+	{
+		result = default;
+		if (!Authority.Write() || !WorldGen.InWorld(x, y, 2) || PixelMasks.Count(bit) != 1) return false;
+		Tile tile = Main.tile[x, y];
+		if (tile.TileType >= TileID.Count || !Bitable(x, y, tile, out ushort material) || material != expected ||
+			TileID.Sets.Falling[tile.TileType] || Main.tileSand[tile.TileType]) return false;
+		ulong before = MaskOf(x, y, tile);
+		ulong remaining = before & ~bit;
+		if (before == remaining || PixelMasks.Fit(remaining) is var shape && shape == PixelMasks.None) return false;
+		Bites.EnsureCapacity(Bites.Count + 1);
+		result = new(x, y, tile.TileType, expected, before, remaining, tile.Slope, tile.IsHalfBlock, shape);
+		return true;
+	}
+
+	internal static bool BarrelBiteStillCurrent(BarrelBite prepared)
+	{
+		Tile tile = Main.tile[prepared.X, prepared.Y];
+		return tile.HasTile && !tile.IsActuated && tile.TileType == prepared.NativeType &&
+			tile.Slope == prepared.OldSlope && tile.IsHalfBlock == prepared.OldHalf &&
+			MaskOf(prepared.X, prepared.Y, tile) == prepared.Before &&
+			MatterSystem.MaterialOfTile(prepared.X, prepared.Y, tile) == prepared.Material;
+	}
+
+	internal static void CommitBarrelBite(BarrelBite prepared)
+	{
+		Tile tile = Main.tile[prepared.X, prepared.Y];
+		Bites[Key(prepared.X, prepared.Y)] = prepared.Remaining;
+		ApplyPartialShape(tile, prepared.Shape);
+		PixelsTaken++;
+	}
+
+	private static void ApplyPartialShape(Tile tile, int shape)
+	{
+		tile.IsHalfBlock = shape == PixelMasks.Half;
+		tile.Slope = shape == PixelMasks.Half ? SlopeType.Solid : (SlopeType)shape;
+	}
+
+	/// <summary>
+	/// Takes <paramref name="remove"/> out of tile (i, j). The rest keeps the tile, shaped for collision; if too little
+	/// is left the tile goes and <see cref="Bite.Leftover"/> holds its last pixels. The caller refreshes the matter
+	/// layer's walls over the area and frames it (<see cref="Settle"/>), then places debris.
+	/// </summary>
+	public static Bite Take(int i, int j, ulong remove, ref int detailedKills, ulong wakeBits = ulong.MaxValue)
+	{
+		if (TerrainPrediction.Simulating) {
+			var result = new Bite { I = i, J = j, Cause = CellCastOrigin.Current };
+			if (Runtime.CastEvents.Current is not { } key) return result;
+			var source = new Runtime.SpellTerrain.Foreground(i, j);
+			if (!TerrainPrediction.TryCut(key, i, j, remove, ref detailedKills, out result.Taken, out result.Leftover)) return result;
+			if (result.Leftover != 0 && source.HasTile) {
+				if (!NoitaTileKinds.IsNoitaTile(source.Type))
+					result.Skin = CellSkin.Encode(source.Type, source.Changed ? source.State.Paint : source.Host.TileColor,
+						source.Changed ? (source.State.Flags & PredictedTileFlags.Fullbright) != 0 : source.Host.IsTileFullbright);
+				if (source.Host.HasTile && source.Host.TileType == source.Type) {
+					result.FragmentPixels = NoitaTileData.FragmentsAt(i, j);
+					if (NoitaTileData.VisualAt(i, j) is { } colours && (NoitaTileKinds.IsNoitaTile(source.Type) ||
+						CrystallizedAppearance.HasNativeColours(i, j))) {
+						result.Colours = colours;
+						result.Stains = NoitaTileData.StainsAt(i, j);
+						result.Skin = 0;
+					}
+				}
+			}
+			return result;
+		}
+		if (!Authority.Write() || CastOwnerGround.DelegatesCut(i, j)) return default;
+		var bite = new Bite { I = i, J = j, Cause = CellCastOrigin.Current };
+		Tile t = Main.tile[i, j];
+		ulong old = MaskOf(i, j, t);
+		bite.Taken = old & remove;
+		if (bite.Taken == 0)
+			return bite;
+		TerrainPrediction.BeforeAuthoritative(i, j);
+		ulong left = old & ~remove;
+		PixelsTaken += PixelMasks.Count(bite.Taken);
+		bool noita = NoitaTileKinds.IsNoitaTile(t.TileType);
+		bool native = noita || CrystallizedAppearance.HasNativeColours(i, j);
+			bite.FragmentPixels = NoitaTileData.FragmentsAt(i, j);
+		// a bitten falling block (sand, silt, slush...) crumbles into loose powder: Terraria would drop it as a whole tile
+		int shape = PixelMasks.AfterBite(left, TileID.Sets.Falling[t.TileType] || Main.tileSand[t.TileType]);
+		if (shape == PixelMasks.None) {
+			ushort removedType = t.TileType;
+			bite.Leftover = left;
+			if (left != 0 && native && NoitaTileData.VisualAt(i, j) is { } colours) {
+				bite.Colours = (uint[])colours.Clone();
+				bite.Stains = NoitaTileData.StainsAt(i, j)?.AsSpan().ToArray();
+			}
+			bite.Skin = noita || bite.Colours != null ? 0 : CellSkin.Encode(t.TileType, t.TileColor, t.IsTileFullbright);
+			TilesCrumbled++;
+			Bites.Remove(Key(i, j));
+			if (UseDetailedKill(t.TileType, ref detailedKills)) {
+				var previous = _crumble;
+				try {
+					_crumble = (i, j, native, (bite.Taken & wakeBits) != 0);
+					TileBreakSounds.KillTile(i, j, noItem: true);
+				}
+				finally { _crumble = previous; }
+			}
+			if (Main.tile[i, j].HasTile) {
+				t.HasTile = false;
+				t.ClearBlockPaintAndCoating();
+			}
+			if (noita)
+				NoitaTileData.SetPixels(i, j, 0);
+			GroundClears.Mark(i, j, removedType);
+			TerrainPrediction.NoteAuthoritative(i, j);
+			return bite;
+		}
+		if (noita)
+			NoitaTileData.SetPixels(i, j, left);
+		else
+			Bites[Key(i, j)] = left;
+		ApplyPartialShape(t, shape);
+		TerrainPrediction.NotePartialCut(i, j, bite.Taken);
+		return bite;
+	}
+
+	internal static bool UseDetailedKill(ushort type, ref int count)
+	{
+		if (count >= Runtime.Explosion.DetailedKillsPerExplosion && type < TileID.Count) return false;
+		count++;
+		return true;
+	}
+
+	/// <summary>After bites over [i0..i1]×[j0..j1]: frames the tiles and gives the matter layer the new walls.</summary>
+	public static void Settle(int i0, int j0, int i1, int j1)
+	{
+		if (TerrainPrediction.SimulationMatter is { } local) {
+			local.RefreshSolids(i0 << WorldScale.TileBits, j0 << WorldScale.TileBits,
+				((i1 + 1) << WorldScale.TileBits) - 1, ((j1 + 1) << WorldScale.TileBits) - 1);
+			return;
+		}
+		if (!Authority.Write()) return;
+		WorldGen.RangeFrame(i0 - 1, j0 - 1, i1 + 1, j1 + 1);
+		MatterSystem.TilesChanged(i0, j0, i1, j1);
+		if (Main.netMode == NetmodeID.Server)
+			for (int y = Math.Max(1, j0 - 1); y <= Math.Min(Main.maxTilesY - 2, j1 + 1); y += 32)
+				for (int x = Math.Max(1, i0 - 1); x <= Math.Min(Main.maxTilesX - 2, i1 + 1); x += 32)
+					Multiplayer.WorldReplication.TileChanged(x, y, Math.Min(32, Math.Min(Main.maxTilesX - 1, i1 + 2) - x), Math.Min(32, Math.Min(Main.maxTilesY - 1, j1 + 2) - y));
+	}
+
+	internal static Point MatterChunkAt(Point tile) => new(tile.X >> (CellChunk.Bits - WorldScale.TileBits),
+		tile.Y >> (CellChunk.Bits - WorldScale.TileBits));
+
+	/// <summary>Frames scattered tiles and refreshes each matter chunk once. Thaw-only chunks can skip the wake.</summary>
+	public static void SettleTiles(IEnumerable<Point> tiles, IReadOnlySet<Point> wakeChunks = null)
+	{
+		bool local = TerrainPrediction.Simulating;
+		if (!local && !Authority.Write()) return;
+		var chunks = new HashSet<Point>();
+		foreach (Point p in tiles) {
+			if (!local) WorldGen.SquareTileFrame(p.X, p.Y);
+			Point c = MatterChunkAt(p);
+			if (chunks.Add(c)) {
+				int x = c.X << CellChunk.Bits, y = c.Y << CellChunk.Bits;
+				MatterSystem.World?.RefreshSolids(x, y, x + CellChunk.Mask, y + CellChunk.Mask, wakeChunks?.Contains(c) ?? true);
+			}
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(p.X, p.Y);
+		}
+	}
+
+	/// <summary>
+	/// Debris of bites, after <see cref="Settle"/>: blasted pixels of loose ground (sand, soil, snow, mud...) become
+	/// loose matter where they were (the blast that follows throws them); the last pixels of crumbled tiles become
+	/// matter too, loose ground falling, rock staying where it was (and keeping the block's look). Other blasted pixels are
+	/// gone, as in Noita.
+	/// </summary>
+	public static int Scatter(List<Bite> bites, bool blasted)
+	{
+		if (MatterSystem.World is not { } w || bites.Count == 0)
+			return 0;
+		int placed = 0;
+		foreach (Bite b in bites) {
+			using var cast = CellCastOrigin.EnterCell(b.Cause ?? CellCastOrigin.Current);
+			ushort loose = MatterSystem.LooseOf(b.Material);
+			if (blasted && loose != 0)
+				placed += Place(w, b.I, b.J, b.Taken, loose, ref placed, BlastDebris, fragment: b.Fragment, fragmentPixels: b.FragmentPixels);
+			if (b.Leftover != 0)
+				placed += Place(w, b.I, b.J, b.Leftover, loose != 0 ? loose : b.Material, ref placed,
+					skin: loose != 0 || b.Fragment.IsPresent ? 0 : b.Skin, colours: b.Colours, stains: b.Stains, fragment: b.Fragment, fragmentPixels: b.FragmentPixels);
+		}
+		return placed;
+	}
+
+	/// <summary>
+	/// Cells (x | y &lt;&lt; 32) the blasted pixels of loose ground became in the blast going on: its own broken ground, which
+	/// the blast on the matter (<see cref="Matter.Explode(Blast, string, float, bool, Func{int, int, bool})"/>) throws
+	/// whatever its rays, to land again. <see cref="Runtime.Explosion.Do"/> empties it before and after each blast.
+	/// </summary>
+	public static readonly HashSet<long> BlastDebris = new();
+
+	public static bool IsBlastDebris(int x, int y) => BlastDebris.Count > 0 && BlastDebris.Contains((long)y << 32 | (uint)x);
+
+	private static int Place(CellWorld w, int i, int j, ulong mask, ushort mat, ref int budgetUsed, HashSet<long> record = null,
+		uint skin = 0, uint[] colours = null, uint[] stains = null, TileFragmentLook fragment = default, TileFragmentLook[] fragmentPixels = null)
+	{
+		int n = 0;
+		while (mask != 0 && budgetUsed + n < MaxDebrisCells) {
+			int b = System.Numerics.BitOperations.TrailingZeroCount(mask);
+			mask &= mask - 1;
+			int x = i * WorldScale.NoitaPixelsPerTile + (b & WorldScale.TileMask), y = j * WorldScale.NoitaPixelsPerTile + (b >> WorldScale.TileBits);
+			if (w.Set(x, y, mat)) {
+				n++;
+				record?.Add((long)y << 32 | (uint)x);
+				if (w.GetChunk(x >> CellChunk.Bits, y >> CellChunk.Bits) is { } c) {
+					int index = (y & CellChunk.Mask) << CellChunk.Bits | (x & CellChunk.Mask);
+					c.SetMade(index, colours?[b] ?? 0);
+					c.SetFragment(index, fragmentPixels?[b] ?? fragment.At(b));
+					c.SetStain(index, stains?[b] ?? skin);
+					c.RenderDirty = true;
+				}
+			}
+		}
+		return n;
+	}
+
+	// ---- conservation: an item is a whole tile's pixels ----------------------------------------------------------
+
+	private static long CreditKey(int i, int j, Tile t) =>
+		NoitaTileKinds.IsNoitaTile(t.TileType) ? (long)t.TileType << 16 | NoitaTileData.MaterialAt(i, j) : (long)t.TileType << 16 | 0xFFFF;
+
+	/// <summary>
+	/// Should breaking tile (i, j) drop its item? A whole tile: yes. A partly gone one adds its pixels to the credit of its
+	/// kind and drops once the credit reaches a whole tile's pixels.
+	/// </summary>
+	public static bool DropAllowed(int i, int j)
+	{
+		if (!Authority.IsOwner) return false;
+		Tile t = Main.tile[i, j];
+		ulong mask = MaskOf(i, j, t);
+		if (mask == PixelMasks.Full || mask == ShapeMask(t) && !NoitaTileKinds.IsNoitaTile(t.TileType) && !Bites.ContainsKey(Key(i, j)))
+			return true;
+		long key = CreditKey(i, j, t);
+		int credit = Credit.GetValueOrDefault(key) + PixelMasks.Count(mask);
+		bool drop = credit >= WorldScale.TileArea;
+		Credit[key] = drop ? credit - WorldScale.TileArea : credit;
+		return drop;
+	}
+
+	/// <summary>
+	/// Loose cells a pickaxe dug count as pixels of the tile they would crystallize into, together with the bitten
+	/// tiles of that kind: how many whole items the credit now makes up (they are taken off it).
+	/// </summary>
+	public static int CreditLoose(ushort tileType, int cells)
+	{
+		if (!Authority.IsOwner) return 0;
+		long key = (long)tileType << 16 | 0xFFFF;
+		int credit = Credit.GetValueOrDefault(key) + cells, items = credit / WorldScale.TileArea;
+		Credit[key] = credit - items * WorldScale.TileArea;
+		return items;
+	}
+
+	/// <summary>Tests: no bites, no credit (each test builds its own ground).</summary>
+	public static void ResetForTests()
+	{
+		Bites.Clear();
+		Credit.Clear();
+	}
+
+	// ---- saving -------------------------------------------------------------------------------------------------
+
+	public override void ClearWorld()
+	{
+		Bites.Clear();
+		Credit.Clear();
+		PixelsTaken = TilesCrumbled = 0;
+	}
+	public override void OnWorldUnload() => ClearWorld();
+
+	public override void SaveWorldData(TagCompound tag)
+	{
+		if (Bites.Count == 0 && Credit.Count == 0)
+			return;
+		using var ms = new MemoryStream();
+		using (var bw = new BinaryWriter(ms)) {
+			bw.Write(Bites.Count);
+			foreach (var (k, m) in Bites) {
+				bw.Write(k);
+				bw.Write(m);
+			}
+			bw.Write(Credit.Count);
+			foreach (var (k, c) in Credit) {
+				bw.Write(k);
+				bw.Write(c);
+			}
+		}
+		tag["bites"] = ms.ToArray();
+	}
+
+	public override void LoadWorldData(TagCompound tag)
+	{
+		Bites.Clear();
+		Credit.Clear();
+		if (!Authority.IsOwner) return;
+		if (!tag.ContainsKey("bites"))
+			return;
+		using var br = new BinaryReader(new MemoryStream(tag.GetByteArray("bites")));
+		int n = br.ReadInt32();
+		for (int k = 0; k < n; k++)
+			Bites[br.ReadInt32()] = br.ReadUInt64();
+		n = br.ReadInt32();
+		for (int k = 0; k < n; k++)
+			Credit[br.ReadInt64()] = br.ReadInt32();
+	}
+
+	internal static void ForgetReplica(int x, int y) => Bites.Remove(Key(x, y));
+
+	internal static void ApplyReplica(ReplicaWorld replica)
+	{
+		Bites.Clear();
+		foreach (var (key, chunk) in replica.Chunks)
+			for (int i = 0; i < CellChunk.TileCount; i++) {
+				if (!chunk.Terrain[i].Bitten) continue;
+				int x = key.X * CellChunk.TilesPerSide + (i & CellChunk.TileSideMask);
+				int y = key.Y * CellChunk.TilesPerSide + (i >> CellChunk.TileSideBits);
+				if (x >= Main.maxTilesX || y >= Main.maxTilesY || GroundClears.AheadOf(x, y, chunk.Revision)) continue;
+				var projected = chunk.Terrain[i];
+				Tile live = Main.tile[x, y];
+				int shape = live.IsHalfBlock ? 5 : (int)live.Slope;
+				if (live.HasTile && live.TileType == projected.Tile && shape == projected.Shape)
+					Bites[Key(x, y)] = projected.Bite;
+			}
+	}
+}
+
+/// <summary>
+/// Bitten Terraria tiles: drawn with only their pixels, as one piece with what is round them; their drops go through the
+/// pixel credit.
+/// </summary>
+public sealed class GroundBitesTile : GlobalTile
+{
+	// Replays our own partial geometry from current masks; cached host frames need not invoke PreDraw again.
+	internal static bool TryGasOwner(int x, int y, out Texture2D texture, out Rectangle source, out byte open, out uint edge)
+	{
+		texture = null; source = default; open = 0; edge = 0;
+		int i = x >> WorldScale.TileBits, j = y >> WorldScale.TileBits;
+		if (!WorldGen.InWorld(i, j) || CrystallizedAppearance.Draws(i, j)) return false;
+		Tile t = Main.tile[i, j];
+		if (!t.HasTile || t.IsActuated || t.IsTileInvisible || TileSkins.Glows(t.TileType, t.IsTileFullbright)) return false;
+		ulong mask;
+		if (!TerrainPrediction.TryMask(i, j, out mask) && !GroundBites.TryGetBite(i, j, out mask)) {
+			if (!Seamed(i, j) || !GroundBites.Bitable(i, j, t, out _)) return false;
+			mask = GroundBites.ShapeMask(t);
+		}
+		int lx = x & WorldScale.TileMask, ly = y & WorldScale.TileMask;
+		if ((mask >> (ly * WorldScale.NoitaPixelsPerTile + lx) & 1) == 0 ||
+			!TileSkins.Opaque(CellSkin.Encode(t.TileType, t.TileColor, false), x, y)) return false;
+		texture = Main.instance.TilesRenderer.GetTileDrawTexture(t, i, j);
+		if (texture == null) return false;
+		source = TileSkins.Source(x, y);
+		CellWorld cells = MatterSystem.World ?? Multiplayer.ClientMatter.World;
+		bool Has(int dx, int dy) {
+			int xx = lx + dx, yy = ly + dy;
+			return xx >= 0 && yy >= 0 && xx < WorldScale.NoitaPixelsPerTile && yy < WorldScale.NoitaPixelsPerTile
+				? (mask >> (yy * WorldScale.NoitaPixelsPerTile + xx) & 1) != 0 : TileSkins.Filled(cells, x + dx, y + dy);
+		}
+		open = (byte)((Has(-1, 0) ? 0 : 1) | (Has(1, 0) ? 0 : 2) | (Has(0, -1) ? 0 : 4) | (Has(0, 1) ? 0 : 8));
+		edge = TileSkins.Edge(t.TileType, t.TileColor);
+		return true;
+	}
+	// The remaining pixels already become native matter. Host mining and ordinary block debris keep their dust.
+	public override bool CreateDust(int i, int j, int type, ref int dustType) => !GroundBites.NativeCrumbleAt(i, j);
+
+	/// <summary>
+	/// A bitten block, or a whole one beside a bitten block or a crumbled block's cells (Terraria would frame it as an edge:
+	/// a bitten neighbour is shaped as a half block or a slope), is drawn here: its pixels from one of the frames Terraria
+	/// gives a block with neighbours all round (so it is one piece with its neighbours and the crumbled cells,
+	/// <see cref="TileSkins"/>), and an outline on each pixel side open to air, liquid or gas, two world pixels wide as
+	/// Terraria's own. Other blocks are Terraria's to draw.
+	/// </summary>
+	public override bool PreDraw(int i, int j, int type, SpriteBatch spriteBatch)
+	{
+		if (CrystallizedAppearance.Draws(i, j))
+			return false;
+		Tile t = Main.tile[i, j];
+		ulong mask = 0;
+		if (TerrainPrediction.TryMask(i, j, out mask)) {
+			TerrainPrediction.Drawn(i, j, mask);
+			if (mask == 0) return false;
+		}
+		else if (GroundBites.Count == 0 || !GroundBites.TryGetBite(i, j, out mask)) {
+			if (!Seamed(i, j))
+				return true;
+			if (!GroundBites.Bitable(i, j, t, out _))
+				return true;
+			mask = GroundBites.ShapeMask(t);
+		}
+		Texture2D tex = Main.instance.TilesRenderer.GetTileDrawTexture(t, i, j);
+		if (tex == null)
+			return true;
+		DrawPixels(i, j, type, t.TileColor, t.IsTileFullbright, mask, tex, spriteBatch);
+		return false;
+	}
+
+	internal static void DrawPixels(int i, int j, int type, byte paint, bool fullbright, ulong mask, Texture2D tex, SpriteBatch spriteBatch)
+	{
+		const int n = WorldScale.NoitaPixelsPerTile, s = WorldScale.WorldPixelsPerNoitaPixel;
+		Vector2 zero = Main.drawToScreen ? Vector2.Zero : new Vector2(Main.offScreenRange);
+		Vector2 pos = new Vector2(i * 16 - (int)Main.screenPosition.X, j * 16 - (int)Main.screenPosition.Y) + zero;
+		// as Terraria draws the block: fully lit when it glows (gemspark) or is coated so, Rainbow Brick in its cycling colour
+		Color light = TileSkins.Light(type, fullbright, i, j);
+		int fx = 18 * (1 + TileSkins.Variant(i, j)), fy = 18;
+		for (int ly = 0; ly < n; ly++) {
+			int row = (int)(mask >> (ly * n) & WorldScale.TileRowMask);
+			for (int lx = 0; lx < n;) {
+				if ((row >> lx & 1) == 0) {
+					lx++;
+					continue;
+				}
+				int start = lx;
+				while (lx < n && (row >> lx & 1) != 0)
+					lx++;
+				spriteBatch.Draw(tex, pos + new Vector2(start * s, ly * s), new Rectangle(fx + start * s, fy + ly * s, (lx - start) * s, s), light);
+			}
+		}
+		uint edge = TileSkins.Edge(type, paint);
+		if (edge == 0)
+			return;
+		CellWorld cells = MatterSystem.World ?? Multiplayer.ClientMatter.World;
+		Color tint = new Color { PackedValue = edge }.MultiplyRGB(light);
+		for (int b = 0; b < WorldScale.TileArea; b++) {
+			if ((mask >> b & 1) == 0)
+				continue;
+			int lx = b & WorldScale.TileMask, ly = b >> WorldScale.TileBits, wx = i * n + lx, wy = j * n + ly;
+			bool Has(int dx, int dy)
+			{
+				int x = lx + dx, y = ly + dy;
+				return x >= 0 && y >= 0 && x < n && y < n ? (mask >> (y * n + x) & 1) != 0 : TileSkins.Filled(cells, wx + dx, wy + dy);
+			}
+			byte open = (byte)((Has(-1, 0) ? 0 : 1) | (Has(1, 0) ? 0 : 2) | (Has(0, -1) ? 0 : 4) | (Has(0, 1) ? 0 : 8));
+			if (open != 0)
+				MatterRenderer.Outline(spriteBatch, pos + new Vector2(lx * s, ly * s), open, tint);
+		}
+	}
+
+	/// <summary>Is a tile round (i, j) bitten, or does it hold a crumbled block's cells?</summary>
+	private static bool Seamed(int i, int j)
+	{
+		bool predicted = TerrainPrediction.MayTouch(i, j, 1);
+		if (GroundBites.Count == 0 && !predicted && !MatterRenderer.AnySkins)
+			return false;
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dx = -1; dx <= 1; dx++)
+				if ((dx != 0 || dy != 0) && (GroundBites.Count > 0 && GroundBites.TryGetBite(i + dx, j + dy, out _) ||
+					predicted && TerrainPrediction.TryMask(i + dx, j + dy, out _) || MatterRenderer.SkinNear(i + dx, j + dy)))
+					return true;
+		return false;
+	}
+
+	public override bool CanDrop(int i, int j, int type) => GroundBites.DropAllowed(i, j);
+}

@@ -1,0 +1,15 @@
+Title: 法杖重塑
+TargetHint: 右键预览变化
+Before: 重塑前
+After: 重塑后
+Confirm: 确认重塑
+Cancel: 取消
+Waiting: 处理中
+Unavailable: 无法重塑此法杖，或背包空位不足以容纳退回的法术。
+Changed: 物品状态已变，请重新预览。
+Done: 重塑完成
+Keep: 保留余次
+Returned: 退回背包
+Uses: 剩余 {0} 次
+Spend: 消耗道具 ×1
+AlwaysCast: 新增常驻法术

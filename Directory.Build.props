@@ -1,0 +1,27 @@
+<Project>
+
+	<!-- Local installation paths: NoitaWorld.local.props (copied from NoitaWorld.local.props.example in this
+	     directory or any parent folder) overrides them; otherwise an environment variable of the same name or the
+	     auto-detected Steam defaults below are used. tools/local_paths.py reads the same file. -->
+	<PropertyGroup>
+		<NoitaWorldLocalProps>$([MSBuild]::GetPathOfFileAbove('NoitaWorld.local.props', '$(MSBuildThisFileDirectory)'))</NoitaWorldLocalProps>
+	</PropertyGroup>
+	<Import Project="$(NoitaWorldLocalProps)" Condition="'$(NoitaWorldLocalProps)' != '' and Exists('$(NoitaWorldLocalProps)')" />
+
+	<!-- Steam's installation folder as the Steam client records it (any drive), else the standard default -->
+	<PropertyGroup>
+		<NoitaWorldSteam Condition="'$(NoitaWorldSteam)' == ''">$([MSBuild]::GetRegistryValueFromView('HKEY_CURRENT_USER\Software\Valve\Steam', 'SteamPath', null, RegistryView.Default))</NoitaWorldSteam>
+		<NoitaWorldSteam Condition="'$(NoitaWorldSteam)' == ''">$([MSBuild]::GetRegistryValueFromView('HKEY_LOCAL_MACHINE\SOFTWARE\Valve\Steam', 'InstallPath', null, RegistryView.Registry32))</NoitaWorldSteam>
+		<NoitaWorldSteam Condition="'$(NoitaWorldSteam)' == ''">$(MSBuildProgramFiles32)\Steam</NoitaWorldSteam>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<TModLoaderPath Condition="'$(TModLoaderPath)' == ''">$([System.IO.Path]::GetFullPath('$(NoitaWorldSteam)\steamapps\common\tModLoader'))</TModLoaderPath>
+	</PropertyGroup>
+
+	<!-- Shared build determinism for first-party projects; excluded from third_party/ and IL patch tools so source manifests stay exact. -->
+	<PropertyGroup Condition="!$(MSBuildProjectDirectory.Contains('third_party')) And '$(MSBuildProjectName)' != 'NoitaWorld.MoonSharpStack'">
+		<Deterministic>true</Deterministic>
+	</PropertyGroup>
+
+</Project>

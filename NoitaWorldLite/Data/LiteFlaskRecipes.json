@@ -1,0 +1,555 @@
+{
+  "schemaVersion": 1,
+  "containers": [
+    {
+      "id": "empty_flask",
+      "entityFile": "data/entities/items/pickup/potion.xml",
+      "minTier": 0,
+      "noteZh": "空玻璃瓶子，手持靠近液体即可自动装瓶，也可左键喷洒或右键掷出。不可微光分解。",
+      "noteEn": "Empty glass flask. Hold near liquids to auto-fill, hold left click to spray, or right-click to throw. Cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          { "item": "Glass", "stack": 2 },
+          { "item": "Wood", "stack": 1 }
+        ]
+      }
+    },
+    {
+      "id": "powder_pouch",
+      "entityFile": "data/entities/items/pickup/powder_stash.xml",
+      "minTier": 0,
+      "noteZh": "搬运粉末材料的方便口袋（容量 1500）。手持靠近松散粉末即可自动装袋，左键喷洒，右键掷出。不可饮用，不可微光分解。",
+      "noteEn": "Handy pouch for carrying loose powders (capacity 1500). Hold near loose powders to auto-fill, hold left click to spray, or right-click to throw. Not drinkable; cannot be decrafted in Shimmer.",
+      "recipe": {
+        "station": "Loom",
+        "ingredients": [
+          { "item": "Silk", "stack": 8 },
+          { "item": "Rope", "stack": 5 }
+        ]
+      }
+    }
+  ],
+  "flasks": [
+    {
+      "id": "flask_water",
+      "material": "water",
+      "amount": 1000,
+      "minTier": 0,
+      "noteZh": "盛满清水的瓶子，可用于灭火、清洗沾染与净化绿色毒液。",
+      "noteEn": "A full flask of water for dousing fire, rinsing stains, and purifying toxic sludge.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 3 }
+        ]
+      }
+    },
+    {
+      "id": "flask_oil",
+      "material": "oil",
+      "amount": 1000,
+      "minTier": 0,
+      "noteZh": "盛满油的瓶子，易燃且可触发油渍防火与炼金反应。",
+      "noteEn": "A full flask of flammable oil for fire setups and alchemical reactions.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "Bottle", "stack": 1 },
+          { "item": "Gel", "stack": 10 },
+          { "item": "Torch", "stack": 3 }
+        ]
+      }
+    },
+    {
+      "id": "flask_slime",
+      "material": "slime",
+      "amount": 1000,
+      "minTier": 0,
+      "noteZh": "盛满黏液的瓶子，可减速灭火，与不稳传送魔药反应可炼出传送魔药。",
+      "noteEn": "A full flask of slime that slows, extinguishes fire, and reacts with unstable teleportatium to form stable teleportatium.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Gel", "stack": 15 }
+        ]
+      }
+    },
+    {
+      "id": "flask_blood",
+      "material": "blood",
+      "amount": 1000,
+      "minTier": 0,
+      "noteZh": "盛满血液的瓶子，沾染提升暴击率，搭配吸血鬼天赋饮用可恢复生命。",
+      "noteEn": "A full flask of blood that boosts critical chance when stained and heals when drunk with Vampirism.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Lens", "stack": 2 },
+          { "item": "Mushroom", "stack": 2 }
+        ]
+      }
+    },
+    {
+      "id": "flask_alcohol",
+      "material": "alcohol",
+      "amount": 1000,
+      "minTier": 0,
+      "noteZh": "盛满威士忌的瓶子，遇火剧烈燃烧，饮用令人醉酒。",
+      "noteEn": "A full flask of flammable whiskey that causes drunkenness when ingested.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Daybloom", "stack": 2 },
+          { "item": "Mushroom", "stack": 2 }
+        ]
+      }
+    },
+    {
+      "id": "flask_swamp",
+      "material": "swamp",
+      "amount": 1000,
+      "minTier": 0,
+      "noteZh": "盛满黑沼泽的瓶子，属于世界种子炼金的候选原料之一。",
+      "noteEn": "A full flask of swamp, also usable in world-seed alchemy recipes.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "MudBlock", "stack": 15 },
+          { "item": "Daybloom", "stack": 1 }
+        ]
+      }
+    },
+    {
+      "id": "flask_blood_cold",
+      "material": "blood_cold",
+      "amount": 1000,
+      "minTier": 0,
+      "noteZh": "盛满冰冻液体的瓶子，触碰会造成冰冷伤害并释放寒雾。",
+      "noteEn": "A full flask of freezing liquid that chills on contact and releases freezing vapor.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "SnowBlock", "stack": 10 },
+          { "item": "Shiverthorn", "stack": 1 }
+        ]
+      }
+    },
+    {
+      "id": "flask_acceleratium",
+      "material": "magic_liquid_movement_faster",
+      "amount": 1000,
+      "minTier": 1,
+      "noteZh": "盛满加速魔药的瓶子，大幅提升移速；与漂浮魔药混合可反应生成迅捷魔药。",
+      "noteEn": "A full flask of acceleratium for rapid movement; reacts with levitatium to produce hastium.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "SwiftnessPotion", "stack": 1 },
+          { "item": "FallenStar", "stack": 2 }
+        ]
+      }
+    },
+    {
+      "id": "flask_levitatium",
+      "material": "magic_liquid_faster_levitation",
+      "amount": 1000,
+      "minTier": 1,
+      "noteZh": "盛满漂浮魔药的瓶子，强化浮空与飞行攀升；与加速魔药混合可反应生成迅捷魔药。",
+      "noteEn": "A full flask of levitatium for stronger levitation and flight; reacts with acceleratium to produce hastium.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "FeatherfallPotion", "stack": 1 },
+          { "item": "Cloud", "stack": 10 }
+        ]
+      }
+    },
+    {
+      "id": "flask_blood_worm",
+      "material": "blood_worm",
+      "amount": 1000,
+      "minTier": 1,
+      "noteZh": "盛满蠕虫血液的瓶子，饮用可获得夜视效果，也是炼金反应原料。",
+      "noteEn": "A full flask of worm blood that grants night vision when ingested and serves as an alchemical reagent.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "NightOwlPotion", "stack": 1 },
+          { "item": "Blinkroot", "stack": 2 }
+        ]
+      }
+    },
+    {
+      "id": "flask_toxic_sludge",
+      "material": "radioactive_liquid",
+      "amount": 1000,
+      "minTier": 1,
+      "noteZh": "盛满绿色毒液的瓶子，持续腐蚀敌怪，遇水会被净化为清水。",
+      "noteEn": "A full flask of toxic sludge that deals toxic damage over time and is purified by water.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Stinger", "stack": 2 },
+          { "item": "GlowingMushroom", "stack": 3 }
+        ]
+      }
+    },
+    {
+      "id": "flask_acid",
+      "material": "acid",
+      "amount": 1000,
+      "minTier": 2,
+      "noteZh": "盛满酸液的瓶子，具备强腐蚀性，遵守地形与建筑保护规则。",
+      "noteEn": "A full flask of corrosive acid that respects terrain and building protection rules.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Stinger", "stack": 4 },
+          { "item": "Deathweed", "stack": 2 }
+        ]
+      }
+    },
+    {
+      "id": "flask_cement",
+      "material": "cement",
+      "amount": 1000,
+      "minTier": 2,
+      "noteZh": "盛满水泥的瓶子，倾倒后迅速凝固成坚硬的静态水泥层。",
+      "noteEn": "A full flask of liquid cement that hardens into solid concrete shortly after pouring.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "StoneBlock", "stack": 15 },
+          { "item": "ClayBlock", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_blood_fungi",
+      "material": "blood_fungi",
+      "amount": 1000,
+      "minTier": 2,
+      "noteZh": "盛满真菌血液的瓶子，饮用会积累迷幻值，达到最高档可触发菌变。",
+      "noteEn": "A full flask of fungus blood that builds tripping when drunk and can trigger a Fungal Shift.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "GlowingMushroom", "stack": 10 },
+          { "item": "Deathweed", "stack": 1 }
+        ]
+      }
+    },
+    {
+      "id": "flask_flummoxium",
+      "material": "material_confusion",
+      "amount": 1000,
+      "minTier": 2,
+      "noteZh": "盛满混乱魔药的瓶子，令目标困惑，也是多种炼金反应的核心触媒。",
+      "noteEn": "A full flask of flummoxium that confuses targets and acts as a catalyst for several alchemical reactions.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "GlowingMushroom", "stack": 6 },
+          { "item": "Moonglow", "stack": 2 },
+          { "item": "FallenStar", "stack": 2 }
+        ]
+      }
+    },
+    {
+      "id": "flask_worm_pheromone",
+      "material": "magic_liquid_worm_attractor",
+      "amount": 1000,
+      "minTier": 2,
+      "noteZh": "盛满蠕虫信息素的瓶子，吸引蠕虫生物，与蠕虫血液混合可炼出混乱魔药。",
+      "noteEn": "A full flask of worm pheromone that attracts worms and reacts with worm blood to create flummoxium.",
+      "recipe": {
+        "station": "Bottles",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Blinkroot", "stack": 3 },
+          { "item": "JungleSpores", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_concentrated_mana",
+      "material": "magic_liquid_mana_regeneration",
+      "amount": 1000,
+      "minTier": 3,
+      "noteZh": "盛满汇聚法力的瓶子，大幅加速法杖回蓝，并能腐蚀金属、转化清水。",
+      "noteEn": "A full flask of concentrated mana that rapidly recharges wand mana, melts metal, and converts water.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "ManaRegenerationPotion", "stack": 1 },
+          { "item": "FallenStar", "stack": 5 },
+          { "item": "Bone", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_berserkium",
+      "material": "magic_liquid_berserk",
+      "amount": 1000,
+      "minTier": 3,
+      "noteZh": "盛满狂暴魔药的瓶子，大幅提高法术伤害与爆炸范围；与混乱魔药混合可反应生成魅惑魔药。",
+      "noteEn": "A full flask of berserkium that amplifies spell damage and blast radius; reacts with flummoxium to make pheromone.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Fireblossom", "stack": 3 },
+          { "item": "Obsidian", "stack": 10 },
+          { "item": "Bone", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_unstable_teleportatium",
+      "material": "magic_liquid_unstable_teleportation",
+      "amount": 1000,
+      "minTier": 3,
+      "noteZh": "盛满不稳传送魔药的瓶子，触发随机传送；与黏液混合可反应生成传送魔药。",
+      "noteEn": "A full flask of unstable teleportatium causing random teleports; reacts with slime to create stable teleportatium.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "RecallPotion", "stack": 1 },
+          { "item": "FallenStar", "stack": 3 },
+          { "item": "Bone", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_liquid_fire",
+      "material": "liquid_fire",
+      "amount": 1000,
+      "minTier": 3,
+      "noteZh": "盛满液态火的瓶子，倾倒后猛烈燃烧并引燃周边可燃物。",
+      "noteEn": "A full flask of liquid fire that ignites surfaces and spreads flames rapidly.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Hellstone", "stack": 3 },
+          { "item": "Fireblossom", "stack": 2 }
+        ]
+      }
+    },
+    {
+      "id": "flask_urine",
+      "material": "urine",
+      "amount": 1000,
+      "minTier": 3,
+      "noteZh": "盛满尿液的瓶子，沾染后施加沾尿状态，也属于世界种子炼金原料池。",
+      "noteEn": "A full flask of urine that applies the Jarated stain and belongs to the world-seed alchemy pool.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Amber", "stack": 1 },
+          { "item": "Waterleaf", "stack": 2 }
+        ]
+      }
+    },
+    {
+      "id": "flask_teleportatium",
+      "material": "magic_liquid_teleportation",
+      "amount": 1000,
+      "minTier": 4,
+      "noteZh": "盛满传送魔药的瓶子，向准星方向触发定向传送。",
+      "noteEn": "A full flask of teleportatium for aimed directional teleportation.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "TeleportationPotion", "stack": 1 },
+          { "item": "SoulofLight", "stack": 3 },
+          { "item": "CrystalShard", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_pheromone",
+      "material": "magic_liquid_charm",
+      "amount": 1000,
+      "minTier": 4,
+      "noteZh": "盛满魅惑魔药的瓶子，可魅惑敌怪化敌为友，或令魅惑后的治疗敌怪为你回血。",
+      "noteEn": "A full flask of pheromone to charm enemies into temporary allies, including healers.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "PixieDust", "stack": 8 },
+          { "item": "SoulofLight", "stack": 3 },
+          { "item": "CrystalShard", "stack": 3 }
+        ]
+      }
+    },
+    {
+      "id": "flask_polymorphine",
+      "material": "magic_liquid_polymorph",
+      "amount": 1000,
+      "minTier": 4,
+      "noteZh": "盛满变形魔药的瓶子，沾染或饮用会将目标变为绵羊；谨慎自用。",
+      "noteEn": "A full flask of polymorphine that transforms creatures into sheep; handle with care.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "SoulofNight", "stack": 5 },
+          { "item": "PixieDust", "stack": 5 },
+          { "item": "Deathweed", "stack": 3 }
+        ]
+      }
+    },
+    {
+      "id": "flask_chaotic_polymorphine",
+      "material": "magic_liquid_random_polymorph",
+      "amount": 1000,
+      "minTier": 4,
+      "noteZh": "盛满混沌变形魔药的瓶子，将目标随机变形为多种生物；也可由变形魔药与绿色毒液反应制成。",
+      "noteEn": "A full flask of chaotic polymorphine that morphs targets into random creatures; also formed by reacting polymorphine with toxic sludge.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "SoulofNight", "stack": 6 },
+          { "item": "SoulofLight", "stack": 3 },
+          { "item": "CrystalShard", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_hastium",
+      "material": "magic_liquid_faster_levitation_and_movement",
+      "amount": 1000,
+      "minTier": 4,
+      "noteZh": "盛满迅捷魔药的瓶子，同时赋予加速与漂浮增益；早期也可混合加速魔药与漂浮魔药制得。",
+      "noteEn": "A full flask of hastium granting both faster movement and levitation; can also be reacted early from acceleratium and levitatium.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "SwiftnessPotion", "stack": 1 },
+          { "item": "FeatherfallPotion", "stack": 1 },
+          { "item": "SoulofFlight", "stack": 4 }
+        ]
+      }
+    },
+    {
+      "id": "flask_invisiblium",
+      "material": "magic_liquid_invisibility",
+      "amount": 1000,
+      "minTier": 4,
+      "outsideNightmare": true,
+      "noteZh": "盛满隐形魔药的瓶子，沾染后进入隐身状态。大师或噩梦难度下禁止新制作与商店上架。",
+      "noteEn": "A full flask of invisiblium granting invisibility while stained. Disabled for crafting and shops in Master/Nightmare difficulty.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "InvisibilityPotion", "stack": 1 },
+          { "item": "SoulofNight", "stack": 4 },
+          { "item": "CrystalShard", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_ambrosia",
+      "material": "magic_liquid_protection_all",
+      "amount": 1000,
+      "minTier": 6,
+      "noteZh": "盛满神佑魔药的瓶子，沾染期间免疫所有伤害，移动过快会快速褪去。",
+      "noteEn": "A full flask of ambrosia granting immunity to all damage while stained; rapid movement washes it off.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "HoneyBlock", "stack": 10 },
+          { "item": "Diamond", "stack": 3 },
+          { "item": "Ectoplasm", "stack": 6 }
+        ]
+      }
+    },
+    {
+      "id": "flask_diminution",
+      "material": "magic_liquid_weakness",
+      "amount": 1000,
+      "minTier": 6,
+      "noteZh": "盛满虚弱魔药的瓶子，使目标受到的伤害放大十倍，敌我皆受影响。",
+      "noteEn": "A full flask of diminution multiplying damage taken tenfold for both enemies and players.",
+      "recipe": {
+        "station": "AlchemyTable",
+        "ingredients": [
+          { "item": "BottledWater", "stack": 1 },
+          { "item": "Ectoplasm", "stack": 5 },
+          { "item": "Bone", "stack": 15 },
+          { "item": "Stinger", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "flask_healthium",
+      "material": "magic_liquid_hp_regeneration",
+      "amount": 1000,
+      "minTier": 8,
+      "noteZh": "盛满生命基质的瓶子，沾染或饮用均可持续恢复生命，仅在击败月亮领主后可制。",
+      "noteEn": "A full flask of healthium granting continuous regeneration when stained or drunk; craftable only after defeating the Moon Lord.",
+      "recipe": {
+        "station": "LunarCraftingStation",
+        "ingredients": [
+          { "item": "LunarBar", "stack": 4 },
+          { "item": "LifeFruit", "stack": 2 },
+          { "item": "SuperHealingPotion", "stack": 3 }
+        ]
+      }
+    }
+  ],
+  "shops": [
+    {
+      "shopNpc": "Dryad",
+      "maxStock": 2,
+      "entries": [
+        { "id": "shop_dryad_empty", "material": "", "amount": 0, "minTier": 0, "priceCopper": 2500 },
+        { "id": "shop_dryad_water", "material": "water", "amount": 1000, "minTier": 0, "priceCopper": 1500 },
+        { "id": "shop_dryad_oil", "material": "oil", "amount": 1000, "minTier": 0, "priceCopper": 2500 },
+        { "id": "shop_dryad_slime", "material": "slime", "amount": 1000, "minTier": 0, "priceCopper": 2500 },
+        { "id": "shop_dryad_blood", "material": "blood", "amount": 1000, "minTier": 0, "priceCopper": 3500 },
+        { "id": "shop_dryad_alcohol", "material": "alcohol", "amount": 1000, "minTier": 0, "priceCopper": 3000 },
+        { "id": "shop_dryad_swamp", "material": "swamp", "amount": 1000, "minTier": 0, "priceCopper": 2500 },
+        { "id": "shop_dryad_acceleratium", "material": "magic_liquid_movement_faster", "amount": 1000, "minTier": 1, "priceCopper": 7500 },
+        { "id": "shop_dryad_levitatium", "material": "magic_liquid_faster_levitation", "amount": 1000, "minTier": 1, "priceCopper": 7500 },
+        { "id": "shop_dryad_blood_worm", "material": "blood_worm", "amount": 1000, "minTier": 1, "priceCopper": 6000 },
+        { "id": "shop_dryad_blood_fungi", "material": "blood_fungi", "amount": 1000, "minTier": 2, "priceCopper": 10000 },
+        { "id": "shop_dryad_flummoxium", "material": "material_confusion", "amount": 1000, "minTier": 2, "priceCopper": 12000 },
+        { "id": "shop_dryad_worm_pheromone", "material": "magic_liquid_worm_attractor", "amount": 1000, "minTier": 2, "priceCopper": 10000 }
+      ]
+    },
+    {
+      "shopNpc": "Wizard",
+      "maxStock": 2,
+      "entries": [
+        { "id": "shop_wizard_mana", "material": "magic_liquid_mana_regeneration", "amount": 1000, "minTier": 4, "priceCopper": 25000 },
+        { "id": "shop_wizard_berserk", "material": "magic_liquid_berserk", "amount": 1000, "minTier": 4, "priceCopper": 25000 },
+        { "id": "shop_wizard_unstable_tp", "material": "magic_liquid_unstable_teleportation", "amount": 1000, "minTier": 4, "priceCopper": 20000 },
+        { "id": "shop_wizard_tp", "material": "magic_liquid_teleportation", "amount": 1000, "minTier": 4, "priceCopper": 35000 },
+        { "id": "shop_wizard_charm", "material": "magic_liquid_charm", "amount": 1000, "minTier": 4, "priceCopper": 35000 },
+        { "id": "shop_wizard_poly", "material": "magic_liquid_polymorph", "amount": 1000, "minTier": 4, "priceCopper": 30000 },
+        { "id": "shop_wizard_chaos_poly", "material": "magic_liquid_random_polymorph", "amount": 1000, "minTier": 4, "priceCopper": 35000 },
+        { "id": "shop_wizard_hastium", "material": "magic_liquid_faster_levitation_and_movement", "amount": 1000, "minTier": 4, "priceCopper": 40000 },
+        { "id": "shop_wizard_invis", "material": "magic_liquid_invisibility", "amount": 1000, "minTier": 4, "priceCopper": 40000, "outsideNightmare": true },
+        { "id": "shop_wizard_ambrosia", "material": "magic_liquid_protection_all", "amount": 1000, "minTier": 6, "priceCopper": 150000 },
+        { "id": "shop_wizard_weakness", "material": "magic_liquid_weakness", "amount": 1000, "minTier": 6, "priceCopper": 100000 }
+      ]
+    }
+  ]
+}

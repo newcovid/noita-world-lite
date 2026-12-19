@@ -1,0 +1,10 @@
+<Project>
+	<!-- Copy to NoitaWorld.local.props (here or in any parent directory above the repository) to override
+	     auto-detected Steam paths on this machine. Leave any property empty to keep the default. Plain paths only. -->
+	<PropertyGroup>
+		<TModLoaderPath></TModLoaderPath>
+		<NoitaInstallDir></NoitaInstallDir>
+		<!-- Optional pinned MoonSharp 2.0.0 .nupkg cache path for tools/build_moonsharp.py; normal builds use the distributed DLL. -->
+		<MoonSharpPackagePath></MoonSharpPackagePath>
+	</PropertyGroup>
+</Project>

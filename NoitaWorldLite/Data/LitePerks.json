@@ -1,0 +1,12 @@
+[
+  { "Id": "CRITICAL_HIT",      "Carrier": "accessory", "Tier": 0, "Ingredient": "FallenStar", "Count": 6, "Station": "Anvils" },
+  { "Id": "BREATH_UNDERWATER", "Carrier": "accessory", "Tier": 0, "Ingredient": "Coral",      "Count": 6, "Station": "WorkBenches" },
+  { "Id": "MOVEMENT_FASTER",   "Carrier": "accessory", "Tier": 0, "Ingredient": "SwiftnessPotion", "Count": 5, "Station": "Anvils" },
+  { "Id": "NO_MORE_KNOCKBACK", "Carrier": "accessory", "Tier": 3, "Ingredient": "Obsidian",   "Count": 20, "Station": "Anvils" },
+  { "Id": "UNLIMITED_SPELLS",  "Carrier": "accessory", "Tier": 6, "Ingredient": "Ectoplasm",  "Count": 8, "Station": "MythrilAnvil" },
+  { "Id": "EXTRA_KNOCKBACK",   "Carrier": "accessory", "Tier": 1, "Ingredient": "Lens",       "Count": 6, "Station": "Anvils" },
+  { "Id": "LOWER_SPREAD",      "Carrier": "accessory", "Tier": 2, "Ingredient": "Glass",      "Count": 20, "Station": "Anvils" },
+  { "Id": "LOW_RECOIL",        "Carrier": "accessory", "Tier": 1, "Ingredient": "Gel",        "Count": 30, "Station": "Anvils" },
+  { "Id": "BOUNCE",            "Carrier": "accessory", "Tier": 2, "Ingredient": "PinkGel",    "Count": 8, "Station": "Anvils" },
+  { "Id": "FAST_PROJECTILES",  "Carrier": "accessory", "Tier": 2, "Ingredient": "Feather",    "Count": 5, "Station": "Anvils" }
+]

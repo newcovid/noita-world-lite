@@ -1,0 +1,6 @@
+[
+  { "Id": "SAVING_GRACE", "Carrier": "accessory", "Tier": 5, "Ingredient": "SoulofLight", "Count": 20, "Station": "MythrilAnvil" },
+  { "Id": "HEARTS_MORE_EXTRA_HP", "Carrier": "accessory", "Tier": 4, "Ingredient": "LifeCrystal", "Count": 3, "Station": "MythrilAnvil" },
+  { "Id": "EXTRA_HP", "Carrier": "consumable", "Tier": 6, "Ingredient": "LifeFruit", "Count": 8, "Station": "MythrilAnvil" },
+  { "Id": "RESPAWN", "Carrier": "consumable", "Tier": 6, "Ingredient": "Ectoplasm", "Count": 20, "Station": "MythrilAnvil" }
+]

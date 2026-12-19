@@ -1,0 +1,2479 @@
+{
+  "schemaVersion": 3,
+  "bossGroups": [
+    {
+      "leader": "gate_monster_a",
+      "members": [
+        "gate_monster_b",
+        "gate_monster_c",
+        "gate_monster_d"
+      ]
+    }
+  ],
+  "spawns": [
+    {
+      "id": "sheep",
+      "label": "sheep",
+      "file": "data/entities/animals/sheep.xml",
+      "iconId": "sheep",
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest", "hallow"], "layers": ["surface"], "events": ["none"], "time": "day", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "sheep_bat",
+      "label": "sheep_bat",
+      "file": "data/entities/animals/sheep_bat.xml",
+      "iconId": "sheep_bat",
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest", "hallow"], "layers": ["surface"], "events": ["none"], "time": "day", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "sheep_fly",
+      "label": "sheep_fly",
+      "file": "data/entities/animals/sheep_fly.xml",
+      "iconId": "sheep_fly",
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest", "hallow"], "layers": ["surface"], "events": ["none"], "time": "day", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "scorpion",
+      "label": "scorpion",
+      "file": "data/entities/animals/scorpion.xml",
+      "iconId": "scorpion",
+      "aliases": [
+        "data/entities/animals/scorpion_watchtower.xml"
+      ],
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["desert"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "fish",
+      "label": "fish",
+      "file": "data/entities/animals/fish.xml",
+      "iconId": "fish",
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest", "ocean", "jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "wet", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "fish_large",
+      "label": "fish_large",
+      "file": "data/entities/animals/fish_large.xml",
+      "iconId": "fish_large",
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest", "ocean", "jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "wet", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "duck",
+      "label": "duck",
+      "file": "data/entities/animals/duck.xml",
+      "iconId": "duck",
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest", "hallow"], "layers": ["surface"], "events": ["none"], "time": "day", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "wolf",
+      "label": "wolf",
+      "file": "data/entities/animals/wolf.xml",
+      "iconId": "wolf",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "deer",
+      "label": "deer",
+      "file": "data/entities/animals/deer.xml",
+      "iconId": "deer",
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest", "hallow"], "layers": ["surface"], "events": ["none"], "time": "day", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "elk",
+      "label": "elk",
+      "file": "data/entities/animals/elk.xml",
+      "iconId": "elk",
+      "role": "critter",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest", "hallow"], "layers": ["surface"], "events": ["none"], "time": "day", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "eel",
+      "label": "eel",
+      "file": "data/entities/animals/eel.xml",
+      "iconId": "eel",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "wet", "weight": 0.002},
+        {"minTier": 2, "biomes": ["ocean"], "layers": ["surface", "underground"], "events": ["none"], "time": "any", "water": "wet", "weight": 0.002}
+      ],
+      "placement": "water"
+    },
+    {
+      "id": "zombie_weak",
+      "label": "zombie_weak",
+      "file": "data/entities/animals/zombie_weak.xml",
+      "iconId": "zombie_weak",
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012},
+        {"minTier": 1, "biomes": ["corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.01},
+        {"minTier": 0, "biomes": ["any"], "layers": ["surface"], "events": ["bloodMoon"], "time": "night", "water": "dry", "weight": 0.008},
+        {"minTier": 0, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "zombie",
+      "label": "zombie",
+      "file": "data/entities/animals/zombie.xml",
+      "iconId": "zombie",
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012},
+        {"minTier": 0, "biomes": ["any"], "layers": ["surface"], "events": ["bloodMoon"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "miner_weak",
+      "label": "miner_weak",
+      "file": "data/entities/animals/miner_weak.xml",
+      "iconId": "miner_weak",
+      "aliases": [
+        "data/entities/animals/drunk/miner_weak.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012},
+        {"minTier": 0, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "miner",
+      "label": "miner",
+      "file": "data/entities/animals/miner.xml",
+      "iconId": "miner",
+      "aliases": [
+        "data/entities/animals/drunk/miner.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "miner_fire",
+      "label": "miner_fire",
+      "file": "data/entities/animals/miner_fire.xml",
+      "iconId": "miner_fire",
+      "aliases": [
+        "data/entities/animals/drunk/miner_fire.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "miner_santa",
+      "label": "miner_santa",
+      "file": "data/entities/animals/miner_santa.xml",
+      "iconId": "miner_santa",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["frostMoon"], "time": "night", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["frostLegion"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "miner_chef",
+      "label": "miner_chef",
+      "file": "data/entities/animals/miner_chef.xml",
+      "iconId": "miner_chef",
+      "aliases": [
+        "data/entities/animals/drunk/miner_chef.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "goblin_bomb",
+      "label": "goblin_bomb",
+      "file": "data/entities/animals/goblin_bomb.xml",
+      "iconId": "goblin_bomb",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 0, "biomes": ["desert"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "shotgunner_weak",
+      "label": "shotgunner_weak",
+      "file": "data/entities/animals/shotgunner_weak.xml",
+      "iconId": "shotgunner_weak",
+      "aliases": [
+        "data/entities/animals/drunk/shotgunner_weak.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012},
+        {"minTier": 1, "biomes": ["any"], "layers": ["surface"], "events": ["goblinArmy"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 0, "biomes": ["snow"], "layers": ["surface"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "shotgunner",
+      "label": "shotgunner",
+      "file": "data/entities/animals/shotgunner.xml",
+      "iconId": "shotgunner",
+      "aliases": [
+        "data/entities/animals/drunk/shotgunner.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "scavenger_smg",
+      "label": "scavenger_smg",
+      "file": "data/entities/animals/scavenger_smg.xml",
+      "iconId": "scavenger_smg",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_smg.xml",
+        "data/entities/animals/rainforest/scavenger_smg.xml",
+        "data/entities/animals/vault/scavenger_smg.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012},
+        {"minTier": 1, "biomes": ["any"], "layers": ["surface"], "events": ["goblinArmy"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "scavenger_grenade",
+      "label": "scavenger_grenade",
+      "file": "data/entities/animals/scavenger_grenade.xml",
+      "iconId": "scavenger_grenade",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_grenade.xml",
+        "data/entities/animals/illusions/scavenger_grenade.xml",
+        "data/entities/animals/rainforest/scavenger_grenade.xml",
+        "data/entities/animals/vault/scavenger_grenade.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 1, "biomes": ["any"], "layers": ["surface"], "events": ["goblinArmy"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "scavenger_mine",
+      "label": "scavenger_mine",
+      "file": "data/entities/animals/scavenger_mine.xml",
+      "iconId": "scavenger_mine",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_mine.xml",
+        "data/entities/animals/illusions/scavenger_mine.xml",
+        "data/entities/animals/rainforest/scavenger_mine.xml",
+        "data/entities/animals/vault/scavenger_mine.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "scavenger_heal",
+      "label": "scavenger_heal",
+      "file": "data/entities/animals/scavenger_heal.xml",
+      "iconId": "scavenger_heal",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_heal.xml",
+        "data/entities/animals/rainforest/scavenger_heal.xml",
+        "data/entities/animals/vault/scavenger_heal.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "scavenger_glue",
+      "label": "scavenger_glue",
+      "file": "data/entities/animals/scavenger_glue.xml",
+      "iconId": "scavenger_glue",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_glue.xml",
+        "data/entities/animals/vault/scavenger_glue.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "scavenger_invis",
+      "label": "scavenger_invis",
+      "file": "data/entities/animals/scavenger_invis.xml",
+      "iconId": "scavenger_invis",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_invis.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "scavenger_shield",
+      "label": "scavenger_shield",
+      "file": "data/entities/animals/scavenger_shield.xml",
+      "iconId": "scavenger_shield",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_shield.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "scavenger_poison",
+      "label": "scavenger_poison",
+      "file": "data/entities/animals/scavenger_poison.xml",
+      "iconId": "scavenger_poison",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_poison.xml",
+        "data/entities/animals/rainforest/scavenger_poison.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "scavenger_clusterbomb",
+      "label": "scavenger_clusterbomb",
+      "file": "data/entities/animals/scavenger_clusterbomb.xml",
+      "iconId": "scavenger_clusterbomb",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_clusterbomb.xml",
+        "data/entities/animals/rainforest/scavenger_clusterbomb.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "scavenger_leader",
+      "label": "scavenger_leader",
+      "file": "data/entities/animals/scavenger_leader.xml",
+      "iconId": "scavenger_leader",
+      "aliases": [
+        "data/entities/animals/drunk/scavenger_leader.xml",
+        "data/entities/animals/rainforest/scavenger_leader.xml",
+        "data/entities/animals/vault/scavenger_leader.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "alchemist",
+      "label": "alchemist",
+      "file": "data/entities/animals/alchemist.xml",
+      "iconId": "alchemist",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "sniper",
+      "label": "sniper",
+      "file": "data/entities/animals/sniper.xml",
+      "iconId": "sniper",
+      "aliases": [
+        "data/entities/animals/drunk/sniper.xml",
+        "data/entities/animals/easter/sniper.xml",
+        "data/entities/animals/rainforest/sniper.xml",
+        "data/entities/animals/vault/sniper.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 1, "biomes": ["any"], "layers": ["surface"], "events": ["goblinArmy"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "shaman",
+      "label": "shaman",
+      "file": "data/entities/animals/shaman.xml",
+      "iconId": "shaman",
+      "aliases": [
+        "data/entities/animals/illusions/shaman.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "coward",
+      "label": "coward",
+      "file": "data/entities/animals/coward.xml",
+      "iconId": "coward",
+      "aliases": [
+        "data/entities/animals/rainforest/coward.xml",
+        "data/entities/animals/vault/coward.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "flamer",
+      "label": "flamer",
+      "file": "data/entities/animals/flamer.xml",
+      "iconId": "flamer",
+      "aliases": [
+        "data/entities/animals/rainforest/flamer.xml",
+        "data/entities/animals/vault/flamer.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "icer",
+      "label": "icer",
+      "file": "data/entities/animals/icer.xml",
+      "iconId": "icer",
+      "aliases": [
+        "data/entities/animals/vault/icer.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["frostMoon"], "time": "night", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["frostLegion"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "bigzombie",
+      "label": "bigzombie",
+      "file": "data/entities/animals/bigzombie.xml",
+      "iconId": "bigzombie",
+      "aliases": [
+        "data/entities/animals/vault/bigzombie.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "bigzombietorso",
+      "label": "bigzombietorso",
+      "file": "data/entities/animals/bigzombietorso.xml",
+      "iconId": "bigzombietorso",
+      "role": "summon",
+      "maxAlive": 2,
+      "routes": []
+    },
+    {
+      "id": "bigzombiehead",
+      "label": "bigzombiehead",
+      "file": "data/entities/animals/bigzombiehead.xml",
+      "iconId": "bigzombiehead",
+      "role": "summon",
+      "maxAlive": 2,
+      "routes": []
+    },
+    {
+      "id": "slimeshooter_weak",
+      "label": "slimeshooter_weak",
+      "file": "data/entities/animals/slimeshooter_weak.xml",
+      "iconId": "slimeshooter_weak",
+      "aliases": [],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012},
+        {"minTier": 2, "biomes": ["corruption", "crimson"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003},
+        {"minTier": 0, "biomes": ["jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "slimeshooter",
+      "label": "slimeshooter",
+      "file": "data/entities/animals/slimeshooter.xml",
+      "iconId": "slimeshooter",
+      "aliases": [
+        "data/entities/animals/slimeshooter_nontoxic.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "acidshooter_weak",
+      "label": "acidshooter_weak",
+      "file": "data/entities/animals/acidshooter_weak.xml",
+      "iconId": "acidshooter_weak",
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012},
+        {"minTier": 1, "biomes": ["desert"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.006}
+      ]
+    },
+    {
+      "id": "acidshooter",
+      "label": "acidshooter",
+      "file": "data/entities/animals/acidshooter.xml",
+      "iconId": "acidshooter",
+      "aliases": [
+        "data/entities/animals/crypt/acidshooter.xml",
+        "data/entities/animals/illusions/acidshooter.xml",
+        "data/entities/animals/vault/acidshooter.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "lasershooter",
+      "label": "lasershooter",
+      "file": "data/entities/animals/lasershooter.xml",
+      "iconId": "lasershooter",
+      "aliases": [
+        "data/entities/animals/vault/lasershooter.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "giantshooter_weak",
+      "label": "giantshooter_weak",
+      "file": "data/entities/animals/giantshooter_weak.xml",
+      "iconId": "giantshooter_weak",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "giantshooter",
+      "label": "giantshooter",
+      "file": "data/entities/animals/giantshooter.xml",
+      "iconId": "giantshooter",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "miniblob",
+      "label": "miniblob",
+      "file": "data/entities/animals/miniblob.xml",
+      "iconId": "miniblob",
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "blob",
+      "label": "blob",
+      "file": "data/entities/animals/blob.xml",
+      "iconId": "blob",
+      "aliases": [
+        "data/entities/animals/vault/blob.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "ant",
+      "label": "ant",
+      "file": "data/entities/animals/ant.xml",
+      "iconId": "ant",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["desert"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003},
+        {"minTier": 2, "biomes": ["desert"], "layers": ["surface"], "events": ["sandstorm"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "rat",
+      "label": "rat",
+      "file": "data/entities/animals/rat.xml",
+      "iconId": "rat",
+      "aliases": [
+        "data/entities/misc/perks/plague_rats_rat.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012},
+        {"minTier": 0, "biomes": ["corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.006}
+      ]
+    },
+    {
+      "id": "bat",
+      "label": "bat",
+      "file": "data/entities/animals/bat.xml",
+      "iconId": "bat",
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["forest"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.012},
+        {"minTier": 0, "biomes": ["any"], "layers": ["sky"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.008},
+        {"minTier": 0, "biomes": ["any"], "layers": ["surface"], "events": ["bloodMoon"], "time": "night", "water": "dry", "weight": 0.008},
+        {"minTier": 1, "biomes": ["corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "bigbat",
+      "label": "bigbat",
+      "file": "data/entities/animals/bigbat.xml",
+      "iconId": "bigbat",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 3, "biomes": ["forest", "jungle"], "layers": ["sky"], "events": ["none"], "time": "night", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "firebug",
+      "label": "firebug",
+      "file": "data/entities/animals/firebug.xml",
+      "iconId": "firebug",
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 1, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "bigfirebug",
+      "label": "bigfirebug",
+      "file": "data/entities/animals/bigfirebug.xml",
+      "iconId": "bigfirebug",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "bloom",
+      "label": "bloom",
+      "file": "data/entities/animals/bloom.xml",
+      "iconId": "bloom",
+      "aliases": [
+        "data/entities/animals/rainforest/bloom.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "shooterflower",
+      "label": "shooterflower",
+      "file": "data/entities/animals/shooterflower.xml",
+      "iconId": "shooterflower",
+      "aliases": [
+        "data/entities/animals/rainforest/shooterflower.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "fly",
+      "label": "fly",
+      "file": "data/entities/animals/fly.xml",
+      "iconId": "fly",
+      "aliases": [
+        "data/entities/animals/rainforest/fly.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 2, "biomes": ["forest", "jungle"], "layers": ["sky"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "frog",
+      "label": "frog",
+      "file": "data/entities/animals/frog.xml",
+      "iconId": "frog",
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "any", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "frog_big",
+      "label": "frog_big",
+      "file": "data/entities/animals/frog_big.xml",
+      "iconId": "frog_big",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "fungus",
+      "label": "fungus",
+      "file": "data/entities/animals/fungus.xml",
+      "iconId": "fungus",
+      "aliases": [
+        "data/entities/animals/rainforest/fungus.xml",
+        "data/entities/misc/fungus_projectile.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 1, "biomes": ["mushroom"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "fungus_big",
+      "label": "fungus_big",
+      "file": "data/entities/animals/fungus_big.xml",
+      "iconId": "fungus_big",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["mushroom"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "fungus_giga",
+      "label": "fungus_giga",
+      "file": "data/entities/animals/fungus_giga.xml",
+      "iconId": "fungus_giga",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["mushroom"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "lurker",
+      "label": "lurker",
+      "file": "data/entities/animals/lurker.xml",
+      "iconId": "lurker",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "maggot",
+      "label": "maggot",
+      "file": "data/entities/animals/maggot.xml",
+      "iconId": "maggot",
+      "aliases": [
+        "data/entities/animals/crypt/maggot.xml",
+        "data/entities/animals/vault/maggot.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "skullrat",
+      "label": "skullrat",
+      "file": "data/entities/animals/skullrat.xml",
+      "iconId": "skullrat",
+      "aliases": [
+        "data/entities/animals/crypt/skullrat.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 3, "biomes": ["any"], "layers": ["surface"], "events": ["bloodMoon"], "time": "night", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "skullfly",
+      "label": "skullfly",
+      "file": "data/entities/animals/skullfly.xml",
+      "iconId": "skullfly",
+      "aliases": [
+        "data/entities/animals/crypt/skullfly.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "tentacler_small",
+      "label": "tentacler_small",
+      "file": "data/entities/animals/tentacler_small.xml",
+      "iconId": "tentacler_small",
+      "aliases": [
+        "data/entities/animals/crypt/tentacler_small.xml",
+        "data/entities/animals/vault/tentacler_small.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 3, "biomes": ["corruption", "crimson"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015},
+        {"minTier": 3, "biomes": ["any"], "layers": ["surface"], "events": ["bloodMoon"], "time": "night", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "tentacler",
+      "label": "tentacler",
+      "file": "data/entities/animals/tentacler.xml",
+      "iconId": "tentacler",
+      "aliases": [
+        "data/entities/animals/crypt/tentacler.xml",
+        "data/entities/animals/illusions/tentacler.xml",
+        "data/entities/animals/vault/tentacler.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "ghoul",
+      "label": "ghoul",
+      "file": "data/entities/animals/ghoul.xml",
+      "iconId": "ghoul",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "giant",
+      "label": "giant",
+      "file": "data/entities/animals/giant.xml",
+      "iconId": "giant",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "pebble_physics",
+      "label": "pebble_physics",
+      "file": "data/entities/animals/pebble_physics.xml",
+      "iconId": "pebble_physics",
+      "aliases": [
+        "data/entities/projectiles/deck/pebble_player_physics.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "desert", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "longleg",
+      "label": "longleg",
+      "file": "data/entities/animals/longleg.xml",
+      "iconId": "longleg",
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "lukki_tiny",
+      "label": "lukki_tiny",
+      "file": "data/entities/animals/lukki/lukki_tiny.xml",
+      "iconId": "lukki_tiny",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "lukki",
+      "label": "lukki",
+      "file": "data/entities/animals/lukki/lukki.xml",
+      "iconId": "lukki",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "lukki_longleg",
+      "label": "lukki_longleg",
+      "file": "data/entities/animals/lukki/lukki_longleg.xml",
+      "iconId": "lukki_longleg",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "lukki_creepy_long",
+      "label": "lukki_creepy_long",
+      "file": "data/entities/animals/lukki/lukki_creepy_long.xml",
+      "iconId": "lukki_creepy_long",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "lukki_dark",
+      "label": "lukki_dark",
+      "file": "data/entities/animals/lukki/lukki_dark.xml",
+      "iconId": "lukki_dark",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["jungle"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "worm_tiny",
+      "label": "worm_tiny",
+      "file": "data/entities/animals/worm_tiny.xml",
+      "iconId": "worm_tiny",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "desert", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "worm",
+      "label": "worm",
+      "file": "data/entities/animals/worm.xml",
+      "iconId": "worm",
+      "aliases": [
+        "data/entities/animals/crypt/worm.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "desert", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "worm_big",
+      "label": "worm_big",
+      "file": "data/entities/animals/worm_big.xml",
+      "iconId": "worm_big",
+      "aliases": [
+        "data/entities/animals/illusions/worm_big.xml",
+        "data/entities/misc/worm_big_worm_rain.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["forest", "desert", "jungle"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ],
+      "placement": "burrow"
+    },
+    {
+      "id": "worm_skull",
+      "label": "worm_skull",
+      "file": "data/entities/animals/worm_skull.xml",
+      "iconId": "worm_skull",
+      "aliases": [
+        "data/entities/animals/crypt/worm_skull.xml",
+        "data/entities/animals/the_end/worm_skull.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface", "sky"], "events": ["lunarSolar"], "time": "any", "water": "dry", "weight": 0.008}
+      ],
+      "placement": "burrow"
+    },
+    {
+      "id": "worm_end",
+      "label": "worm_end",
+      "file": "data/entities/animals/worm_end.xml",
+      "iconId": "worm_end",
+      "aliases": [
+        "data/entities/animals/the_end/worm_end.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface", "sky"], "events": ["lunarStardust"], "time": "any", "water": "dry", "weight": 0.008}
+      ],
+      "placement": "burrow"
+    },
+    {
+      "id": "drone_physics",
+      "label": "drone_physics",
+      "file": "data/entities/animals/drone_physics.xml",
+      "iconId": "drone_physics",
+      "aliases": [
+        "data/entities/animals/vault/drone_physics.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012},
+        {"minTier": 4, "biomes": ["forest"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "drone_lasership",
+      "label": "drone_lasership",
+      "file": "data/entities/animals/drone_lasership.xml",
+      "iconId": "drone_lasership",
+      "aliases": [
+        "data/entities/animals/robobase/drone_lasership.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["forest"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "drone_shield",
+      "label": "drone_shield",
+      "file": "data/entities/animals/drone_shield.xml",
+      "iconId": "drone_shield",
+      "aliases": [
+        "data/entities/animals/robobase/drone_shield.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 4, "biomes": ["forest"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "basebot_sentry",
+      "label": "basebot_sentry",
+      "file": "data/entities/animals/basebot_sentry.xml",
+      "iconId": "basebot_sentry",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "basebot_hidden",
+      "label": "basebot_hidden",
+      "file": "data/entities/animals/basebot_hidden.xml",
+      "iconId": "basebot_hidden",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "basebot_neutralizer",
+      "label": "basebot_neutralizer",
+      "file": "data/entities/animals/basebot_neutralizer.xml",
+      "iconId": "basebot_neutralizer",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "basebot_soldier",
+      "label": "basebot_soldier",
+      "file": "data/entities/animals/basebot_soldier.xml",
+      "iconId": "basebot_soldier",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "healerdrone_physics",
+      "label": "healerdrone_physics",
+      "file": "data/entities/animals/healerdrone_physics.xml",
+      "iconId": "healerdrone_physics",
+      "aliases": [
+        "data/entities/animals/robobase/healerdrone_physics.xml",
+        "data/entities/animals/vault/healerdrone_physics.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "roboguard",
+      "label": "roboguard",
+      "file": "data/entities/animals/roboguard.xml",
+      "iconId": "roboguard",
+      "aliases": [
+        "data/entities/animals/vault/roboguard.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "roboguard_big",
+      "label": "roboguard_big",
+      "file": "data/entities/animals/roboguard_big.xml",
+      "iconId": "roboguard_big",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "assassin",
+      "label": "assassin",
+      "file": "data/entities/animals/assassin.xml",
+      "iconId": "assassin",
+      "aliases": [
+        "data/entities/animals/vault/assassin.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "spearbot",
+      "label": "spearbot",
+      "file": "data/entities/animals/spearbot.xml",
+      "iconId": "spearbot",
+      "aliases": [
+        "data/entities/animals/the_end/spearbot.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "tank",
+      "label": "tank",
+      "file": "data/entities/animals/tank.xml",
+      "iconId": "tank",
+      "aliases": [
+        "data/entities/animals/illusions/tank.xml",
+        "data/entities/animals/vault/tank.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "tank_rocket",
+      "label": "tank_rocket",
+      "file": "data/entities/animals/tank_rocket.xml",
+      "iconId": "tank_rocket",
+      "aliases": [
+        "data/entities/animals/vault/tank_rocket.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["forest"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "tank_super",
+      "label": "tank_super",
+      "file": "data/entities/animals/tank_super.xml",
+      "iconId": "tank_super",
+      "aliases": [
+        "data/entities/animals/robobase/tank_super.xml",
+        "data/entities/animals/vault/tank_super.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 4, "biomes": ["forest"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "turret_left",
+      "label": "turret_left",
+      "file": "data/entities/animals/turret_left.xml",
+      "iconId": "turret_left",
+      "aliases": [
+        "data/entities/animals/robobase/turret_left.xml",
+        "data/entities/animals/vault/turret_left.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "wallLeft"
+    },
+    {
+      "id": "turret_right",
+      "label": "turret_right",
+      "file": "data/entities/animals/turret_right.xml",
+      "iconId": "turret_right",
+      "aliases": [
+        "data/entities/animals/robobase/turret_right.xml",
+        "data/entities/animals/vault/turret_right.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "wallRight"
+    },
+    {
+      "id": "monk",
+      "label": "monk",
+      "file": "data/entities/animals/monk.xml",
+      "iconId": "monk",
+      "aliases": [
+        "data/entities/animals/robobase/monk.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "missilecrab",
+      "label": "missilecrab",
+      "file": "data/entities/animals/missilecrab.xml",
+      "iconId": "missilecrab",
+      "aliases": [
+        "data/entities/animals/vault/missilecrab.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "necrobot",
+      "label": "necrobot",
+      "file": "data/entities/animals/necrobot.xml",
+      "iconId": "necrobot",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "necrobot_super",
+      "label": "necrobot_super",
+      "file": "data/entities/animals/necrobot_super.xml",
+      "iconId": "necrobot_super",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "fireskull",
+      "label": "fireskull",
+      "file": "data/entities/animals/fireskull.xml",
+      "iconId": "fireskull",
+      "aliases": [
+        "data/entities/animals/fireskull_weak.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.005}
+      ]
+    },
+    {
+      "id": "iceskull",
+      "label": "iceskull",
+      "file": "data/entities/animals/iceskull.xml",
+      "iconId": "iceskull",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["frostMoon"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "thunderskull",
+      "label": "thunderskull",
+      "file": "data/entities/animals/thunderskull.xml",
+      "iconId": "thunderskull",
+      "aliases": [
+        "data/entities/animals/vault/thunderskull.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["eclipse"], "time": "day", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "firemage_weak",
+      "label": "firemage_weak",
+      "file": "data/entities/animals/firemage_weak.xml",
+      "iconId": "firemage_weak",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "firemage",
+      "label": "firemage",
+      "file": "data/entities/animals/firemage.xml",
+      "iconId": "firemage",
+      "aliases": [
+        "data/entities/animals/vault/firemage.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "icemage",
+      "label": "icemage",
+      "file": "data/entities/animals/icemage.xml",
+      "iconId": "icemage",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["snow"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["frostMoon"], "time": "night", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "thundermage",
+      "label": "thundermage",
+      "file": "data/entities/animals/thundermage.xml",
+      "iconId": "thundermage",
+      "aliases": [
+        "data/entities/animals/crypt/thundermage.xml",
+        "data/entities/animals/illusions/thundermage.xml",
+        "data/entities/animals/vault/thundermage.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "thundermage_big",
+      "label": "thundermage_big",
+      "file": "data/entities/animals/thundermage_big.xml",
+      "iconId": "thundermage_big",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "barfer",
+      "label": "barfer",
+      "file": "data/entities/animals/barfer.xml",
+      "iconId": "barfer",
+      "aliases": [
+        "data/entities/animals/crypt/barfer.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["eclipse"], "time": "day", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "wizard_dark",
+      "label": "wizard_dark",
+      "file": "data/entities/animals/wizard_dark.xml",
+      "iconId": "wizard_dark",
+      "aliases": [
+        "data/entities/animals/crypt/wizard_dark.xml",
+        "data/entities/animals/vault/wizard_dark.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_tele",
+      "label": "wizard_tele",
+      "file": "data/entities/animals/wizard_tele.xml",
+      "iconId": "wizard_tele",
+      "aliases": [
+        "data/entities/animals/crypt/wizard_tele.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_poly",
+      "label": "wizard_poly",
+      "file": "data/entities/animals/wizard_poly.xml",
+      "iconId": "wizard_poly",
+      "aliases": [
+        "data/entities/animals/crypt/wizard_poly.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_swapper",
+      "label": "wizard_swapper",
+      "file": "data/entities/animals/wizard_swapper.xml",
+      "iconId": "wizard_swapper",
+      "aliases": [
+        "data/entities/animals/illusions/wizard_swapper.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_neutral",
+      "label": "wizard_neutral",
+      "file": "data/entities/animals/wizard_neutral.xml",
+      "iconId": "wizard_neutral",
+      "aliases": [
+        "data/entities/animals/crypt/wizard_neutral.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_returner",
+      "label": "wizard_returner",
+      "file": "data/entities/animals/wizard_returner.xml",
+      "iconId": "wizard_returner",
+      "aliases": [
+        "data/entities/animals/crypt/wizard_returner.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_hearty",
+      "label": "wizard_hearty",
+      "file": "data/entities/animals/wizard_hearty.xml",
+      "iconId": "wizard_hearty",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_homing",
+      "label": "wizard_homing",
+      "file": "data/entities/animals/wizard_homing.xml",
+      "iconId": "wizard_homing",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_weaken",
+      "label": "wizard_weaken",
+      "file": "data/entities/animals/wizard_weaken.xml",
+      "iconId": "wizard_weaken",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "wizard_twitchy",
+      "label": "wizard_twitchy",
+      "file": "data/entities/animals/wizard_twitchy.xml",
+      "iconId": "wizard_twitchy",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "enlightened_alchemist",
+      "label": "enlightened_alchemist",
+      "file": "data/entities/animals/enlightened_alchemist.xml",
+      "iconId": "enlightened_alchemist",
+      "aliases": [
+        "data/entities/animals/crypt/enlightened_alchemist.xml",
+        "data/entities/animals/illusions/enlightened_alchemist.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["eclipse"], "time": "day", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "failed_alchemist",
+      "label": "failed_alchemist",
+      "file": "data/entities/animals/failed_alchemist.xml",
+      "iconId": "failed_alchemist",
+      "aliases": [
+        "data/entities/animals/crypt/failed_alchemist.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["eclipse"], "time": "day", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "failed_alchemist_b",
+      "label": "failed_alchemist_b",
+      "file": "data/entities/animals/failed_alchemist_b.xml",
+      "iconId": "failed_alchemist_b",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "wraith",
+      "label": "wraith",
+      "file": "data/entities/animals/wraith.xml",
+      "iconId": "wraith",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["pumpkinMoon"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "wraith_storm",
+      "label": "wraith_storm",
+      "file": "data/entities/animals/wraith_storm.xml",
+      "iconId": "wraith_storm",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "wraith_glowing",
+      "label": "wraith_glowing",
+      "file": "data/entities/animals/wraith_glowing.xml",
+      "iconId": "wraith_glowing",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "statue",
+      "label": "statue",
+      "file": "data/entities/animals/statue.xml",
+      "iconId": "statue",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003},
+        {"minTier": 7, "biomes": ["temple"], "layers": ["cavern", "underground"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "ground"
+    },
+    {
+      "id": "statue_physics",
+      "label": "statue_physics",
+      "file": "data/entities/animals/statue_physics.xml",
+      "iconId": "statue_physics",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "ground"
+    },
+    {
+      "id": "snowcrystal",
+      "label": "snowcrystal",
+      "file": "data/entities/buildings/snowcrystal.xml",
+      "iconId": "snowcrystal",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["snow"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "ground"
+    },
+    {
+      "id": "hpcrystal",
+      "label": "hpcrystal",
+      "file": "data/entities/buildings/hpcrystal.xml",
+      "iconId": "hpcrystal",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["dungeon"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "ground"
+    },
+    {
+      "id": "ghost",
+      "label": "ghost",
+      "file": "data/entities/animals/ghost.xml",
+      "iconId": "ghost",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["pumpkinMoon"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "wand_ghost",
+      "label": "wand_ghost",
+      "file": "data/entities/animals/wand_ghost.xml",
+      "iconId": "wand_ghost",
+      "aliases": [
+        "data/entities/animals/wand_ghost_charmed.xml",
+        "data/entities/animals/wand_ghost_with_sampo.xml",
+        "data/entities/projectiles/deck/wand_ghost_player.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "ethereal_being",
+      "label": "ethereal_being",
+      "file": "data/entities/animals/ethereal_being.xml",
+      "iconId": "ethereal_being",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "playerghost",
+      "label": "playerghost",
+      "file": "data/entities/animals/playerghost.xml",
+      "iconId": "playerghost",
+      "aliases": [
+        "data/entities/animals/apparition/playerghost.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "phantom_a",
+      "label": "phantom_a",
+      "file": "data/entities/animals/phantom_a.xml",
+      "iconId": "phantom_a",
+      "aliases": [
+        "data/entities/animals/crypt/phantom_a.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["pumpkinMoon"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "phantom_b",
+      "label": "phantom_b",
+      "file": "data/entities/animals/phantom_b.xml",
+      "iconId": "phantom_b",
+      "aliases": [
+        "data/entities/animals/crypt/phantom_b.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 4, "biomes": ["any"], "layers": ["surface"], "events": ["pumpkinMoon"], "time": "night", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "confusespirit",
+      "label": "confusespirit",
+      "file": "data/entities/animals/confusespirit.xml",
+      "iconId": "confusespirit",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "berserkspirit",
+      "label": "berserkspirit",
+      "file": "data/entities/animals/berserkspirit.xml",
+      "iconId": "berserkspirit",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "weakspirit",
+      "label": "weakspirit",
+      "file": "data/entities/animals/weakspirit.xml",
+      "iconId": "weakspirit",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "slimespirit",
+      "label": "slimespirit",
+      "file": "data/entities/animals/slimespirit.xml",
+      "iconId": "slimespirit",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "necromancer",
+      "label": "necromancer",
+      "file": "data/entities/animals/necromancer.xml",
+      "iconId": "necromancer",
+      "aliases": [
+        "data/entities/animals/crypt/necromancer.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "gazer",
+      "label": "gazer",
+      "file": "data/entities/animals/gazer.xml",
+      "iconId": "gazer",
+      "aliases": [
+        "data/entities/animals/the_end/gazer.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface", "sky"], "events": ["lunarVortex"], "time": "any", "water": "dry", "weight": 0.008}
+      ],
+      "placement": "air"
+    },
+    {
+      "id": "skygazer",
+      "label": "skygazer",
+      "file": "data/entities/animals/skygazer.xml",
+      "iconId": "skygazer",
+      "aliases": [
+        "data/entities/animals/the_end/skygazer.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 5, "biomes": ["any"], "layers": ["sky"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface", "sky"], "events": ["lunarVortex"], "time": "any", "water": "dry", "weight": 0.008}
+      ],
+      "placement": "air"
+    },
+    {
+      "id": "spitmonster",
+      "label": "spitmonster",
+      "file": "data/entities/animals/spitmonster.xml",
+      "iconId": "spitmonster",
+      "aliases": [
+        "data/entities/animals/the_end/spitmonster.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 6, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface", "sky"], "events": ["lunarSolar"], "time": "any", "water": "dry", "weight": 0.008}
+      ],
+      "placement": "air"
+    },
+    {
+      "id": "crystal_physics",
+      "label": "crystal_physics",
+      "file": "data/entities/animals/crystal_physics.xml",
+      "iconId": "crystal_physics",
+      "aliases": [
+        "data/entities/animals/crypt/crystal_physics.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface", "sky"], "events": ["lunarNebula"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "bloodcrystal_physics",
+      "label": "bloodcrystal_physics",
+      "file": "data/entities/animals/bloodcrystal_physics.xml",
+      "iconId": "bloodcrystal_physics",
+      "aliases": [
+        "data/entities/animals/the_end/bloodcrystal_physics.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 6, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface", "sky"], "events": ["lunarNebula"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "skycrystal_physics",
+      "label": "skycrystal_physics",
+      "file": "data/entities/animals/skycrystal_physics.xml",
+      "iconId": "skycrystal_physics",
+      "aliases": [
+        "data/entities/animals/the_end/skycrystal_physics.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["hallow", "corruption", "crimson"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface", "sky"], "events": ["lunarStardust"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "chest_mimic",
+      "label": "chest_mimic",
+      "file": "data/entities/animals/chest_mimic.xml",
+      "iconId": "chest_mimic",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "desert", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "chest_leggy",
+      "label": "chest_leggy",
+      "file": "data/entities/animals/chest_leggy.xml",
+      "iconId": "chest_leggy",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "desert", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "miner_hell",
+      "label": "miner_hell",
+      "file": "data/entities/animals/miner_hell.xml",
+      "iconId": "miner_hell",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "shotgunner_hell",
+      "label": "shotgunner_hell",
+      "file": "data/entities/animals/shotgunner_hell.xml",
+      "iconId": "shotgunner_hell",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "sniper_hell",
+      "label": "sniper_hell",
+      "file": "data/entities/animals/sniper_hell.xml",
+      "iconId": "sniper_hell",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "dark_alchemist",
+      "label": "dark_alchemist",
+      "file": "data/entities/animals/illusions/dark_alchemist.xml",
+      "iconId": "dark_alchemist",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "shaman_wind",
+      "label": "shaman_wind",
+      "file": "data/entities/animals/illusions/shaman_wind.xml",
+      "iconId": "shaman_wind",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 3, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "necromancer_shop",
+      "label": "necromancer_shop",
+      "file": "data/entities/animals/necromancer_shop.xml",
+      "iconId": "necromancer_shop",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 5, "biomes": ["dungeon"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ],
+      "placement": "air"
+    },
+    {
+      "id": "necromancer_super",
+      "label": "necromancer_super",
+      "file": "data/entities/animals/necromancer_super.xml",
+      "iconId": "necromancer_super",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 7, "biomes": ["dungeon"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "air"
+    },
+    {
+      "id": "boss_dragon",
+      "label": "boss_dragon",
+      "file": "data/entities/animals/boss_dragon.xml",
+      "iconId": "boss_dragon",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 5, "biomes": ["jungle"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "boss_limbs",
+      "label": "boss_limbs",
+      "file": "data/entities/animals/boss_limbs/boss_limbs.xml",
+      "iconId": "boss_limbs",
+      "aliases": [
+        "data/entities/animals/boss_limbs/boss_limbs_physics.xml"
+      ],
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 5, "biomes": ["desert"], "layers": ["surface"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "boss_meat",
+      "label": "boss_meat",
+      "file": "data/entities/animals/boss_meat/boss_meat.xml",
+      "iconId": "boss_meat",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["crimson", "corruption"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "boss_alchemist",
+      "label": "boss_alchemist",
+      "file": "data/entities/animals/boss_alchemist/boss_alchemist.xml",
+      "iconId": "boss_alchemist",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "parallel_alchemist",
+      "label": "parallel_alchemist",
+      "file": "data/entities/animals/parallel/alchemist/parallel_alchemist.xml",
+      "iconId": "parallel_alchemist",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "boss_ghost",
+      "label": "boss_ghost",
+      "file": "data/entities/animals/boss_ghost/boss_ghost.xml",
+      "iconId": "boss_ghost",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface"], "events": ["pumpkinMoon"], "time": "night", "water": "dry", "weight": 0.005}
+      ]
+    },
+    {
+      "id": "boss_ghost_polyp",
+      "label": "boss_ghost_polyp",
+      "file": "data/entities/animals/boss_ghost/boss_ghost_polyp.xml",
+      "iconId": "boss_ghost_polyp",
+      "role": "summon",
+      "maxAlive": 2,
+      "routes": []
+    },
+    {
+      "id": "islandspirit",
+      "label": "islandspirit",
+      "file": "data/entities/animals/boss_spirit/islandspirit.xml",
+      "iconId": "islandspirit",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 7, "biomes": ["any"], "layers": ["sky"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "boss_pit",
+      "label": "boss_pit",
+      "file": "data/entities/animals/boss_pit/boss_pit.xml",
+      "iconId": "boss_pit",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 6, "biomes": ["corruption", "crimson"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "boss_robot",
+      "label": "boss_robot",
+      "file": "data/entities/animals/boss_robot/boss_robot.xml",
+      "iconId": "boss_robot",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 7, "biomes": ["any"], "layers": ["surface"], "events": ["martianMadness"], "time": "any", "water": "dry", "weight": 0.005}
+      ]
+    },
+    {
+      "id": "fish_giga",
+      "label": "fish_giga",
+      "file": "data/entities/animals/boss_fish/fish_giga.xml",
+      "iconId": "fish_giga",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 7, "biomes": ["ocean"], "layers": ["surface", "underground"], "events": ["none"], "time": "any", "water": "wet", "weight": 0.0015}
+      ],
+      "placement": "water"
+    },
+    {
+      "id": "maggot_tiny",
+      "label": "maggot_tiny",
+      "file": "data/entities/animals/maggot_tiny/maggot_tiny.xml",
+      "iconId": "maggot_tiny",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 7, "biomes": ["jungle"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "burrow"
+    },
+    {
+      "id": "parallel_tentacles",
+      "label": "parallel_tentacles",
+      "file": "data/entities/animals/parallel/tentacles/parallel_tentacles.xml",
+      "iconId": "parallel_tentacles",
+      "aliases": [
+        "data/entities/misc/magic/heart_fullhp.xml"
+      ],
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 7, "biomes": ["crimson", "corruption"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "minipit",
+      "label": "minipit",
+      "file": "data/entities/animals/special/minipit.xml",
+      "iconId": "minipit",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 5, "biomes": ["corruption", "crimson"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.004}
+      ]
+    },
+    {
+      "id": "gate_monster_a",
+      "label": "gate_monster_a",
+      "file": "data/entities/animals/boss_gate/gate_monster_a.xml",
+      "iconId": "gate_monster_a",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 8, "biomes": ["hallow"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "gate_monster_b",
+      "label": "gate_monster_b",
+      "file": "data/entities/animals/boss_gate/gate_monster_b.xml",
+      "iconId": "gate_monster_b",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": []
+    },
+    {
+      "id": "gate_monster_c",
+      "label": "gate_monster_c",
+      "file": "data/entities/animals/boss_gate/gate_monster_c.xml",
+      "iconId": "gate_monster_c",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": []
+    },
+    {
+      "id": "gate_monster_d",
+      "label": "gate_monster_d",
+      "file": "data/entities/animals/boss_gate/gate_monster_d.xml",
+      "iconId": "gate_monster_d",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": []
+    },
+    {
+      "id": "boss_wizard",
+      "label": "boss_wizard",
+      "file": "data/entities/animals/boss_wizard/boss_wizard.xml",
+      "iconId": "boss_wizard",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 8, "biomes": ["dungeon"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "boss_centipede",
+      "label": "boss_centipede",
+      "file": "data/entities/animals/boss_centipede/boss_centipede.xml",
+      "iconId": "boss_centipede",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 8, "biomes": ["underworld"], "layers": ["underworld"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ]
+    },
+    {
+      "id": "ultimate_killer",
+      "label": "ultimate_killer",
+      "file": "data/entities/animals/ultimate_killer.xml",
+      "iconId": "ultimate_killer",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 8, "biomes": ["hallow"], "layers": ["surface"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "friend",
+      "label": "friend",
+      "file": "data/entities/animals/friend.xml",
+      "iconId": "friend",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 8, "biomes": ["hallow"], "layers": ["surface"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002}
+      ]
+    },
+    {
+      "id": "boss_sky",
+      "label": "boss_sky",
+      "file": "data/entities/animals/boss_sky/boss_sky.xml",
+      "iconId": "boss_sky",
+      "role": "boss",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 7, "biomes": ["any"], "layers": ["sky"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "air"
+    },
+    {
+      "id": "meatmaggot",
+      "label": "meatmaggot",
+      "file": "data/entities/animals/meatmaggot.xml",
+      "iconId": "meatmaggot",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 5, "biomes": ["crimson", "corruption"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "mimic_potion",
+      "label": "mimic_potion",
+      "file": "data/entities/animals/mimic_potion.xml",
+      "iconId": "mimic_potion",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "desert", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "darkghost",
+      "label": "darkghost",
+      "file": "data/entities/animals/darkghost.xml",
+      "iconId": "",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.002},
+        {"minTier": 6, "biomes": ["any"], "layers": ["surface"], "events": ["pumpkinMoon"], "time": "night", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "fungus_tiny",
+      "label": "fungus_tiny",
+      "file": "data/entities/animals/fungus_tiny.xml",
+      "iconId": "",
+      "aliases": [
+        "data/entities/misc/perks/fungus.xml"
+      ],
+      "role": "enemy",
+      "maxAlive": 3,
+      "routes": [
+        {"minTier": 0, "biomes": ["mushroom"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.012}
+      ]
+    },
+    {
+      "id": "lukki_creepy",
+      "label": "lukki_creepy",
+      "file": "data/entities/animals/lukki/lukki_creepy.xml",
+      "iconId": "",
+      "role": "enemy",
+      "maxAlive": 2,
+      "routes": [
+        {"minTier": 2, "biomes": ["jungle"], "layers": ["surface", "underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.008}
+      ]
+    },
+    {
+      "id": "mimic_physics",
+      "label": "mimic_physics",
+      "file": "data/entities/animals/mimic_physics.xml",
+      "iconId": "",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 2, "biomes": ["forest", "desert", "jungle"], "layers": ["underground", "cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.003}
+      ]
+    },
+    {
+      "id": "boss_centipede_minion",
+      "label": "boss_centipede_minion",
+      "file": "data/entities/animals/boss_centipede/boss_centipede_minion.xml",
+      "iconId": "",
+      "role": "summon",
+      "maxAlive": 2,
+      "routes": []
+    },
+    {
+      "id": "slimeshooter_boss_limbs",
+      "label": "slimeshooter_boss_limbs",
+      "file": "data/entities/animals/boss_limbs/slimeshooter_boss_limbs.xml",
+      "iconId": "",
+      "role": "summon",
+      "maxAlive": 2,
+      "routes": []
+    },
+    {
+      "id": "book_physics",
+      "label": "book_physics",
+      "file": "data/entities/animals/boss_book/book_physics.xml",
+      "iconId": "",
+      "role": "enemy",
+      "maxAlive": 1,
+      "routes": [
+        {"minTier": 4, "biomes": ["dungeon"], "layers": ["cavern"], "events": ["none"], "time": "any", "water": "dry", "weight": 0.0015}
+      ],
+      "placement": "ground"
+    },
+    {
+      "id": "homunculus",
+      "label": "homunculus",
+      "file": "data/entities/misc/homunculus.xml",
+      "iconId": "",
+      "role": "companion",
+      "maxAlive": 2,
+      "routes": []
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+[
+  { "Id": "INVISIBILITY", "Carrier": "accessory", "Tier": 3, "Ingredient": "InvisibilityPotion", "Count": 6, "Station": "Anvils" },
+  { "Id": "TELEPORTITIS", "Carrier": "accessory", "Tier": 4, "Ingredient": "TeleportationPotion", "Count": 5, "Station": "MythrilAnvil" },
+  { "Id": "REVENGE_TENTACLE", "Carrier": "accessory", "Tier": 4, "Ingredient": "SoulofNight", "Count": 14, "Station": "MythrilAnvil" },
+  { "Id": "REVENGE_BULLET", "Carrier": "accessory", "Tier": 4, "Ingredient": "MusketBall", "Count": 100, "Station": "MythrilAnvil" },
+  { "Id": "TELEPORTITIS_DODGE", "Carrier": "accessory", "Tier": 5, "Ingredient": "RodofDiscord", "Count": 1, "Station": "MythrilAnvil" }
+]

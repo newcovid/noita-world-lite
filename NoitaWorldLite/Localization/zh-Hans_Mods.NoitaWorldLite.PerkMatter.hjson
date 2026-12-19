@@ -1,0 +1,4 @@
+PerkMatter: {
+	Enabled: "{0}：开启"
+	Disabled: "{0}：关闭"
+}

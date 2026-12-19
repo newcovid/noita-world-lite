@@ -1,0 +1,10 @@
+[
+  { "Id": "GLASS_CANNON", "Carrier": "accessory", "Tier": 5, "Ingredient": "CrystalShard", "Count": 35, "Station": "MythrilAnvil" },
+  { "Id": "LOW_HP_DAMAGE_BOOST", "Carrier": "accessory", "Tier": 4, "Ingredient": "SoulofNight", "Count": 12, "Station": "MythrilAnvil" },
+  { "Id": "RISKY_CRITICAL", "Carrier": "accessory", "Tier": 2, "Ingredient": "Stinger", "Count": 10, "Station": "Anvils" },
+  { "Id": "PROJECTILE_HOMING", "Carrier": "accessory", "Tier": 3, "Ingredient": "HellstoneBar", "Count": 8, "Station": "Anvils" },
+  { "Id": "PERSONAL_LASER", "Carrier": "accessory", "Tier": 7, "Ingredient": "ShroomiteBar", "Count": 16, "Station": "MythrilAnvil" },
+  { "Id": "DUPLICATE_PROJECTILE", "Carrier": "accessory", "Tier": 6, "Ingredient": "ChlorophyteBar", "Count": 12, "Station": "MythrilAnvil" },
+  { "Id": "LASER_AIM", "Carrier": "accessory", "Tier": 4, "Ingredient": "SoulofSight", "Count": 10, "Station": "MythrilAnvil" },
+  { "Id": "PROJECTILE_HOMING_SHOOTER", "Carrier": "accessory", "Tier": 3, "Ingredient": "Bone", "Count": 20, "Station": "Anvils" }
+]

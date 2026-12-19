@@ -1,0 +1,4 @@
+[
+  { "Id": "WAND_EXPERIMENTER", "Carrier": "accessory", "Tier": 3, "Ingredient": "Bone", "Count": 24, "Station": "Anvils" },
+  { "Id": "MANA_FROM_KILLS", "Carrier": "accessory", "Tier": 4, "Ingredient": "SoulofNight", "Count": 12, "Station": "MythrilAnvil" }
+]

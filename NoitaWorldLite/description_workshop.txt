@@ -1,0 +1,32 @@
+[h1]Noita World Lite[/h1]
+[b]Public Wiki & Source:[/b] [url=https://wiki.mchaut.top/noita-world-lite/en/]English Wiki[/url] · [url=https://wiki.mchaut.top/noita-world-lite/]中文维基[/url] · [url=https://github.com/newcovid/noita-world-lite]GitHub[/url]
+
+Brings Noita's wands, 422 spells, reactive pixel matter & liquid chemistry, 100 perks, 192 creatures (19 bosses), and rigid bodies into ordinary Terraria worlds while keeping vanilla world generation, size, and main progression. Classic, Expert, and Master map to Noita's Normal, NG+1, and Nightmare combat rules. Collect all 422 spells in one ordinary Corruption or Crimson world, edit wands anywhere in your inventory with independent wand mana plus Terraria reserve mana and automatic dawn spell refills, enjoy shared slope liquid physics across vanilla and Noita liquids, and grapple onto Noita solids and rigid bodies.
+
+[h2]Requirements[/h2]
+[list]
+[*][b]Local Noita Installation Required:[/b] Bundles no copyrighted Noita or Terraria assets. Reads game data, art, mechanics, and translations at runtime directly from your own Noita installation ([b]data.wak[/b]); missing data halts loading.
+[/list]
+
+[h2]Saves & Uninstalling[/h2]
+[list]
+[*][b]New or Existing Ordinary Worlds:[/b] Works with no world regeneration. New worlds add bonus items into empty natural chest slots plus underground props and flasks; existing worlds keep original chests and obtain everything via enemies, bosses, treasure bags, crates, shops, and recipes.
+[*][b]Backups & Uninstall Impact:[/b] Mod matter, persistent objects, character state, wands, and spell cards save via tModLoader. Uninstalling [b]does NOT undo terrain destruction[/b] that already occurred — back up important worlds and characters first.
+[*][b]Do Not Pair with Full Noita World:[/b] Independent mod identity (NoitaWorldLite) with no automatic conversion from full Noita World saves or items; [b]do NOT enable both mods together[/b].
+[/list]
+
+[h2]Mod Compatibility[/h2]
+[list]
+[*][b]Adapted Mods:[/b] [b]Magic Storage (>= 0.7.0.11)[/b] (per-charge spell stacking, wand/flask persistence, Pinyin search), [b]Boss Checklist[/b] (19 bosses with local portraits & defeat sync), [b]Lights And Shadows (>= 1.5)[/b] (< 1.5 may black-screen), [b]High FPS Support[/b] (pixel terrain cuts & slope visuals), plus Fancy Lighting, ImproveGame, Loot Beams, HP Awareness, and Recipe Browser Pinyin search.
+[*][b]Protection & Modded Tiles:[/b] Modded solid blocks auto-classify into matching Noita materials (pickaxe power > 65 becomes acid-resistant hard rock) and can be overridden in World Rules ("Tile material overrides"). Blocks in front of player-placed walls, platforms, ropes, and torches are protected by default; enemy terrain destruction defaults to off. Third-party custom liquids do not join vanilla 4-liquid pixel physics; large modpacks are not exhaustively tested.
+[/list]
+
+[h2]Multiplayer & Platform Notes[/h2]
+[list]
+[*][b]Multiplayer:[/b] Clients and dedicated servers must run matching builds of Noita World Lite and compatible Noita installations. Servers manage authoritative damage, terrain, wands, and drops while supported spells provide smooth local casting feedback.
+[*][b]Windows Native FMOD Audio:[/b] Windows clients automatically load original Noita sound effects and ambience from your local Noita sound banks, with optional "Original Noita music" in Client settings. macOS, Linux, or missing banks fall back cleanly to vanilla Terraria audio.
+[/list]
+
+[h2]License & Attribution[/h2]
+Original code & docs: [b]GPL-3.0-only[/b] (LICENSE.txt, THIRD_PARTY_NOTICES.md). Noita © Nolla Games; local runtime loading does not imply endorsement.
+FMOD Studio by Firelight Technologies Pty Ltd.

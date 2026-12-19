@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "recipes": [
+    {
+      "id": "wand_craft_apprentice",
+      "minTier": 0,
+      "level": 1,
+      "actionsPerRound": 1,
+      "shuffle": false,
+      "capacity": 3,
+      "fireRateWait": 10,
+      "reloadTime": 30,
+      "manaMax": 120,
+      "manaChargeSpeed": 35,
+      "spreadDegrees": 0,
+      "speedMultiplier": 1.0,
+      "valueCopper": 2500,
+      "spells": [
+        "LIGHT_BULLET"
+      ],
+      "noteZh": "入门非乱序三槽法杖，预装 1 张火花弹，夜晚拾取坠落之星即可在工作台制作。",
+      "noteEn": "Reliable 3-slot non-shuffle starter wand preloaded with Spark Bolt, craftable at a Work Bench on your first night.",
+      "recipe": {
+        "station": "WorkBenches",
+        "ingredients": [
+          { "item": "Wood", "stack": 15 },
+          { "item": "FallenStar", "stack": 1 },
+          { "item": "Gel", "stack": 5 }
+        ]
+      }
+    },
+    {
+      "id": "wand_craft_obsidian",
+      "minTier": 2,
+      "level": 2,
+      "actionsPerRound": 1,
+      "shuffle": false,
+      "capacity": 6,
+      "fireRateWait": 7,
+      "reloadTime": 24,
+      "manaMax": 260,
+      "manaChargeSpeed": 75,
+      "spreadDegrees": 0,
+      "speedMultiplier": 1.05,
+      "valueCopper": 10000,
+      "spells": [],
+      "noteZh": "击败邪恶群系 Boss 后可制的六槽非乱序空法杖，适合自行编排肉山前触发连发构筑。",
+      "noteEn": "6-slot non-shuffle empty wand unlocked after an evil biome boss, ready for custom early trigger and rapid-fire builds.",
+      "recipe": {
+        "station": "Anvils",
+        "ingredients": [
+          { "item": "Obsidian", "stack": 20 },
+          { "item": "FallenStar", "stack": 4 }
+        ]
+      }
+    },
+    {
+      "id": "wand_craft_crystal",
+      "minTier": 4,
+      "level": 4,
+      "actionsPerRound": 1,
+      "shuffle": false,
+      "capacity": 10,
+      "fireRateWait": 4,
+      "reloadTime": 18,
+      "manaMax": 520,
+      "manaChargeSpeed": 160,
+      "spreadDegrees": 0,
+      "speedMultiplier": 1.1,
+      "valueCopper": 75000,
+      "spells": [],
+      "noteZh": "困难模式初入即可在秘银或山铜砧合成的十槽非乱序空水晶法杖。",
+      "noteEn": "10-slot non-shuffle empty crystal wand craftable in early Hardmode at a Mythril or Orichalcum Anvil.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          { "item": "CrystalShard", "stack": 12 },
+          { "item": "SoulofLight", "stack": 4 },
+          { "item": "SoulofNight", "stack": 4 }
+        ]
+      }
+    },
+    {
+      "id": "wand_craft_verdant",
+      "minTier": 6,
+      "level": 5,
+      "actionsPerRound": 1,
+      "shuffle": false,
+      "capacity": 16,
+      "fireRateWait": 1,
+      "reloadTime": 12,
+      "manaMax": 850,
+      "manaChargeSpeed": 280,
+      "spreadDegrees": -1,
+      "speedMultiplier": 1.15,
+      "valueCopper": 200000,
+      "spells": [],
+      "noteZh": "击败世纪之花后合成的十六槽高回蓝非乱序空法杖。",
+      "noteEn": "16-slot high-recharge non-shuffle empty wand unlocked after Plantera.",
+      "recipe": {
+        "station": "MythrilAnvil",
+        "ingredients": [
+          { "item": "HallowedBar", "stack": 8 },
+          { "item": "ChlorophyteBar", "stack": 8 }
+        ]
+      }
+    },
+    {
+      "id": "wand_craft_luminite",
+      "minTier": 8,
+      "level": 10,
+      "actionsPerRound": 1,
+      "shuffle": false,
+      "capacity": 22,
+      "fireRateWait": -3,
+      "reloadTime": 6,
+      "manaMax": 1400,
+      "manaChargeSpeed": 500,
+      "spreadDegrees": -2,
+      "speedMultiplier": 1.2,
+      "valueCopper": 400000,
+      "spells": [],
+      "noteZh": "击败月亮领主后在远古操纵机锻造的二十二槽毕业非乱序空法杖。",
+      "noteEn": "22-slot endgame non-shuffle empty wand forged at the Ancient Manipulator after defeating the Moon Lord.",
+      "recipe": {
+        "station": "LunarCraftingStation",
+        "ingredients": [
+          { "item": "LunarBar", "stack": 10 }
+        ]
+      }
+    }
+  ],
+  "shops": [
+    {
+      "shopNpc": "Merchant",
+      "sourceId": "shop_merchant",
+      "tiers": [
+        { "minTier": 0, "level": 1, "better": false, "priceCopper": 10000, "spells": [ "LIGHT_BULLET" ] },
+        { "minTier": 1, "level": 2, "better": false, "priceCopper": 25000, "spells": [] },
+        { "minTier": 2, "level": 2, "better": true, "priceCopper": 40000, "spells": [] },
+        { "minTier": 3, "level": 3, "better": true, "priceCopper": 60000, "spells": [] }
+      ]
+    },
+    {
+      "shopNpc": "Demolitionist",
+      "sourceId": "shop_demolitionist",
+      "tiers": [
+        { "minTier": 1, "level": 2, "better": false, "priceCopper": 30000, "spells": [] },
+        { "minTier": 3, "level": 3, "better": true, "priceCopper": 65000, "spells": [] }
+      ]
+    },
+    {
+      "shopNpc": "Wizard",
+      "sourceId": "shop_wizard",
+      "tiers": [
+        { "minTier": 4, "level": 4, "better": true, "priceCopper": 150000, "spells": [] },
+        { "minTier": 5, "level": 5, "better": true, "priceCopper": 250000, "spells": [] },
+        { "minTier": 6, "level": 6, "better": true, "priceCopper": 400000, "spells": [] },
+        { "minTier": 8, "level": 10, "better": false, "priceCopper": 750000, "spells": [] }
+      ]
+    },
+    {
+      "shopNpc": "Steampunker",
+      "sourceId": "shop_steampunker",
+      "tiers": [
+        { "minTier": 5, "level": 5, "better": true, "priceCopper": 280000, "spells": [] },
+        { "minTier": 7, "level": 6, "better": true, "priceCopper": 450000, "spells": [] }
+      ]
+    }
+  ]
+}

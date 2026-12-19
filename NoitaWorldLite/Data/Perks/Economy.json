@@ -1,0 +1,8 @@
+[
+  { "Id": "EXTRA_MONEY",            "Carrier": "accessory", "Tier": 1, "Ingredient": "GoldCoin",  "Count": 6, "Station": "Anvils" },
+  { "Id": "EXTRA_MONEY_TRICK_KILL", "Carrier": "accessory", "Tier": 2, "Ingredient": "DartTrap",  "Count": 3, "Station": "Anvils" },
+  { "Id": "GOLD_IS_FOREVER",        "Carrier": "accessory", "Tier": 2, "Ingredient": "GoldBar",   "Count": 10, "Station": "Anvils" },
+  { "Id": "TRICK_BLOOD_MONEY",      "Carrier": "accessory", "Tier": 2, "Ingredient": "LifeCrystal", "Count": 2, "Station": "Anvils" },
+  { "Id": "EXPLODING_GOLD",         "Carrier": "accessory", "Tier": 2, "Ingredient": "Bomb",      "Count": 30, "Station": "Anvils" },
+  { "Id": "ATTRACT_ITEMS",          "Carrier": "accessory", "Tier": 1, "Ingredient": "FallenStar","Count": 10, "Station": "Anvils" }
+]
