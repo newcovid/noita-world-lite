@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.6.8
+
+- Magic Storage, Master-mode boss summons, layered lighting, multiplayer wand editing, and teleport spell fixes: fixed Magic Storage exact wand and powder-pouch withdrawal matching and added bypass-deposit guards plus self-healing recovery for trapped managed flasks; added a clean `data.wak`-only Master-mode fallback when optional Nightmare scripts are absent and hardened multiplayer boss summon request timeouts and lifecycle cleanup; preserved additive and straight-alpha projectile glow (including modded weapons such as SHPC) under layered foreground lighting; eliminated multiplayer Wand UI spell-edit main-thread stutter with asynchronous custody checkpoints and dirty-slot synchronization; and fixed Small Teleport Bolt and sibling teleport spells to preserve impact-velocity wall/ceiling backoff, stay within playable world bounds, and synchronize reliably in multiplayer. Keeps multiplayer protocol `219`.
+
 ## 0.6.7
 
 - Updated to multiplayer protocol `219`: integrated Terraria's built-in DPS Meter across singleplayer and dedicated-server multiplayer; added dedicated `NoitaEat` (`G`) keybind, mushroom ingestion (Terraria mushrooms / Quick Heal and Noita fungal bodies), and the 90% non-`FOOD_CLOCK` food satiety cap; enabled pickaxe/drill corpse clearing and added `CorpseDespawnSeconds` (default `120s`) and `GroundSpriteDespawnSeconds` (default `60s`) server settings (preserving natural vegetation, raised minions, and telekinesis-held corpses); hardened projectile death and terrain-cut hooks to eliminate ground-lingering projectiles; and eliminated Magic Storage and vanilla chest managed-potion deposit hitches with journal-authoritative reconciliation and non-blocking background saves.
