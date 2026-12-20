@@ -12,14 +12,13 @@ using Terraria.UI;
 namespace NoitaWorld.Content.UI;
 
 /// <summary>
-/// Discovers active third-party mod UI panels and modal states via cached soft reflection
-/// so automatic wand layout avoids covering them without taking hard mod dependencies.
+/// Discovers active third-party mod UI panels and modal states via explicit, visibility-verified
+/// soft reflection so automatic wand layout avoids covering open panels without false positives
+/// from permanently mounted inactive <see cref="UIState"/> trees.
 /// </summary>
 internal static class ExternalUiObserver
 {
 	internal readonly record struct Observation(IReadOnlyList<UiRect> Obstacles, bool ModalOpen);
-
-	private sealed record UiSource(string ModName, Func<UserInterface> Getter);
 
 	private sealed record CalamityMeterSpec(
 		PropertyInfo PosX,
@@ -32,8 +31,6 @@ internal static class ExternalUiObserver
 		FieldInfo EnabledField);
 
 	private static readonly List<UiRect> ObstaclesBuffer = new();
-	private static readonly List<UiSource> UiSources = new();
-	private static readonly HashSet<UserInterface> SeenUis = new();
 	private static readonly List<CalamityMeterSpec> CalamityMeters = new();
 
 	private static int _cachedModCount = -1;
@@ -41,14 +38,32 @@ internal static class ExternalUiObserver
 	private static ModConfig _calamityConfig;
 	private static bool _calamityChecked;
 	private static bool _calamityReflectionIncomplete;
+
 	private static Mod _calamityOverhaulMod;
-	private static bool _calamityOverhaulChecked;
+
+	private static Mod _magicStorageMod;
+	private static FieldInfo _magicStorageUiField;
+	private static bool _magicStorageChecked;
+
+	private static Mod _recipeBrowserMod;
+	private static FieldInfo _recipeBrowserUiInstanceField;
+	private static PropertyInfo _recipeBrowserShowProp;
+	private static FieldInfo _recipeBrowserShowField;
+	private static FieldInfo _recipeBrowserMainPanelField;
+	private static PropertyInfo _recipeBrowserShowFavProp;
+	private static FieldInfo _recipeBrowserShowFavField;
+	private static FieldInfo _recipeBrowserFavPanelField;
+	private static bool _recipeBrowserChecked;
+
+	private static Mod _bossChecklistMod;
+	private static Func<object> _bossLogUiGetter;
+	private static PropertyInfo _bossLogVisibleProp;
+	private static FieldInfo _bossLogVisibleField;
+	private static bool _bossChecklistChecked;
 
 	internal static void Unload()
 	{
 		ObstaclesBuffer.Clear();
-		UiSources.Clear();
-		SeenUis.Clear();
 		CalamityMeters.Clear();
 		_cachedModCount = -1;
 		_calamityMod = null;
@@ -56,7 +71,26 @@ internal static class ExternalUiObserver
 		_calamityChecked = false;
 		_calamityReflectionIncomplete = false;
 		_calamityOverhaulMod = null;
-		_calamityOverhaulChecked = false;
+
+		_magicStorageMod = null;
+		_magicStorageUiField = null;
+		_magicStorageChecked = false;
+
+		_recipeBrowserMod = null;
+		_recipeBrowserUiInstanceField = null;
+		_recipeBrowserShowProp = null;
+		_recipeBrowserShowField = null;
+		_recipeBrowserMainPanelField = null;
+		_recipeBrowserShowFavProp = null;
+		_recipeBrowserShowFavField = null;
+		_recipeBrowserFavPanelField = null;
+		_recipeBrowserChecked = false;
+
+		_bossChecklistMod = null;
+		_bossLogUiGetter = null;
+		_bossLogVisibleProp = null;
+		_bossLogVisibleField = null;
+		_bossChecklistChecked = false;
 	}
 
 	internal static Observation Observe()
@@ -73,34 +107,10 @@ internal static class ExternalUiObserver
 		bool modalOpen = false;
 		try {
 			EnsureCache();
-			SeenUis.Clear();
-			for (int i = 0; i < UiSources.Count; i++) {
-				UiSource src = UiSources[i];
-				UserInterface ui;
-				try {
-					ui = src.Getter();
-				}
-				catch {
-					continue;
-				}
-				if (ui == null || !SeenUis.Add(ui))
-					continue;
-				UIState state = ui.CurrentState;
-				if (state == null || state.GetType().Assembly == typeof(WandEditor).Assembly)
-					continue;
-
-				int beforeCount = ObstaclesBuffer.Count;
-				CollectElementBounds(state, screenW, screenH, ObstaclesBuffer, depth: 0);
-
-				if (string.Equals(src.ModName, "CalamityOverhaul", StringComparison.Ordinal)) {
-					if (IsLargeModalPanel(state, ObstaclesBuffer, beforeCount, screenW, screenH))
-						modalOpen = true;
-				}
-			}
-
+			CollectMagicStorageObstacles(screenW, screenH, ObstaclesBuffer);
+			CollectRecipeBrowserObstacles(screenW, screenH, ObstaclesBuffer);
 			CollectCalamityMeters(screenW, screenH, ObstaclesBuffer);
-			if (!modalOpen)
-				modalOpen = DetectCalamityOverhaulCustomModal(screenW, screenH);
+			modalOpen = DetectBossChecklistModal() || DetectCalamityOverhaulCustomModal(screenW, screenH);
 		}
 		catch {
 			// Silent fallback: external UI reflection failures must never break local rendering.
@@ -115,142 +125,127 @@ internal static class ExternalUiObserver
 		if (mods == null || _cachedModCount == mods.Length)
 			return;
 
-		UiSources.Clear();
-		CalamityMeters.Clear();
-		_calamityMod = null;
-		_calamityConfig = null;
-		_calamityChecked = false;
-		_calamityReflectionIncomplete = false;
-		_calamityOverhaulMod = null;
-		_calamityOverhaulChecked = false;
+		Unload();
 		_cachedModCount = mods.Length;
 
 		foreach (Mod mod in mods) {
-			if (mod == null || mod.Name is "ModLoader" or "NoitaWorldLite")
+			if (mod == null)
 				continue;
-			if (string.Equals(mod.Name, "CalamityMod", StringComparison.Ordinal))
-				_calamityMod = mod;
-			else if (string.Equals(mod.Name, "CalamityOverhaul", StringComparison.Ordinal))
-				_calamityOverhaulMod = mod;
-
-			DiscoverModUiSources(mod);
-		}
-	}
-
-	private static void DiscoverModUiSources(Mod mod)
-	{
-		try {
-			ExtractMemberUiSources(mod.Name, mod.GetType(), mod);
-			foreach (ModSystem system in mod.GetContent<ModSystem>()) {
-				if (system != null)
-					ExtractMemberUiSources(mod.Name, system.GetType(), system);
-			}
-			Assembly asm = mod.Code;
-			if (asm == null)
-				return;
-			Type[] types;
-			try {
-				types = asm.GetTypes();
-			}
-			catch (ReflectionTypeLoadException ex) {
-				types = ex.Types;
-			}
-			if (types == null)
-				return;
-			foreach (Type t in types) {
-				if (t == null || t.IsGenericTypeDefinition)
-					continue;
-				if (typeof(Mod).IsAssignableFrom(t) || typeof(ModSystem).IsAssignableFrom(t))
-					continue;
-				ExtractMemberUiSources(mod.Name, t, instance: null);
-			}
-		}
-		catch {
-			// Ignore reflection failures for individual mods.
-		}
-	}
-
-	private static void ExtractMemberUiSources(string modName, Type type, object instance)
-	{
-		const BindingFlags InstanceFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-		const BindingFlags StaticFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
-
-		for (Type cur = type; cur != null && cur != typeof(object) && cur != typeof(ModSystem) && cur != typeof(Mod); cur = cur.BaseType) {
-			BindingFlags flags = instance != null ? InstanceFlags | StaticFlags : StaticFlags;
-			foreach (FieldInfo f in cur.GetFields(flags)) {
-				if (!f.IsStatic && instance == null)
-					continue;
-				object target = f.IsStatic ? null : instance;
-				if (typeof(UserInterface).IsAssignableFrom(f.FieldType)) {
-					FieldInfo captured = f;
-					UiSources.Add(new UiSource(modName, () => captured.GetValue(target) as UserInterface));
-				}
-				else if (typeof(IEnumerable).IsAssignableFrom(f.FieldType) && f.FieldType != typeof(string) &&
-					IsUserInterfaceCollectionType(f.FieldType)) {
-					FieldInfo captured = f;
-					AddEnumerableSource(modName, () => captured.GetValue(target) as IEnumerable);
-				}
-			}
-			foreach (PropertyInfo p in cur.GetProperties(flags)) {
-				if (p.GetIndexParameters().Length != 0 || !p.CanRead)
-					continue;
-				MethodInfo getter = p.GetGetMethod(nonPublic: true);
-				if (getter == null || (!getter.IsStatic && instance == null))
-					continue;
-				object target = getter.IsStatic ? null : instance;
-				if (typeof(UserInterface).IsAssignableFrom(p.PropertyType)) {
-					PropertyInfo captured = p;
-					UiSources.Add(new UiSource(modName, () => captured.GetValue(target) as UserInterface));
-				}
-				else if (typeof(IEnumerable).IsAssignableFrom(p.PropertyType) && p.PropertyType != typeof(string) &&
-					IsUserInterfaceCollectionType(p.PropertyType)) {
-					PropertyInfo captured = p;
-					AddEnumerableSource(modName, () => captured.GetValue(target) as IEnumerable);
-				}
+			switch (mod.Name) {
+				case "CalamityMod":
+					_calamityMod = mod;
+					break;
+				case "CalamityOverhaul":
+					_calamityOverhaulMod = mod;
+					break;
+				case "MagicStorage":
+					_magicStorageMod = mod;
+					break;
+				case "RecipeBrowser":
+					_recipeBrowserMod = mod;
+					break;
+				case "BossChecklist":
+					_bossChecklistMod = mod;
+					break;
 			}
 		}
 	}
 
-	private static bool IsUserInterfaceCollectionType(Type t)
+	private static void CollectMagicStorageObstacles(int screenW, int screenH, List<UiRect> dest)
 	{
-		if (t.IsArray)
-			return typeof(UserInterface).IsAssignableFrom(t.GetElementType());
-		if (!t.IsGenericType)
+		if (_magicStorageMod == null || !Main.playerInventory)
+			return;
+		if (!_magicStorageChecked) {
+			_magicStorageChecked = true;
+			Type magicUi = _magicStorageMod.Code?.GetType("MagicStorage.Common.Systems.MagicUI");
+			_magicStorageUiField = magicUi?.GetField("uiInterface", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+		}
+		if (_magicStorageUiField?.GetValue(null) is UserInterface { CurrentState: { } activeState })
+			CollectElementBounds(activeState, screenW, screenH, dest, depth: 0);
+	}
+
+	private static void CollectRecipeBrowserObstacles(int screenW, int screenH, List<UiRect> dest)
+	{
+		if (_recipeBrowserMod == null)
+			return;
+		if (!_recipeBrowserChecked) {
+			_recipeBrowserChecked = true;
+			const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+			Type rbUi = _recipeBrowserMod.Code?.GetType("RecipeBrowser.RecipeBrowserUI");
+			if (rbUi != null) {
+				_recipeBrowserUiInstanceField = rbUi.GetField("instance", Flags);
+				_recipeBrowserShowProp = rbUi.GetProperty("ShowRecipeBrowser", Flags);
+				_recipeBrowserShowField = rbUi.GetField("showRecipeBrowser", Flags);
+				_recipeBrowserMainPanelField = rbUi.GetField("mainPanel", Flags);
+				_recipeBrowserShowFavProp = rbUi.GetProperty("ShowFavoritePanel", Flags);
+				_recipeBrowserShowFavField = rbUi.GetField("showFavoritePanel", Flags);
+				_recipeBrowserFavPanelField = rbUi.GetField("favoritePanel", Flags);
+			}
+		}
+		object instance = _recipeBrowserUiInstanceField?.GetValue(null);
+		if (instance == null)
+			return;
+
+		if (ReadBool(_recipeBrowserShowProp, _recipeBrowserShowField, instance) &&
+			_recipeBrowserMainPanelField?.GetValue(instance) is UIElement mainPanel)
+			AddElementRect(mainPanel, screenW, screenH, dest);
+
+		if (Main.playerInventory &&
+			ReadBool(_recipeBrowserShowFavProp, _recipeBrowserShowFavField, instance) &&
+			_recipeBrowserFavPanelField?.GetValue(instance) is UIElement favPanel)
+			AddElementRect(favPanel, screenW, screenH, dest);
+	}
+
+	private static bool DetectBossChecklistModal()
+	{
+		if (_bossChecklistMod == null)
 			return false;
-		foreach (Type arg in t.GetGenericArguments()) {
-			if (typeof(UserInterface).IsAssignableFrom(arg))
-				return true;
+		if (!_bossChecklistChecked) {
+			_bossChecklistChecked = true;
+			const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+			Type logType = _bossChecklistMod.Code?.GetType("BossChecklist.BossLogUI");
+			if (logType != null) {
+				_bossLogVisibleProp = logType.GetProperty("BossLogVisible", Flags);
+				_bossLogVisibleField = logType.GetField("bossLogVisible", Flags);
+				foreach (ModSystem sys in _bossChecklistMod.GetContent<ModSystem>()) {
+					if (sys == null)
+						continue;
+					foreach (FieldInfo f in sys.GetType().GetFields(Flags)) {
+						if (logType.IsAssignableFrom(f.FieldType)) {
+							FieldInfo capturedField = f;
+							object target = f.IsStatic ? null : sys;
+							_bossLogUiGetter = () => capturedField.GetValue(target);
+							break;
+						}
+					}
+					if (_bossLogUiGetter != null)
+						break;
+				}
+			}
 		}
+		object logUi = _bossLogUiGetter?.Invoke();
+		return logUi != null && ReadBool(_bossLogVisibleProp, _bossLogVisibleField, logUi);
+	}
+
+	private static bool ReadBool(PropertyInfo prop, FieldInfo field, object target)
+	{
+		if (prop != null && prop.PropertyType == typeof(bool) && prop.GetValue(target) is bool pb)
+			return pb;
+		if (field != null && field.FieldType == typeof(bool) && field.GetValue(target) is bool fb)
+			return fb;
 		return false;
 	}
 
-	private static void AddEnumerableSource(string modName, Func<IEnumerable> getCollection)
+	private static void AddElementRect(UIElement element, int screenW, int screenH, List<UiRect> dest)
 	{
-		// Probe once to avoid registering unused collections; dynamically iterate up to a bounded count.
-		UiSources.Add(new UiSource(modName, () => null));
-		UiSources.RemoveAt(UiSources.Count - 1);
-		for (int idx = 0; idx < 4; idx++) {
-			int capturedIdx = idx;
-			UiSources.Add(new UiSource(modName, () => {
-				IEnumerable col = getCollection();
-				if (col == null)
-					return null;
-				int i = 0;
-				foreach (object item in col) {
-					if (item is UserInterface ui) {
-						if (i == capturedIdx)
-							return ui;
-						i++;
-					}
-					else if (item is DictionaryEntry entry && entry.Value is UserInterface dui) {
-						if (i == capturedIdx)
-							return dui;
-						i++;
-					}
-				}
-				return null;
-			}));
-		}
+		Rectangle rect = element.GetDimensions().ToRectangle();
+		if (rect.Width < 16 || rect.Height < 16)
+			return;
+		if (rect.Right <= 0 || rect.Bottom <= 0 || rect.X >= screenW || rect.Y >= screenH)
+			return;
+		if (rect.Width >= 0.90f * screenW && rect.Height >= 0.90f * screenH)
+			return;
+		dest.Add(new UiRect(rect.X, rect.Y, rect.Width, rect.Height));
 	}
 
 	private static void CollectElementBounds(UIElement element, int screenW, int screenH, List<UiRect> dest, int depth)
@@ -264,26 +259,7 @@ internal static class ExternalUiObserver
 				CollectElementBounds(child, screenW, screenH, dest, depth + 1);
 			return;
 		}
-		Rectangle rect = dims.ToRectangle();
-		if (rect.Width < 16 || rect.Height < 16)
-			return;
-		if (rect.Right <= 0 || rect.Bottom <= 0 || rect.X >= screenW || rect.Y >= screenH)
-			return;
-		dest.Add(new UiRect(rect.X, rect.Y, rect.Width, rect.Height));
-	}
-
-	private static bool IsLargeModalPanel(UIState state, List<UiRect> obstacles, int startIndex, int screenW, int screenH)
-	{
-		for (int i = startIndex; i < obstacles.Count; i++) {
-			UiRect r = obstacles[i];
-			if (r.W >= 0.35f * screenW && r.H >= 0.35f * screenH)
-				return true;
-		}
-		CalculatedStyle dims = state.GetDimensions();
-		if (dims.Width >= 0.35f * screenW && dims.Height >= 0.35f * screenH &&
-			!(dims.Width >= 0.90f * screenW && dims.Height >= 0.90f * screenH))
-			return true;
-		return false;
+		AddElementRect(element, screenW, screenH, dest);
 	}
 
 	private static void CollectCalamityMeters(int screenW, int screenH, List<UiRect> dest)
@@ -409,8 +385,6 @@ internal static class ExternalUiObserver
 	{
 		if (_calamityOverhaulMod == null)
 			return false;
-		if (!_calamityOverhaulChecked)
-			_calamityOverhaulChecked = true;
 		try {
 			foreach (ModSystem system in _calamityOverhaulMod.GetContent<ModSystem>()) {
 				if (system == null)

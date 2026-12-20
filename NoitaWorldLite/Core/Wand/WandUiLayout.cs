@@ -242,11 +242,11 @@ public static class WandUiLayout
 		return ComputeAutoOpen(input);
 	}
 
-	private static List<UiRect> BuildObstacles(WandUiInput input, bool open)
+	private static List<UiRect> BuildObstacles(WandUiInput input, bool open, bool includeExtraObstacles = true)
 	{
 		var clear = (open ? TerrariaOpen(input.ScreenW, input.ScreenH, input.ChestOpen) : TerrariaClosed(input.ScreenW, input.ScreenH))
 			.Select(t => t.Rect).ToList();
-		if (input.ExtraObstacles != null) {
+		if (includeExtraObstacles && input.ExtraObstacles != null) {
 			for (int i = 0; i < input.ExtraObstacles.Count; i++)
 				clear.Add(input.ExtraObstacles[i]);
 		}
@@ -274,14 +274,27 @@ public static class WandUiLayout
 			r.QuickBoxes.AddRange(Boxes(ax, ay, wands, perRow));
 			return Clear(input, r, null, allowBottomMargin: false) ? r : new WandUiLayoutResult();
 		}
-		List<UiRect> clear = BuildObstacles(input, open: false);
-		WandUiLayoutResult best = null;
-		foreach (int x in new[] { Left, ClosedLeft }) {
-			WandUiLayoutResult r = TopRows(input, false, new Column(x, Top, y => input.ScreenW - (y < TopBand ? 330 : RightReserve)));
-			if (r != null && Clear(input, r, clear) && (best == null || r.QuickBar.H < best.QuickBar.H))
-				best = r;
+
+		WandUiLayoutResult SolveClosed(bool includeExtra)
+		{
+			List<UiRect> clear = BuildObstacles(input, open: false, includeExtraObstacles: includeExtra);
+			foreach (int rowY in new[] { Top, TopBand + Pad }) {
+				WandUiLayoutResult best = null;
+				foreach (int x in new[] { Left, ClosedLeft }) {
+					WandUiLayoutResult r = TopRows(input, false, new Column(x, rowY, y => input.ScreenW - (y < TopBand ? 330 : RightReserve)));
+					if (r != null && Clear(input, r, clear) && (best == null || r.QuickBar.H < best.QuickBar.H))
+						best = r;
+				}
+				if (best != null)
+					return best;
+			}
+			return null;
 		}
-		return best ?? new WandUiLayoutResult();
+
+		bool hasExtra = input.ExtraObstacles is { Count: > 0 };
+		return SolveClosed(includeExtra: true)
+			?? (hasExtra ? SolveClosed(includeExtra: false) : null)
+			?? new WandUiLayoutResult();
 	}
 
 	private static WandUiLayoutResult ComputeCollapsed(WandUiInput input)
@@ -313,14 +326,28 @@ public static class WandUiLayout
 			return Clear(input, r, null, allowBottomMargin: false) ? r : new WandUiLayoutResult { PanelMode = WandPanelMode.Collapsed };
 		}
 
-		List<UiRect> clear = BuildObstacles(input, open: true);
 		int low = LowTop(input.ChestOpen);
-		foreach (var (cx, cy) in new[] { (Left, Top), (Left, TopBand + Pad), (LowLeft, low), (ClosedLeft, Top) }) {
+		(int X, int Y)[] candidates = [(Left, Top), (Left, TopBand + Pad), (LowLeft, low), (ClosedLeft, Top)];
+		List<UiRect> clear = BuildObstacles(input, open: true, includeExtraObstacles: true);
+		foreach (var (cx, cy) in candidates) {
 			WandUiLayoutResult r = MakeBadge(cx, cy);
 			if (Clear(input, r, clear))
 				return r;
 		}
-		return new WandUiLayoutResult { PanelMode = WandPanelMode.Collapsed };
+		if (input.ExtraObstacles is { Count: > 0 }) {
+			List<UiRect> vanillaClear = BuildObstacles(input, open: true, includeExtraObstacles: false);
+			foreach (var (cx, cy) in candidates) {
+				WandUiLayoutResult r = MakeBadge(cx, cy);
+				if (Clear(input, r, vanillaClear))
+					return r;
+			}
+		}
+		int fx = Math.Clamp(Left, Pad, Math.Max(Pad, input.ScreenW - badgeW - Pad));
+		int fy = Math.Clamp(Top, Pad, Math.Max(Pad, input.ScreenH - badgeH - Pad));
+		WandUiLayoutResult fallback = MakeBadge(fx, fy);
+		return Clear(input, fallback, null, allowBottomMargin: false)
+			? fallback
+			: new WandUiLayoutResult { PanelMode = WandPanelMode.Collapsed };
 	}
 
 	private static int MinCardWidth(WandUiInput input)
@@ -397,7 +424,20 @@ public static class WandUiLayout
 
 	private static WandUiLayoutResult ComputeAutoOpen(WandUiInput input)
 	{
-		List<UiRect> clear = BuildObstacles(input, open: true);
+		WandUiLayoutResult primary = ComputeAutoOpenCore(input, includeExtraObstacles: true);
+		if (input.ExtraObstacles is { Count: > 0 } &&
+			(primary.QuickBoxes.Count == 0 || (!input.HidePanels && primary.Panels.Count == 0))) {
+			WandUiLayoutResult fallback = ComputeAutoOpenCore(input, includeExtraObstacles: false);
+			if (fallback.Panels.Count > primary.Panels.Count ||
+				(fallback.Panels.Count == primary.Panels.Count && fallback.QuickBoxes.Count > primary.QuickBoxes.Count))
+				return fallback;
+		}
+		return primary;
+	}
+
+	private static WandUiLayoutResult ComputeAutoOpenCore(WandUiInput input, bool includeExtraObstacles)
+	{
+		List<UiRect> clear = BuildObstacles(input, open: true, includeExtraObstacles: includeExtraObstacles);
 		var tops = new List<Column>();
 		int full = input.ScreenW - RightReserve;
 		tops.Add(new Column(Left, Math.Max(Top, input.TextLine), y => RightLimit(input.ScreenW, y)));

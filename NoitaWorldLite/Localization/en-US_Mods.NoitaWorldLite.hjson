@@ -13,7 +13,7 @@ Items: {
 		Tooltip:
 			'''
 			A sand-worn stone carved with many legs.
-			Summons the Pyramid Boss on the Desert surface after any mechanical boss.
+			Summons the Pyramid Boss on the Desert surface after Skeletron.
 			'''
 	}
 
@@ -40,7 +40,7 @@ Items: {
 		Tooltip:
 			'''
 			A deep-carved mark that answers only to wands.
-			Summons the Wand Connoisseur in Corruption or Crimson caverns after Plantera.
+			Summons the Wand Connoisseur in Corruption or Crimson caverns after any mechanical boss.
 			'''
 	}
 

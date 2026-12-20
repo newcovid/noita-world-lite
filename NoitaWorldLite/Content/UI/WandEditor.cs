@@ -78,11 +78,47 @@ public sealed class WandEditor : ModSystem
 			HandleToggleTrigger();
 	}
 
+	private static bool HasHotbarWand(Player p)
+	{
+		if (p?.inventory == null)
+			return false;
+		for (int i = 0; i < 10 && i < p.inventory.Length; i++) {
+			if (p.inventory[i]?.ModItem is NoitaWand)
+				return true;
+		}
+		return false;
+	}
+
+	private static bool HasBackpackWand(Player p)
+	{
+		if (Main.mouseItem?.ModItem is NoitaWand)
+			return true;
+		if (p?.inventory == null)
+			return false;
+		for (int i = 10; i < 50 && i < p.inventory.Length; i++) {
+			if (p.inventory[i]?.ModItem is NoitaWand)
+				return true;
+		}
+		return false;
+	}
+
 	internal static void HandleToggleTrigger()
 	{
+		Player p = Main.LocalPlayer;
+		if (!HasHotbarWand(p)) {
+			if (Main.playerInventory) {
+				if (UiStateStorage.WandOpen.PanelMode != WandPanelMode.All)
+					UiStateStorage.SetWandOpenMode(WandPanelMode.All);
+				if (HasBackpackWand(p))
+					Main.NewText(Language.GetTextValue("Mods.NoitaWorldLite.FirstTip"), NoitaGui.Label);
+			}
+			return;
+		}
+
 		if (Main.playerInventory) {
+			bool singleCard = LastLayout is { PanelMode: WandPanelMode.All, Panels.Count: <= 1 };
 			WandPanelMode next = UiStateStorage.WandOpen.PanelMode switch {
-				WandPanelMode.All => WandPanelMode.HeldOnly,
+				WandPanelMode.All => singleCard ? WandPanelMode.Collapsed : WandPanelMode.HeldOnly,
 				WandPanelMode.HeldOnly => WandPanelMode.Collapsed,
 				_ => WandPanelMode.All,
 			};
@@ -282,7 +318,7 @@ public sealed class WandEditor : ModSystem
 		else
 			HandleClosedInteraction(p, mouse, pouchContainsMouse);
 
-		bool hidePanels = Main.hairWindow || Main.clothesWindow || WandCraftInput.PreviewOpen || Main.recBigList || (Main.CreativeMenu.Enabled && !Main.CreativeMenu.Blocked);
+		bool hidePanels = Main.InReforgeMenu || Main.hairWindow || Main.clothesWindow || WandCraftInput.PreviewOpen || Main.recBigList || (Main.CreativeMenu.Enabled && !Main.CreativeMenu.Blocked);
 		WandPanelMode panelMode = open ? UiStateStorage.WandOpen.PanelMode : WandPanelMode.All;
 		bool needStats = open && !hidePanels && panelMode != WandPanelMode.Collapsed;
 		var rows = DrawStatRows;
