@@ -124,7 +124,12 @@ public sealed class NoitaEffectsPlayer : ModPlayer
 	private bool HasProjectedTeleport(string effect) => HasPublished(effect) ||
 		Electric.HasEffect(TWorld.Instance?.PlayerEntityIfAny(Player), effect, includeHolderClocks: false);
 
-	public override void UpdateDead() => AdvanceDamageFlash(dead: true);
+	public override void UpdateDead()
+	{
+		AdvanceDamageFlash(dead: true);
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+			NativeStatuses.ClearDeadPlayer(Player);
+	}
 
 	private void AdvanceDamageFlash(bool dead)
 	{
@@ -555,7 +560,13 @@ public sealed class NoitaEffectsPlayer : ModPlayer
 		health.Base += MaxLifeDelta;
 	}
 
-	public override void OnRespawn() { Clear(); TWorld.Instance?.InvalidateHostActorRegistration(); }
+	public override void OnRespawn()
+	{
+		Clear();
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+			NativeStatuses.ClearDeadPlayer(Player);
+		TWorld.Instance?.InvalidateHostActorRegistration();
+	}
 
 	public override void OnEnterWorld() { Clear(); TWorld.Instance?.InvalidateHostActorRegistration(); }
 

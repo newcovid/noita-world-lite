@@ -176,7 +176,56 @@ public static class NativeStatuses
 	private static void Forget(Store table, NoitaEntity target)
 	{
 		if (table.Remove(target, out var states)) foreach (var state in states.Values) state.Close();
-		if (table == Official) NativeDamage.Forget(target);
+		if (table == Official) {
+			NativeDamage.Forget(target);
+			if (target is PlayerProxy or NpcProxy) {
+				ClearIgnition(target, discardBuffer: true);
+				StopFireEffectHolders(target);
+			}
+		}
+	}
+
+	private static void StopFireEffectHolders(NoitaEntity e)
+	{
+		if (e == null) return;
+		foreach (NoitaComponent c in e.ComponentsOf("GameEffectComponent"))
+			if (c.S("effect") == "ON_FIRE") c.Set("frames", 0);
+		foreach (NoitaEntity child in e.Children)
+			StopFireEffectHolders(child);
+	}
+
+	internal static void ClearDeadPlayer(Player player)
+	{
+		if (player == null) return;
+		var effects = player.GetModPlayer<NoitaEffectsPlayer>();
+		effects.ForgetEffect("ON_FIRE");
+		effects.ForgetEffect("POISON");
+		effects.ForgetEffect("RADIOACTIVE");
+		foreach (int b in new[] {
+			BuffID.OnFire, BuffID.OnFire3, BuffID.Burning,
+			ModContent.BuffType<NativeFireStatusBuff>(),
+			ModContent.BuffType<NativeStatusBuff>(),
+			ModContent.BuffType<NativeRadiationStatusBuff>(),
+		}) {
+			if (b > 0 && player.FindBuffIndex(b) is >= 0 and var idx)
+				player.DelBuff(idx);
+		}
+		if (TWorld.Instance?.PlayerEntityIfAny(player) is not { } proxy)
+			return;
+		Forget(Official, proxy);
+		ClearIgnition(proxy, discardBuffer: true);
+		var dm = Electric.DamageModelOf(proxy);
+		dm?.Set("mFireDurationFrames", 0);
+		dm?.Set("mFireProbability", 100);
+		dm?.Set("mFireTriedIgniting", false);
+		if (proxy.Children.Count > 0 && proxy.World is TWorld tw) {
+			for (int i = proxy.Children.Count - 1; i >= 0; i--) {
+				NoitaEntity child = proxy.Children[i];
+				if (child != null && child.First("GameEffectComponent", includeDisabled: true) != null)
+					tw.Unload(child);
+			}
+		}
+		CastCombatProfile.Invalidate(proxy);
 	}
 	private static readonly string[] FireFields = ["is_on_fire", "mIsOnFire", "mFireFramesLeft", "mFireDurationFrames",
 		"mFireProbability", "mFireDamageBuffered", "mFireDamageBufferedNextDeliveryFrame"];
@@ -263,11 +312,7 @@ public static class NativeStatuses
 			ClearIgnition(target);
 		}
 		if (target is PlayerProxy p) p.Player.GetModPlayer<NoitaEffectsPlayer>().ForgetEffect("ON_FIRE");
-		void Stop(NoitaEntity e) {
-			foreach (NoitaComponent c in e.ComponentsOf("GameEffectComponent")) if (c.S("effect") == "ON_FIRE") c.Set("frames", 0);
-			foreach (NoitaEntity child in e.Children) Stop(child);
-		}
-		if (target != null) Stop(target);
+		StopFireEffectHolders(target);
 	}
 	private static bool Effect(NoitaEntity e, string effect) => e switch {
 		PlayerProxy p => p.Player.GetModPlayer<NoitaEffectsPlayer>().Has(effect),
@@ -482,8 +527,17 @@ public static class NativeStatuses
 		}
 		s.FireHealth = StatusDamageRules.FireHealth(s.FireHealth, count, fire, liquid);
 		if (fire && dm.F("fire_damage_amount", .2f) != 0) {
-			// The damage model pass samples its own single-precision step delta.
-			float tickDamage = Math.Max(.8f, (float)NativeDamage.MaxHp(target)) * .02f * NoitaScale.EntityDelta;
+			// The damage model pass samples its own single-precision step delta. Non-native Terraria host NPCs cap ON_FIRE's
+			// max-HP basis so high-HP host bosses cannot be AFK-burned by % max HP.
+			bool hostOnlyNpc = target switch {
+				NpcProxy { Npc.ModNPC: not (global::NoitaWorld.Content.Creatures.NoitaCreature or global::NoitaWorld.Content.Creatures.PhysicsCreature) } => true,
+				CastActor actor => actor.Combat.Has(CastCombatProfile.Traits.Npc) &&
+					!actor.Combat.Has(CastCombatProfile.Traits.NativeNpc | CastCombatProfile.Traits.NativeMortal),
+				_ => false,
+			};
+			float rawMaxHp = (float)NativeDamage.MaxHp(target);
+			float effectiveMaxHp = hostOnlyNpc ? Math.Min(StatusDamageRules.HostNpcFireMaxHpCap, rawMaxHp) : rawMaxHp;
+			float tickDamage = Math.Max(.8f, effectiveMaxHp) * .02f * NoitaScale.EntityDelta;
 			s.FireDamage = (float)s.FireDamage + (target is PlayerProxy or CastActor { PlayerActor: true } ? tickDamage : tickDamage * 2);
 		}
 		var (protects, oiled) = target is CastActor sampled

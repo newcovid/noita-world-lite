@@ -38,8 +38,15 @@ public static class StatusDamageRules
 			: Math.Min(Math.Max(0, hp - floor), maxHp * (radioactiveAllergy ? .15 : .02));
 	}
 
+	/// <summary>Cap on non-native Terraria host NPC max HP (in Noita units, 1,500 Terraria HP -> 60 DPS) for ON_FIRE ticks so high-HP host bosses are not burned to death by percentage scaling.</summary>
+	public const float HostNpcFireMaxHpCap = 60f;
+
 	/// <summary>ON_FIRE's sampled fire: max(max_hp, 0.8) * .02 * dt, twice that for non-player entities.</summary>
-	public static double Fire(double maxHp, bool player, double dt) => Math.Max(.8, maxHp) * .02 * dt * (player ? 1 : 2);
+	public static double Fire(double maxHp, bool player, double dt, bool clampHostNpcMaxHp = false)
+	{
+		double effectiveMaxHp = clampHostNpcMaxHp ? Math.Min(HostNpcFireMaxHpCap, maxHp) : maxHp;
+		return Math.Max(.8, effectiveMaxHp) * .02 * dt * (player ? 1 : 2);
+	}
 
 	// The native pass selects the first enabled CharacterData. The fire worker adds these extents directly to the entity origin.
 	internal static (float Left, float Top, float Right, float Bottom) FireSampleBounds(NoitaEntity target)

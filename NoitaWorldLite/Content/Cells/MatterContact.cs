@@ -326,17 +326,24 @@ public sealed class MatterContact : ModSystem
 			return false;
 		NoitaMaterials r = MatterSystem.Rules;
 		Touched.Clear();
+		int fireWeight = 0;
 		for (int y = y0; y <= y1; y++) {
 			bool edgeRow = y == y0 || y == y1;
 			for (int x = x0; x <= x1; x += edgeRow || x == x0 || x + 1 >= x1 ? 1 : 2) {
 				ushort m = w.Get(x, y);
 				if (m == 0)
 					continue;
-				Touched.Add(r.EffectiveOf(m));
-				// fire that gives heat, or something burning (sparks are fire without heat: they don't ignite creatures)
-				if (hostIgnition && !hot && ((r.Table.Kind[m] == CellKind.Fire && r.TemperatureOfFire[m] > 0) || w.IsBurning(x, y))) {
-					hot = true;
-					Diagnose("ignited by " + r.Table.Name(m) + (w.IsBurning(x, y) ? " (burning)" : ""));
+				ushort effective = r.EffectiveOf(m);
+				Touched.Add(effective);
+				// Respect &: sparks already sampled by a burning body (chunk.Rest != 0) carry zero IgnitionWeight and must
+				// never re-ignite their own burning host in a perpetual loop.
+				if (hostIgnition && !hot) {
+					int slots = w.IgnitionWeight(x, y, effective, null, out int heat);
+					fireWeight += slots;
+					if (slots != 0 && fireWeight > 4 && heat > 0 && NoitaRandom.Range(ref w.DamageModelRandom, 0, 100) < heat) {
+						hot = true;
+						Diagnose("ignited by " + r.Table.Name(m) + (w.IsBurning(x, y) ? " (burning)" : ""));
+					}
 				}
 			}
 		}
@@ -372,7 +379,7 @@ public sealed class MatterContact : ModSystem
 						n.DelBuff(a);
 			}
 		}
-		else if (hot && proxy != null) {
+		else if (hot && proxy != null && (n == null || HasNativeLavaModel(n) || !(n.buffImmune[BuffID.OnFire] && n.buffImmune[BuffID.OnFire3]))) {
 			NativeStatuses.Apply(proxy, "ON_FIRE", 180, materialIgnition: true);
 		}
 		if (lava && p == null && !n.lavaWet && !HasNativeLavaModel(n))
