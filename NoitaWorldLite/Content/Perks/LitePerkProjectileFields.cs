@@ -27,7 +27,12 @@ public sealed partial class LitePerkPlayer
 	private float? _shieldEnergy;
 
 	public override void PostUpdate() => UpdateProjectilePerks();
-	public override void UpdateDead() => UpdateProjectilePerks();
+	public override void UpdateDead()
+	{
+		_equipped.Clear();
+		_activePerks.Clear();
+		UpdateProjectilePerks();
+	}
 	public override void SaveData(TagCompound tag) => SaveProjectilePerks(tag);
 	public override void LoadData(TagCompound tag) => LoadProjectilePerks(tag);
 

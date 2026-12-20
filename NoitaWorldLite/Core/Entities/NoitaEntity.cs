@@ -38,6 +38,7 @@ public class NoitaEntity
 		}
 	}
 	public int Id { get; internal set; }
+	internal short DpsOwnerSlot { get; set; } = -1;
 	internal long LiveSerial { get; set; }
 	internal bool RegisteredInWorld { get; set; }
 	public EntityWorld World { get; internal set; }

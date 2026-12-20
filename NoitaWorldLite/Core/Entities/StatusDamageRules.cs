@@ -29,22 +29,24 @@ public static class StatusDamageRules
 		return child.First("GameEffectComponent");
 	}
 
+	/// <summary>Cap on non-native Terraria host NPC max HP (in Noita units, 1,500 Terraria HP) for percentage-based status ticks (ON_FIRE, POISON, RADIOACTIVE, REGENERATION) so high-HP host bosses are not melted or massively healed by percentage scaling.</summary>
+	public const float HostNpcStatusMaxHpCap = 60f;
+	public const float HostNpcFireMaxHpCap = HostNpcStatusMaxHpCap;
+
 	/// <summary>Poison/radiation: every 90 frames, 2% max HP, stopping at 5%; radioactive allergy: 45, 15%, floor -1 HP.</summary>
-	public static double Poison(long frame, int entity, double hp, double maxHp, bool radioactiveAllergy = false)
+	public static double Poison(long frame, int entity, double hp, double maxHp, bool radioactiveAllergy = false, bool clampHostNpcMaxHp = false)
 	{
 		int interval = radioactiveAllergy ? 45 : 90;
 		double floor = radioactiveAllergy ? -1 : maxHp * .05;
+		double effectiveMaxHp = clampHostNpcMaxHp ? Math.Min(HostNpcStatusMaxHpCap, maxHp) : maxHp;
 		return hp <= floor || (frame + entity) % interval != 0 ? 0
-			: Math.Min(Math.Max(0, hp - floor), maxHp * (radioactiveAllergy ? .15 : .02));
+			: Math.Min(Math.Max(0, hp - floor), effectiveMaxHp * (radioactiveAllergy ? .15 : .02));
 	}
-
-	/// <summary>Cap on non-native Terraria host NPC max HP (in Noita units, 1,500 Terraria HP -> 60 DPS) for ON_FIRE ticks so high-HP host bosses are not burned to death by percentage scaling.</summary>
-	public const float HostNpcFireMaxHpCap = 60f;
 
 	/// <summary>ON_FIRE's sampled fire: max(max_hp, 0.8) * .02 * dt, twice that for non-player entities.</summary>
 	public static double Fire(double maxHp, bool player, double dt, bool clampHostNpcMaxHp = false)
 	{
-		double effectiveMaxHp = clampHostNpcMaxHp ? Math.Min(HostNpcFireMaxHpCap, maxHp) : maxHp;
+		double effectiveMaxHp = clampHostNpcMaxHp ? Math.Min(HostNpcStatusMaxHpCap, maxHp) : maxHp;
 		return Math.Max(.8, effectiveMaxHp) * .02 * dt * (player ? 1 : 2);
 	}
 

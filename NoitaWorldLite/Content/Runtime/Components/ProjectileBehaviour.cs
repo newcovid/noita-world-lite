@@ -353,7 +353,10 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 	{
 		_directShooter = known ?? World?.Get(id);
 		if (_directShooter is { } shooter) {
-			Shooter = shooter.First<ProjectileBehaviour>()?.Shooter ?? shooter;
+			Shooter = shooter.Root is PlayerProxy or CastActor { PlayerActor: true }
+				? shooter.Root
+				: shooter.Root.First<ProjectileBehaviour>(includeDisabled: true)?.Shooter ?? shooter;
+			Damage.InheritDpsOwner(Entity, shooter);
 			if (!Initialized && Age == 0 && Damage.StrengthOfHost(Shooter.Host) is var strength && strength != 1) HostileStrength = strength;
 		}
 	}
@@ -2018,7 +2021,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 				// The native pass launches independently of the final move's collision child.
 				LaunchRandomExplosionChild(world, file, Vel?.Velocity ?? Vector2.Zero);
 			else {
-				var child = world.Spawn(file, Entity.X, Entity.Y);
+				var child = world.Spawn(file, Entity.X, Entity.Y, spawned => Damage.InheritDpsOwner(spawned, Entity));
 				ElectricBoxTerminals.Link(Entity, file, child, ElectricBoxTerminals.Effect.ThunderBall, ElectricBoxTerminals.Effect.ThunderBurst);
 			}
 		}
@@ -2038,7 +2041,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 						// The native pass launches independently of the final move's collision child.
 						LaunchRandomExplosionChild(world, file, Vel?.Velocity ?? Vector2.Zero);
 					else {
-						var child = world.Spawn(file, Entity.X, Entity.Y);
+						var child = world.Spawn(file, Entity.X, Entity.Y, spawned => Damage.InheritDpsOwner(spawned, Entity));
 						ElectricBoxTerminals.Link(Entity, file, child, ElectricBoxTerminals.Effect.ThunderBall, ElectricBoxTerminals.Effect.ThunderBurst);
 					}
 				}

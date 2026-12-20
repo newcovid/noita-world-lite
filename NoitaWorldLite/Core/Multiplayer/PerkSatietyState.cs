@@ -10,6 +10,7 @@ internal readonly record struct PerkSatietyState(int Food, int DigestTicks, bool
 	internal const int Capacity = 60 * 60 * 6;
 	internal const int FoodClockStart = Capacity * 3 / 4;
 	internal const int NativeFoodCap = Capacity * 9 / 10;
+	internal const double TerrariaHoneySatietyMultiplier = 3.0;
 	private const int StockCapacity = 7500, SatietyPerCell = 6;
 	internal const int DigestDuration = 400;
 	internal const int NormalDigestDuration = 600;

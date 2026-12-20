@@ -1118,7 +1118,7 @@ public class NoitaCreature : ModNPC
 		Vector2 impulse = delta == Vector2.Zero ? Vector2.Zero : Vector2.Normalize(delta) * _worm.F("target_kill_ragdoll_force", 8);
 		float amount = _worm.F("bite_damage", 1) * Balance.NoitaDamageUnit;
 		foreach (var victim in victims)
-			Damage.Apply(victim, amount, Proxy, impulse, false, damageType: "melee",
+			Damage.Apply(victim, amount, Proxy, impulse, false, scaled: true, damageType: "melee",
 				blow: new Damage.Blow(impulse, 1, 1, new(victim.X, victim.Y)) { AuthoredContact = true });
 
 		_landWormNextBite = world.Frame + 30;
@@ -1304,7 +1304,7 @@ public class NoitaCreature : ModNPC
 		Vector2 impulse = NPC.velocity == Vector2.Zero ? Vector2.Zero : Vector2.Normalize(NPC.velocity) * _worm.F("target_kill_ragdoll_force", 1);
 		// boss dragon pass queries the accepted head before Terraria commits the position.
 		foreach (var target in DragonBite.Targets(Proxy, radius, world.WithTag("mortal"), BiteHerd, acceptedHead).ToArray())
-			Damage.Apply(target, amount, Proxy, impulse, false, damageType: "melee",
+			Damage.Apply(target, amount, Proxy, impulse, false, scaled: true, damageType: "melee",
 				blow: new Damage.Blow(impulse, 1, 1, new(target.X, target.Y)) {
 					AuthoredContact = acceptedHead.HasValue, MeleeBite = acceptedHead.HasValue && IsInstalledDragon });
 	}

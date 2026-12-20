@@ -101,7 +101,8 @@ public static class GameEffects
 			bool disable = c.Attr("disable_movement", "0") is "1" or "true";
 			if (disable) ControlSuppression.Apply(target, frames);
 			if (effect == "ON_FIRE") {
-				if ((target is not PlayerProxy firePlayer || !firePlayer.Player.GetModPlayer<LitePerkPlayer>().PreventsStatus(effect)) &&
+				if (!NativeStatuses.HostFireImmune(target) &&
+					(target is not PlayerProxy firePlayer || !firePlayer.Player.GetModPlayer<LitePerkPlayer>().PreventsStatus(effect)) &&
 					(target is not CastActor fireActor || !fireActor.Combat.Wards("fire")) && NativeStatuses.CanWatchFire(target)) {
 					// The native pass retains the requested effect entity, including its particles and loop.
 					var holder = StatusDamageRules.FireHolder(target) ?? StatusDamageRules.LoadFire(target, file);
@@ -430,6 +431,7 @@ public static class HitEffects
 					NoitaEntity child = w.Factory.Create(w, value, target.X, target.Y);
 					if (child != null) {
 						CastEvents.BindTree(child,CastEvents.Next(CastEventSite.LoadEntity));
+						Damage.InheritDpsOwner(child, projectile);
 						target.AddChild(child);
 						// The native pass copies the firing handle, including a carrier or zero, to the attachment.
 						int sourceId = projectile?.First("ProjectileComponent", includeDisabled: true)?.I("mWhoShot") ?? projectile?.Id ?? 0;

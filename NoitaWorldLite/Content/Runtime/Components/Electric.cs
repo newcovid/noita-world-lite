@@ -29,12 +29,15 @@ public static class Electric
 	internal static CellWorld CellsFor(EntityWorld world) => world is OwnerSpellWorld owner ? owner.Cells :
 		world is TWorld && Authority.Write() ? MatterSystem.World : null;
 
-	internal static NoitaEntity SpawnWalker(EntityWorld world, float x, float y, bool terminalBoxHeat = false)
+	internal static NoitaEntity SpawnWalker(EntityWorld world, float x, float y, bool terminalBoxHeat = false, short dpsOwnerSlot = -1)
 	{
 		if (world is not SpellWorld spells || CellsFor(world) == null) return null;
 		if (!world.IsPrivateCast) Spawned++;
-		return terminalBoxHeat && spells is TWorld host ? host.Spawn(WalkerFile, x, y, ForElectricBoxTerminal) :
+		NoitaEntity walker = terminalBoxHeat && spells is TWorld host ? host.Spawn(WalkerFile, x, y, ForElectricBoxTerminal) :
 			spells.Spawn(WalkerFile, x, y);
+		if (dpsOwnerSlot >= 0 && world is TWorld && walker?.First<ElectricityBehaviour>()?.Spark is { } spark)
+			spark.DpsOwnerSlot = dpsOwnerSlot;
+		return walker;
 	}
 
 	internal static void Sound(SpellWorld world, Spark spark)
@@ -50,9 +53,14 @@ public static class Electric
 		// The native pass reloads the parent's entity type, and its component registers a new walker.
 		using var origin = new CastEvents.Scope(parent.Voice?.Child((uint)CastEventSite.ElectricSplit, (uint)branch, 0), parent.Birth);
 		if (!world.IsPrivateCast) Spawned++;
-		return world.Spawn(entity.FilePath, parent.X, parent.Y, child => {
+		var childSpark = world.Spawn(entity.FilePath, parent.X, parent.Y, child => {
 			if (child.First<ElectricityBehaviour>() is { } component) component.HeatResponsibility = parent.Birth;
 		})?.First<ElectricityBehaviour>()?.Spark;
+		if (childSpark != null) {
+			if (parent.DamageSource != 0) childSpark.DamageSource = parent.DamageSource;
+			if (parent.DpsOwnerSlot >= 0) childSpark.DpsOwnerSlot = parent.DpsOwnerSlot;
+		}
+		return childSpark;
 	}
 
 	private static void ForElectricBoxTerminal(NoitaEntity walker)
@@ -302,7 +310,7 @@ public sealed class ElectricitySourceBehaviour() : NoitaComponent("ElectricitySo
 		if (now < I("mNextFrameEmitElectricity"))
 			return;
 		cells.Electricity.Emit((int)Entity.X, (int)Entity.Y, I("radius", 5), (x, y) => {
-			Electric.SpawnWalker(World, x, y);
+			Electric.SpawnWalker(World, x, y, dpsOwnerSlot: Damage.DpsOwnerSlotOf(Entity));
 			Set("mNextFrameEmitElectricity", now + I("emission_interval_frames", 15));
 		});
 	}
@@ -326,7 +334,7 @@ public sealed class ElectricChargeBehaviour() : NoitaComponent("ElectricChargeCo
 			if (charge < time)
 				charge++;
 			else if (World.Frame % Math.Max(1, I("electricity_emission_interval_frames", 5)) == 0)
-				Electric.SpawnWalker(World, Entity.X, Entity.Y); // The native pass uses the original float pose after the cell test.
+				Electric.SpawnWalker(World, Entity.X, Entity.Y, dpsOwnerSlot: Damage.DpsOwnerSlotOf(Entity)); // The native pass uses the original float pose after the cell test.
 		}
 		else if (charge >= 1)
 			charge -= 2;

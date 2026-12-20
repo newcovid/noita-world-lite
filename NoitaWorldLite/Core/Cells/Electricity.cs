@@ -33,6 +33,8 @@ public sealed class Spark
 	internal CastEventKey? Birth, Voice;
 	/// <summary>Nonzero for a player-owned walker. Host policy may filter heating in protected terrain.</summary>
 	public int DamageSource;
+	/// <summary>Accounting-only player slot (-1 when none) for non-perk conductive shocks; never alters combat rules.</summary>
+	internal short DpsOwnerSlot = -1;
 	public Func<int, int, bool> AllowHeat;
 
 	internal float Rand01() => NoitaRandom.EngineUnit(ref Rng);
@@ -267,7 +269,10 @@ public sealed class Electricity
 
 	private void StampCell(int x, int y, Spark spark)
 	{
-		Inject(x, y, Frame, spark.DamageSource, spark.Birth);
+		int stampedSource = spark.DamageSource != 0
+			? spark.DamageSource
+			: spark.DpsOwnerSlot >= 0 ? -(spark.DpsOwnerSlot + 1) : 0;
+		Inject(x, y, Frame, stampedSource, spark.Birth);
 		Fresh?.Add((x, y, Frame));
 	}
 
@@ -482,6 +487,7 @@ public sealed class Electricity
 			child.SplittingEnergy = s.SplittingEnergy / 2;
 			child.SourceFlags = s.SourceFlags;
 			child.DamageSource = s.DamageSource;
+			child.DpsOwnerSlot = s.DpsOwnerSlot;
 			child.AllowHeat = s.AllowHeat;
 			child.NaturalBoxHeat = s.NaturalBoxHeat;
 			child.TerminalBoxHeat = s.TerminalBoxHeat;

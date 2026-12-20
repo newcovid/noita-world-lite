@@ -12,9 +12,12 @@ public static class RecoveryAndBerserk
 	public static bool SameHerdBlocks(string shooter, string target, string targetOriginal, bool friendlyFire) =>
 		!friendlyFire && shooter == target && shooter != "-1" && (target != "player" || targetOriginal == "player");
 
-	/// <summary>Each enabled REGENERATION component adds one tenth of max HP per second, capped immediately.</summary>
-	public static double Regeneration(double hp, double maxHp, double dt = 1d / WorldScale.TicksPerSecond) =>
-		Math.Max(0, Math.Min(maxHp - hp, maxHp / 10 * dt));
+	/// <summary>Each enabled REGENERATION component adds one tenth of max HP per second, capped immediately (non-native host NPCs cap the rate basis while still healing up to full <paramref name="maxHp"/>).</summary>
+	public static double Regeneration(double hp, double maxHp, double dt = 1d / WorldScale.TicksPerSecond, bool clampHostNpcMaxHp = false)
+	{
+		double rateBasis = clampHostNpcMaxHp ? Math.Min(StatusDamageRules.HostNpcStatusMaxHpCap, maxHp) : maxHp;
+		return Math.Max(0, Math.Min(maxHp - hp, rateBasis / 10 * dt));
+	}
 
 	/// <summary>The shot message accepts two multipliers: 2, then 1.5. Further copies do not alter it.</summary>
 	public static float BerserkMultiplier(int copies) => copies <= 0 ? 1 : copies == 1 ? 2 : 3;

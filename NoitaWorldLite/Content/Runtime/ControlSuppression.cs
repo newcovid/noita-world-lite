@@ -51,4 +51,5 @@ public sealed class ControlSuppressionPlayer : ModPlayer
 	public override void OnEnterWorld() => Clear();
 	public override void PlayerDisconnect() => Clear();
 	public override void UpdateDead() => Clear();
+	public override void OnRespawn() => Clear();
 }

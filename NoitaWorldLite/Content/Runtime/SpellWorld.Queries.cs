@@ -176,10 +176,14 @@ public abstract partial class SpellWorld
 		TerrainProtection.Inherit(projectile, shooter);
 		if (this is TWorld host) host.TrackBossSpawn(projectile, shooter);
 		MagicConvertMaterialBehaviour.SetCaster(projectile, shooter);
+		Damage.InheritDpsOwner(projectile, shooter ?? UpdatedEntity);
+		if (verletParent != null) Damage.InheritDpsOwner(projectile, verletParent);
 		ProjectileBehaviour pb = projectile.First<ProjectileBehaviour>(true);
 		if (pb != null) {
-			pb.Shooter = shooter?.Root is PlayerProxy or CastActor { PlayerActor: true } ? shooter.Root : shooter?.Root.First<ProjectileBehaviour>()?.Shooter ?? shooter;
 			pb.Set("mWhoShot", shooter?.Id ?? 0);
+			pb.Shooter = shooter?.Root is PlayerProxy or CastActor { PlayerActor: true }
+				? shooter.Root
+				: shooter?.Root.First<ProjectileBehaviour>(includeDisabled: true)?.Shooter ?? shooter;
 			string herd = shooter == null ? "-1" : Core.Physics.CreatureAllegiance.Herd(pb.Shooter?.Root ?? shooter.Root);
 			pb.Set("mShooterHerdId", HerdRelations?.IdOf(herd) ?? -1);
 			pb.Launch(new Vector2(x, y), new Vector2(tx - x, ty - y), verletParent ?? shooter, index, ballistic: true, targetVelocity);
@@ -197,7 +201,7 @@ public abstract partial class SpellWorld
 		if (Electric.DamageModelOf(shooter) is { } model && model.I("in_liquid_shooting_electrify_prob") is > 0 and var chance &&
 			Cells.MatterSystem.World is { } cells && cells.Electricity.Submerged((int)shooter.X, (int)shooter.Y) && SpellTerrain.Roll(101) < chance) {
 			Electric.Note("in_liquid", "a shooter is in liquid when the cell at its position is (Noita asks its air check)");
-			Electric.SpawnWalker(this, projectile.X, projectile.Y);
+			Electric.SpawnWalker(this, projectile.X, projectile.Y, dpsOwnerSlot: Damage.DpsOwnerSlotOf(shooter));
 		}
 	}
 }

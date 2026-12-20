@@ -170,7 +170,8 @@ internal static class BodyCharacterContacts
 		var blow = new Damage.Blow(new Microsoft.Xna.Framework.Vector2(hit.Velocity.X, hit.Velocity.Y) * 2, 1, 1,
 			new Microsoft.Xna.Framework.Vector2(target.X, target.Y), DirectTelekineticThrow: hit.DirectThrow) { RigidBodyImpact = true };
 		// The native pass keeps the physical body for the scan but reports the credited telekinesis caster at payment.
-		NativeDamage.Apply(target, hit.Damage, "physics_hit", target.World.Get(hit.TelekinesisCaster), cause: "$damage_physicshit", blow: blow);
+		NativeDamage.ApplyAttributed(target, hit.Damage, "physics_hit", target.World.Get(hit.TelekinesisCaster), cause: "$damage_physicshit", blow: blow,
+			dpsSource: target.World.Get(hit.Source));
 	}
 
 	private static readonly List<NoitaEntity> _contactScratch = new();

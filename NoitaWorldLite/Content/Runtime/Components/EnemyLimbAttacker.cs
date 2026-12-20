@@ -58,7 +58,7 @@ public sealed class EnemyLimbAttackerBehaviour() : NoitaComponent("IKLimbAttacke
 			bool anyHit = false;
 			foreach (var victim in World.InRadiusWithTag(end.X, end.Y, 3.5f, "mortal").ToArray()) {
 				if (!Candidate(victim, herd, owner)) continue;
-				Damage.Apply(victim, .5f * Balance.NoitaDamageUnit, owner, impulse, false, knockback: knockback, damageType: "melee",
+				Damage.Apply(victim, .5f * Balance.NoitaDamageUnit, owner, impulse, false, knockback: knockback, scaled: true, damageType: "melee",
 					blow: new(impulse, 1, 1, new(end.X, end.Y)));
 				anyHit = true;
 			}

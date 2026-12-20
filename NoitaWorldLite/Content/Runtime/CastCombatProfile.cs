@@ -19,7 +19,7 @@ internal sealed class CastCombatProfile
 		Player = 1, Npc = 2, Dead = 4, Absent = 8, God = 16, Hostile = 32, Friendly = 64, Critter = 128, Town = 256, KillGuide = 512,
 		Charmed = 1024, Invulnerable = 2048, Immortal = 4096, Immune = 8192, ProtectedBody = 16384, SelfDamage = 32768,
 		Adjusted = 65536, RatPeace = 131072, NativeNpc = 262144, BodyNpc = 524288, NativeMortal = 1048576, ForeignNpc = 2097152, Ichor = 4194304, Betsy = 8388608, SuperArmor = 16777216, RadiationWard = 33554432, FireStain = 67108864, OilStain = 134217728, HasBanner = 268435456,
-		WorldOwnedProp = 1u << 29
+		WorldOwnedProp = 1u << 29, HostPoisonImmune = 1u << 30, HostFireImmune = 1u << 31
 	}
 	internal readonly record struct Modifier(float Additive, float Multiplicative, float Flat, float Base)
 	{
@@ -186,6 +186,10 @@ internal sealed class CastCombatProfile
 				flags |= Traits.NativeNpc | Traits.BodyNpc; if (body.Protected) flags |= Traits.ProtectedBody;
 			}
 			else if (n.ModNPC != null) flags |= Traits.ForeignNpc;
+			if ((flags & Traits.NativeNpc) == 0) {
+				if (n.buffImmune[Terraria.ID.BuffID.Poisoned]) flags |= Traits.HostPoisonImmune;
+				if (n.buffImmune[Terraria.ID.BuffID.OnFire] && n.buffImmune[Terraria.ID.BuffID.OnFire3]) flags |= Traits.HostFireImmune;
+			}
 			(bannerOffense, bannerDefense) = Damage.BannerFactors(n);
 			if (n.ModNPC?.Banner > 0) flags |= Traits.HasBanner;
 			var status = n.GetGlobalNPC<NoitaEffectsNPC>();

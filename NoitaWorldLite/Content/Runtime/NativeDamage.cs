@@ -132,7 +132,7 @@ public static class NativeDamage
 	{
 		if (target?.Alive != true) return;
 		RequireSettledHealth(target);
-		RestoreHealth(target, RecoveryAndBerserk.Regeneration(Hp(target), MaxHp(target)));
+		RestoreHealth(target, RecoveryAndBerserk.Regeneration(Hp(target), MaxHp(target), clampHostNpcMaxHp: NativeStatuses.IsHostOnlyNpc(target)));
 	}
 
 	/// <summary>Direct damage-model healing keeps sub-point credit and stops at the current maximum.</summary>
@@ -217,13 +217,17 @@ public static class NativeDamage
 
 	public static void Apply(NoitaEntity target, double amount, string type, NoitaEntity source = null, string cause = null, Damage.Blow? blow = null,
 		bool healing = false, string material = null) =>
-		ApplyCore(target, amount, type, source, cause, blow, healing, material, reportSourceToScripts: true);
+		ApplyCore(target, amount, type, source, cause, blow, healing, material, reportSourceToScripts: true, dpsSource: null);
+
+	internal static void ApplyAttributed(NoitaEntity target, double amount, string type, NoitaEntity source = null, string cause = null, Damage.Blow? blow = null,
+		bool healing = false, string material = null, NoitaEntity dpsSource = null) =>
+		ApplyCore(target, amount, type, source, cause, blow, healing, material, reportSourceToScripts: true, dpsSource: dpsSource);
 
 	internal static void ApplyPoisonTick(NoitaEntity target, double amount, NoitaEntity source) =>
 		ApplyCore(target, amount, "poison", source, "$damage_poison", null, false, null, reportSourceToScripts: false);
 
 	private static void ApplyCore(NoitaEntity target, double amount, string type, NoitaEntity source, string cause, Damage.Blow? blow,
-		bool healing, string material, bool reportSourceToScripts)
+		bool healing, string material, bool reportSourceToScripts, NoitaEntity dpsSource = null)
 	{
 		if (amount <= 0 || !double.IsFinite(amount) || target?.Alive != true) return;
 		NoitaEntity scriptSource = reportSourceToScripts ? source : null;
@@ -250,7 +254,10 @@ public static class NativeDamage
 		using var directHit = Necromancy.ObserveHit(target, null, source, healing);
 		if (Electric.DamageModelOf(target)?.I("invincibility_frames") > 0) return;
 		Player owner = Damage.OwnerOf(source);
+		NoitaEntity attributionSource = dpsSource ?? source;
+		Player dpsOwner = Damage.DpsOwnerOf(attributionSource, owner);
 		bool summonDamage = Perks.LitePerkCompanions.IsSummonDamage(source);
+		bool dpsSummon = summonDamage || Perks.LitePerkCompanions.IsSummonDamage(attributionSource);
 		if (type != "healing" && summonDamage && target is PlayerProxy or NpcProxy { Npc.friendly: true }) return;
 		using var perkKill = target is NpcProxy victim
 			? (IDisposable)Perks.PerkKillAttribution.Enter(victim.Npc, owner, Perks.PerkKillAttribution.IsTrickDamage(type, source, blow), summonDamage)
@@ -315,7 +322,9 @@ public static class NativeDamage
 			physics.Health.Set("hp", amount < requested && amount > 0 ? EnemyPerkRules.GraceHp
 				: Math.Min(physics.Health.MaxHp, before - amount));
 			physics.DamageData.Set("hp", physics.Health.Hp);
-			Damage.RecordDps(owner, physics.NPC, Math.Max(0, barBefore - physics.Health.BarLife));
+			int barDealt = Math.Max(0, barBefore - physics.Health.BarLife);
+			Damage.RecordDps(dpsOwner, physics.NPC, barDealt, physics.NPC, barDealt, crit: false,
+				DpsExtremeBridge.ResolveAbilityId(attributionSource, type, cause, blow));
 			bool isFatal = physics.Health.Dead;
 			if (NativeDamageNumbers.Reports(target)) NativeDamageNumbers.Record(target, amount, false);
 			EnemyPerkEffects.DamageReceived(target, amount);
@@ -350,7 +359,13 @@ public static class NativeDamage
 			if (npc.immortal) return;
 			Perks.LitePerkOathKills.Observe(npc, owner);
 			if (owner != null) npc.PlayerInteraction(owner.whoAmI);
-			var hit = new NPC.HitInfo { Damage = (int)Math.Clamp(amount * Units(target), 1, int.MaxValue), HideCombatText = true };
+			NPC realNpc = DpsExtremeBridge.ResolveRealNpc(npc);
+			int preHitLife = realNpc?.life ?? 0;
+			var hit = new NPC.HitInfo {
+				Damage = (int)Math.Clamp(amount * Units(target), 1, int.MaxValue),
+				DamageType = dpsOwner != null ? (dpsSummon ? Terraria.ModLoader.DamageClass.Summon : Terraria.ModLoader.DamageClass.Magic) : Terraria.ModLoader.DamageClass.Default,
+				HideCombatText = true,
+			};
 			var at = new Vector2(target.X, target.Y);
 			var delivery = (blow ?? new Damage.Blow(Vector2.Zero, 1, 1, at)) with {
 				Message = cause ?? type, Responsible = scriptSource, Recipient = target,
@@ -360,7 +375,9 @@ public static class NativeDamage
 			if (EnemyPerkDamageSystem.AcceptedImpact(creature) is > 0)
 				SpriteDamageFlash.Record(creature, type, null, critical: false, fatal: npc.life <= 0, knockback: 0, replica: true);
 			Damage.DealtToNpcs += dealt;
-			Damage.RecordDps(owner, npc, dealt);
+			int clamped = DpsExtremeBridge.ClampDealtDamage(realNpc, preHitLife, dealt);
+			Damage.RecordDps(dpsOwner, npc, dealt, realNpc, clamped, crit: false,
+				DpsExtremeBridge.ResolveAbilityId(attributionSource, type, cause, delivery));
 			Damage.SyncStrike(npc, in hit, dealt);
 			npc.netUpdate = true;
 			return;
@@ -396,11 +413,20 @@ public static class NativeDamage
 			case NpcProxy n:
 				Perks.LitePerkOathKills.Observe(n.Npc, owner);
 				if (owner != null) n.Npc.PlayerInteraction(owner.whoAmI);
+				NPC realNpc = DpsExtremeBridge.ResolveRealNpc(n.Npc);
+				int preHitLife = realNpc?.life ?? 0;
 				int strikeDamage = n.Npc.SuperArmor ? 1 : whole;
-				var hit = new NPC.HitInfo { Damage = strikeDamage, HitDirection = 0, Knockback = 0 };
+				var hit = new NPC.HitInfo {
+					Damage = strikeDamage,
+					DamageType = dpsOwner != null ? (dpsSummon ? Terraria.ModLoader.DamageClass.Summon : Terraria.ModLoader.DamageClass.Magic) : Terraria.ModLoader.DamageClass.Default,
+					HitDirection = 0,
+					Knockback = 0,
+				};
 				int dealt = Damage.Struck(n.Npc, () => n.Npc.StrikeNPC(hit, noPlayerInteraction: true), blow);
 				Damage.DealtToNpcs += dealt;
-				Damage.RecordDps(owner, n.Npc, dealt);
+				int clamped = DpsExtremeBridge.ClampDealtDamage(realNpc, preHitLife, dealt);
+				Damage.RecordDps(dpsOwner, n.Npc, dealt, realNpc, clamped, crit: false,
+					DpsExtremeBridge.ResolveAbilityId(attributionSource, type, cause, blow));
 				Damage.SyncStrike(n.Npc, in hit, dealt);
 				n.Npc.netUpdate = true;
 				EnemyPerkEffects.DamageReceived(target, Math.Max(0, hpBefore - Hp(target)));

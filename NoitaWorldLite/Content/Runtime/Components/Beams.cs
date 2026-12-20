@@ -169,7 +169,7 @@ public sealed class LaserEmitterBehaviour() : NoitaComponent("LaserEmitterCompon
 				}
 				float along = Math.Clamp(Vector2.Dot(center - start, axis), 0, length);
 				var blow = new Damage.Blow(direction * .05f, 1, 1, start + axis * along);
-				NativeDamage.Apply(target, amount, "projectile", responsible, "$damage_plasmabeam", blow);
+				NativeDamage.ApplyAttributed(target, amount, "projectile", responsible, "$damage_plasmabeam", blow, dpsSource: Entity.Root);
 			}
 		}
 		finally {

@@ -53,7 +53,7 @@ public sealed partial class MagicConvertMaterialBehaviour
 			DeathMaterialStencil stencil = playerTarget != null && EdibleRagdolls.ConvertsPlayerCorpse(playerTarget)
 				? WitchCostume.CaptureDeathMaterial(playerTarget) : null;
 			Vector2 motion = playerTarget == null ? Vector2.Zero : NoitaScale.FromWorld(playerTarget.velocity) * NoitaScale.TicksPerSecondF;
-			NativeDamage.Apply(target, (float)(hp * 100d), "curse", cause: "$damage_midas", blow: blow);
+			NativeDamage.ApplyAttributed(target, (float)(hp * 100d), "curse", cause: "$damage_midas", blow: blow, dpsSource: _caster ?? Entity);
 			if (stencil != null && playerTarget.dead)
 				stencil.Publish(world, material, motion);
 		}

@@ -138,8 +138,7 @@ public sealed class StainToolbar : ModSystem
 			slot++;
 		}
 		var diet = player.GetModPlayer<LitePerkDiet>();
-		bool includeOrdinary = ModContent.GetInstance<NoitaWorldClientConfig>().NativeStatusSidebar;
-		if (TryFoodClockRow(diet, includeOrdinary, out var background, out var foreground, out float fill, out bool warning, out _)) {
+		if (TryFoodClockRow(diet, includeOrdinary: true, out var background, out var foreground, out float fill, out bool warning, out _)) {
 			var rectangle = new Rectangle(Left + (slot % columns) * Pitch, top + (slot / columns) * Pitch, Icon, Icon);
 			if (rectangle.Bottom <= (int)(PlayerInput.RealScreenHeight / Main.UIScale) - Left) {
 				if (slot++ == 0) NoitaGui.Begin(batch);

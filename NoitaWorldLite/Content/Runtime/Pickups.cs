@@ -316,6 +316,11 @@ public sealed class Pickups : ModPlayer
 			foreach (var (m, n) in thing.Contents)
 				inv.SetObjectField("count_per_material_type", m, NoitaThing.Num(n));
 		}
+		if (player != null) {
+			Damage.SetDpsOwner(e, player);
+			if (!thing.IsTablet)
+				e.Tags.Add("lite_thrown_thing");
+		}
 		if (thing.IsTablet && e.First<ProjectileBehaviour>() is { } tablet) {
 			// Attribution follows the actual carried object; picking it up removes this entity before the next throw.
 			tablet.Set("mWhoShot", world.PlayerEntity(player).Id);

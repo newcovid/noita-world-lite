@@ -785,7 +785,8 @@ public sealed class StainPlayer : ModPlayer
 	internal TagCompound Capture() => _pixels == null ? _saved ?? new() : Stains.Save(_pixels);
 	internal void Restore(TagCompound tag) { _pixels = null; _saved = tag; _projectedValues = null; Stains.ForgetPlayer(Player); }
 	public override void Initialize() { ResetHeads(); Clear(); }
-	public override void UpdateDead() { ResetHeads(); Clear(); }
+	public override void UpdateDead() { ResetHeads(); Clear(); Stains.ForgetPlayer(Player); }
+	public override void OnRespawn() { ResetHeads(); Clear(); Stains.ForgetPlayer(Player); }
 	public override void OnEnterWorld() => ResetHeads();
 	private void ResetHeads() { _remoteHead = null; _headEffects = null; }
 	public override void SaveData(TagCompound tag) => tag["stains"] = Player.dead ? new TagCompound() : Capture();

@@ -130,6 +130,7 @@ public static class ShotSpawner
 				ApplyConfig(w, e, c, skipExtraEntities: batchedExtra);
 				if (key.HasValue) CastEvents.BindTree(e, key); // Config may have appended components and XML children.
 				MagicConvertMaterialBehaviour.SetCaster(e, shooter);
+				Damage.InheritDpsOwner(e, shooter);
 
 				var physicalParent = shooter;
 				if (pb != null) {

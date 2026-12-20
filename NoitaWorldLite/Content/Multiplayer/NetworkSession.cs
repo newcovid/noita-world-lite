@@ -719,6 +719,15 @@ public sealed class NetworkSession : ModSystem
 		int length = checked((int)packet.BaseStream.Position);
 		packet.Send(to); WireBytes += length;
 	}
+	public override void PreUpdateWorld()
+	{
+		if (Main.netMode != NetmodeID.Server || Peers.Count == 0)
+			return;
+		foreach (NetworkPeer peer in Peers.Values)
+			if (peer is { Guard.Ready: true } && Main.player[peer.Guard.Sender].active)
+				Damage.FlushDps(peer);
+	}
+
 	public override void PostUpdateEverything()
 	{
 		if (Main.netMode == NetmodeID.MultiplayerClient) {
@@ -773,6 +782,7 @@ public sealed class NetworkSession : ModSystem
 			int id = peer.Guard.Sender;
 			if (!Main.player[id].active) {
 				Peers.Remove(id);
+				Damage.ClearDps(id);
 				CastMatterDelivery.Disconnected(peer);
 				NetworkPerkActions.Disconnected(peer);
 				PotionChestOpening.End(id);
@@ -818,7 +828,9 @@ public sealed class NetworkSession : ModSystem
 			}
 		}
 		GroundClears.EndFrame();
-		Damage.ClearDps();
+		for (int slot = 0; slot < Main.maxPlayers; slot++)
+			if (!Peers.ContainsKey(slot))
+				Damage.ClearDps(slot);
 	}
 
 	internal static bool ProjectionStale(NetworkPeer peer, long now) => peer.Projection.AwaitingAck && !peer.Projection.AwaitingTransport &&

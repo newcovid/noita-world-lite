@@ -37,6 +37,7 @@ public sealed class ProxyComponent : NoitaComponent
 public sealed class PlayerProxy : NoitaEntity
 {
 	public Player Player { get; }
+	internal bool DeadCleaned;
 	private PlayerJetpack _jetpack;
 	private NoitaEntity _heldEvilEye;
 
@@ -110,6 +111,8 @@ public sealed class PlayerProxy : NoitaEntity
 		var damageModel = new ProxyComponent("DamageModelComponent", f => f switch {
 			"hp" => NativeDamage.Hp(this),
 			"max_hp" => Player.statLifeMax2 / 25f,
+			"max_hp_cap" => Player.GetModPlayer<Perks.LitePerkVitality>().GlassCannonCapActive
+				? Core.Perks.PerkVitalityRules.GlassCannonNoitaMaxHp : 0f,
 			"is_on_fire" when Player.onFire => true,
 			"mIsOnFire" when Player.onFire => true,
 			_ => null,
@@ -137,8 +140,7 @@ public sealed class PlayerProxy : NoitaEntity
 		// Noita's player multipliers (player_base.xml: explosions 0.35, holy 1.5, the rest 1): scripts scale them (the
 		// essence of fire takes projectiles and explosions ×1.3); the player takes each type's damage times its multiplier
 		// (Multiplier).
-		foreach (string kind in DamageModelRules.Types)
-			damageModel.SetObjectField("damage_multipliers", kind, kind switch { "explosion" => "0.35", "holy" => "1.5", _ => "1" });
+		ResetDamageMultipliers(damageModel);
 		Components.Add(damageModel);
 		var nativePlayer = NoitaRuntime.Factory?.Xml.Load("data/entities/player_base.xml");
 		var nativeDamage = nativePlayer?.Components.FirstOrDefault(c => c.Type == "DamageModelComponent");
@@ -202,9 +204,17 @@ public sealed class PlayerProxy : NoitaEntity
 		});
 	}
 
+	internal static void ResetDamageMultipliers(NoitaComponent damageModel)
+	{
+		if (damageModel == null) return;
+		foreach (string kind in DamageModelRules.Types)
+			damageModel.SetObjectField("damage_multipliers", kind, kind switch { "explosion" => "0.35", "holy" => "1.5", _ => "1" });
+	}
+
 	/// <summary>
 	/// What the player takes of a Noita damage type (DAMAGE_X or x): its damage_multipliers entry (1 for one it doesn't
-	/// name), times what its game effects make of that type (<see cref="NoitaEffectsPlayer.Taken"/>: 0 protected, 10 weak).
+	/// name), times what its game effects make of that type (<see cref="NoitaEffectsPlayer.Taken"/>: 0 protected, 10 weak),
+	/// applicable perk modifiers, and—only for native Noita hits—the calibrated difficulty susceptibility.
 	/// </summary>
 	public float Multiplier(string type) => Multiplier(type, native: true);
 
@@ -214,7 +224,7 @@ public sealed class PlayerProxy : NoitaEntity
 		float model = applyModelResistance ? First("DamageModelComponent")?.OF("damage_multipliers", t, 1) ?? 1 : 1;
 		return model *
 			Player.GetModPlayer<NoitaEffectsPlayer>().Taken(t) * Player.GetModPlayer<LitePerkPlayer>().DamageTaken(t, native) *
-			Difficulty.PlayerDamageMultiplier(t);
+			Difficulty.PlayerDamageMultiplier(t, native);
 	}
 
 	/// <summary>The multiplier a blow carries: by its projectile's damage types when it has one, else by its type.</summary>

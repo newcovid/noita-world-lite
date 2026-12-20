@@ -62,13 +62,13 @@ public sealed class ElectricContact : ModSystem
 			var (x0, y0, x1, y1) = Cells(p.Hitbox);
 			PlayerProxy source = null;
 			int n = Due(c, now, (int)(p.Center.X / NoitaScale.Px), (int)(p.Center.Y / NoitaScale.Px))
-				? Shocking(e, tw, x0, y0, x1, y1, p, out source) : 0;
+				? Shocking(e, tw, x0, y0, x1, y1, p, out source, out _) : 0;
 			if (n == 0)
 				continue;
 			c.Shocked = now;
 			if (now <= c.ResistUntil)
 				continue;
-			Shock(tw.PlayerEntity(p), p, null, n * 0.1f, source);
+			Shock(tw.PlayerEntity(p), p, null, n * 0.1f, source, null);
 		}
 		if (e.RegionCount == 0)
 			return;
@@ -82,20 +82,36 @@ public sealed class ElectricContact : ModSystem
 				continue;
 			// Noita's box round the entity; a Terraria NPC has no entity origin, its hitbox stands for the body
 			var (x0, y0, x1, y1) = noita ? ((int)(proxy.X - 2), (int)(proxy.Y - 12), (int)(proxy.X + 2), (int)(proxy.Y + 4)) : Cells(npc.Hitbox);
-			int n = Shocking(e, tw, x0, y0, x1, y1, null, out PlayerProxy source);
+			int n = Shocking(e, tw, x0, y0, x1, y1, null, out PlayerProxy source, out Player dpsOwner);
 			if (n == 0)
 				continue;
 			Get(Npcs, npc.whoAmI).Shocked = now;
-			Shock(proxy, null, npc, n * 0.1f, source);
+			Shock(proxy, null, npc, n * 0.1f, source, dpsOwner);
 		}
 	}
 
-	private static int Shocking(Electricity e, TWorld world, int x0, int y0, int x1, int y1, Player target, out PlayerProxy source)
+	private static int Shocking(Electricity e, TWorld world, int x0, int y0, int x1, int y1, Player target, out PlayerProxy source, out Player dpsOwner)
 	{
 		e.CountShocking(x0, y0, x1, y1, StampSources);
-		int n = 0, strongest = 0;
+		int n = 0, strongest = 0, strongestDps = 0, bestDpsSlot = int.MaxValue;
 		source = null;
+		dpsOwner = null;
 		foreach (var (id, count) in StampSources) {
+			if (id < 0) {
+				n += count;
+				if (count > strongest || count == strongest && 0 < (source?.Id ?? 0)) {
+					strongest = count;
+					source = null;
+				}
+				int slot = -(id + 1);
+				if ((uint)slot < Main.maxPlayers && Main.player[slot] is { active: true } credited &&
+					(count > strongestDps || count == strongestDps && slot < bestDpsSlot)) {
+					strongestDps = count;
+					bestDpsSlot = slot;
+					dpsOwner = credited;
+				}
+				continue;
+			}
 			var actor = world.Get(id) as PlayerProxy;
 			if (id != 0 && (actor is not { Player.active: true } ||
 				target != null && (actor.Player == target ? !NoitaWorldConfig.SelfDamage : !Damage.Rivals(actor.Player, target))))
@@ -106,6 +122,8 @@ public sealed class ElectricContact : ModSystem
 				source = actor;
 			}
 		}
+		if (source != null)
+			dpsOwner = source.Player;
 		return n;
 	}
 
@@ -129,7 +147,7 @@ public sealed class ElectricContact : ModSystem
 	private static bool Wet(Player p) => p.wet || p.HasBuff(BuffID.Wet);
 
 	/// <summary>Noita's TakeDamage for electricity: multiplier, protection, the stun; then the damage in Terraria's units.</summary>
-	private static void Shock(NoitaEntity target, Player p, NPC npc, float amount, PlayerProxy source)
+	private static void Shock(NoitaEntity target, Player p, NPC npc, float amount, PlayerProxy source, Player dpsOwner)
 	{
 		NoitaComponent model = Electric.DamageModelOf(target);
 		float multiplier = model?.OF("damage_multipliers", "electricity", 1) ?? 1;
@@ -155,7 +173,10 @@ public sealed class ElectricContact : ModSystem
 			ShockToNpcs += dealt;
 			// creatures at the wands' power, as material damage
 			float terraria = Math.Abs(amount) * Balance.NoitaDamageUnit;
-			Damage.HitNpc(npc, terraria, source?.Player, Vector2.Zero, crit: false, healing: false, knockback: 0, damageType: "electricity", source: source);
+			Perks.LitePerkOathKills.Observe(npc, source?.Player);
+			using var perkKill = Perks.PerkKillAttribution.Enter(npc, source?.Player, trick: false, summon: false);
+			Damage.HitNpc(npc, terraria, source?.Player, Vector2.Zero, crit: false, healing: false, knockback: 0, damageType: "electricity",
+				source: source, dpsOwnerOverride: dpsOwner);
 		}
 		if (dealt <= 0)
 			return;

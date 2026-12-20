@@ -127,6 +127,7 @@ public sealed class NoitaEffectsPlayer : ModPlayer
 	public override void UpdateDead()
 	{
 		AdvanceDamageFlash(dead: true);
+		Clear(clearFlash: false);
 		if (Main.netMode != NetmodeID.MultiplayerClient)
 			NativeStatuses.ClearDeadPlayer(Player);
 	}
@@ -546,6 +547,17 @@ public sealed class NoitaEffectsPlayer : ModPlayer
 	/// </summary>
 	public void SetMaxHp(float noitaMaxHp)
 	{
+		var vitality = Player.GetModPlayer<Perks.LitePerkVitality>();
+		if (vitality.GlassCannonCapActive) {
+			int unscriptedBase = vitality.UnscriptedBaseMaxLife(MaxLifeDelta);
+			(int appliedMax, MaxLifeDelta) = Core.Perks.PerkVitalityRules.ResolveScriptMaxLifeDeltaWhileGlassCannon(
+				noitaMaxHp, unscriptedBase, MaxLifeDelta, Player.statLifeMax2);
+			vitality.SyncScriptClampedMax(unscriptedBase, MaxLifeDelta, appliedMax);
+			Player.statLifeMax2 = appliedMax;
+			if (Player.statLife > appliedMax)
+				Player.statLife = appliedMax;
+			return;
+		}
 		int target = Math.Max(1, (int)Math.Round(noitaMaxHp * 25));
 		MaxLifeDelta = target - (Player.statLifeMax2 - MaxLifeDelta);
 		Player.statLifeMax2 = target;
@@ -564,17 +576,19 @@ public sealed class NoitaEffectsPlayer : ModPlayer
 	{
 		Clear();
 		if (Main.netMode != NetmodeID.MultiplayerClient)
-			NativeStatuses.ClearDeadPlayer(Player);
+			NativeStatuses.ClearDeadPlayer(Player, forceReset: true);
 		TWorld.Instance?.InvalidateHostActorRegistration();
 	}
 
 	public override void OnEnterWorld() { Clear(); TWorld.Instance?.InvalidateHostActorRegistration(); }
 
 	/// <summary>Drops the effects and the script's max life change (death, entering a world, a test's reset).</summary>
-	public void Clear()
+	public void Clear(bool clearFlash = true)
 	{
-		lock (_flashLock)
-			_flash = new();
+		if (clearFlash) {
+			lock (_flashLock)
+				_flash = new();
+		}
 		_until.Clear();
 		_teleportRules.Clear();
 		_teleports.Clear();

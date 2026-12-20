@@ -47,7 +47,8 @@ public static class Difficulty
 		}
 	}
 	public static bool NightmareEncounters => NoitaWorldConfig.NightmareEncounters && Mode == NoitaDifficultyMode.Nightmare;
-	public static float PlayerDamageMultiplier(string type) => NoitaWorldConfig.BalanceAdjustment ? NoitaDifficultyRules.Susceptibility(Mode, type) : 1;
+	public static float PlayerDamageMultiplier(string type, bool native = true) =>
+		native && NoitaWorldConfig.BalanceAdjustment ? NoitaDifficultyRules.Susceptibility(Mode, type, native: true) : 1f;
 
 	/// <summary>
 	/// Resolves the calibrated single-player combat profile for a creature spawning at <paramref name="at"/>.

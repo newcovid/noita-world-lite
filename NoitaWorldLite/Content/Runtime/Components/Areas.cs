@@ -404,7 +404,7 @@ public sealed class AreaDamageBehaviour() : NoitaComponent("AreaDamageComponent"
 		// Registration makes host characters part of the same tag query as ordinary DamageModel entities.
 		if (w is TWorld formal)
 			formal.EnsureLivingHostActorsRegistered();
-		NoitaEntity responsible = AreaDamageRules.Responsible(Entity, w.Get(_responsibleId), Entity.First<ProjectileBehaviour>()?.Shooter);
+		NoitaEntity responsible = AreaDamageRules.Responsible(Entity, w.Get(_responsibleId), Entity.Root.First<ProjectileBehaviour>(includeDisabled: true)?.Shooter);
 		bool fusedCurse = Entity.FilePath == "data/entities/misc/rock_curse.xml" && WorldBoundary.Present &&
 			Core.WorldGen.SubworldArea.IsFused(SubworldTravel.Index);
 		string type = _damageType;
@@ -430,8 +430,8 @@ public sealed class AreaDamageBehaviour() : NoitaComponent("AreaDamageComponent"
 				if (!EligibleCached(target) || fusedCurse && !WorldBoundary.InTowerWall(target.X, target.Y)) continue;
 				// Keep the area's launch scale separate from its resolved responsibility. NativeDamage.Apply owns
 				// fractional HP, type resistance, SelfDamage, PvP, authority and death delivery.
-				float amount = Damage.DirectAmount(target, damage, type, responsible, Entity, Entity.Root.HasTag("lite_lukki_minion"));
-				NativeDamage.Apply(target, amount, type, responsible, _deathCause);
+				float amount = Damage.DirectAmount(target, damage, type, responsible, Entity, Perks.LitePerkCompanions.IsSummonDamage(Entity));
+				NativeDamage.ApplyAttributed(target, amount, type, responsible, _deathCause, dpsSource: Entity.Root);
 				if (w is TWorld hostAfterDamage)
 					hostAfterDamage.InvalidateHostActorRegistration();
 			}

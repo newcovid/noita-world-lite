@@ -324,7 +324,8 @@ public class PhysicsCreature : ModNPC
 	internal void ProjectImpact(double points, int whole) => _damageProjection *= points / whole;
 
 	public void Hit(float damage, Player owner, Vector2 direction, bool crit, bool healing, float knockback,
-		string type = "projectile", NoitaComponent projectile = null, NoitaEntity source = null, bool precise = false, Damage.Blow? blow = null)
+		string type = "projectile", NoitaComponent projectile = null, NoitaEntity source = null, bool precise = false, Damage.Blow? blow = null,
+		NoitaEntity dpsSource = null, Player dpsOwnerOverride = null)
 	{
 		if (Health == null || Health.Dead || !NPC.active) return;
 		if (healing) {
@@ -365,10 +366,13 @@ public class PhysicsCreature : ModNPC
 			// EntityInflictDamage supplies a fixed Noita amount. Keep its fractional resisted health change through the integer host hit.
 			if (precise) _damageProjection = damage / amount;
 			int barBefore = Health.BarLife;
-			int dealt = Damage.Struck(NPC, () => Damage.StrikeNative(NPC, amount, owner, direction.X >= 0 ? 1 : -1, crit, knockback, variation: !precise, type, projectile), blow);
+			int dealt = Damage.Struck(NPC, () => Damage.StrikeNative(NPC, amount, owner, direction.X >= 0 ? 1 : -1, crit, knockback, variation: !precise, type, projectile, source: source, dpsSource: dpsSource, dpsOwnerOverride: dpsOwnerOverride), blow);
 			Damage.DealtToNpcs += dealt;
 			int barDealt = NPC.immortal ? (int)Math.Clamp(Math.Round(dealt * _damageProjection), 0, int.MaxValue) : Math.Max(0, barBefore - Health.BarLife);
-			Damage.RecordDps(owner, NPC, barDealt);
+			NoitaEntity attributionSource = dpsSource ?? source ?? projectile?.Entity;
+			Player dpsOwner = dpsOwnerOverride is { active: true } ? dpsOwnerOverride : Damage.DpsOwnerOf(attributionSource, owner);
+			Damage.RecordDps(dpsOwner, NPC, barDealt, NPC, barDealt, crit,
+				DpsExtremeBridge.ResolveAbilityId(attributionSource, type, blow?.Message, blow));
 		}
 		finally { _damageMultiplier = 1; _damageProjection = 1; _responsible = null; _damageProjectile = null; _damageType = "projectile"; }
 	}

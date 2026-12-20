@@ -48,6 +48,8 @@ public sealed class LitePerkDiet : ModPlayer
 	private object _foodClockLife;
 	private bool _satietyClock;
 	private bool _satietyResetPending;
+	private bool _deadResetDone;
+	private bool _alignFoodOnAlive;
 	private uint? _digestStarted;
 	private int _digestDuration;
 	private bool _stomachWasReplaced;
@@ -172,6 +174,15 @@ public sealed class LitePerkDiet : ModPlayer
 			UpdatePoison(world, Main.GameUpdateCount);
 		}
 		bool foodClock = Has("FOOD_CLOCK");
+		if (_alignFoodOnAlive) {
+			_deadResetDone = false;
+			_alignFoodOnAlive = false;
+			int expectedFood = foodClock ? PerkSatietyState.FoodClockStart : 0;
+			if (_food != expectedFood) {
+				_food = expectedFood;
+				_satietyResetPending = Main.netMode == NetmodeID.Server;
+			}
+		}
 		if (_next > 0) _next--;
 		uint tick = Main.GameUpdateCount;
 		bool replaced = PlayerPolymorph.ShapeOf(Player) >= 0;
@@ -394,14 +405,33 @@ public sealed class LitePerkDiet : ModPlayer
 		_remoteOptics = state.OpticalIngestion;
 	}
 
-	public override void UpdateDead()
+	public override void UpdateDead() => HandleDeadReset();
+
+	public override void OnRespawn() => HandleDeadReset();
+
+	private void HandleDeadReset()
 	{
+		bool hadDigest = _digestStarted.HasValue;
 		ClearDietDisplay();
-		if (Authority.Write()) StoreHost();
+		if (!Authority.Write()) return;
+		if (!_deadResetDone) {
+			LoadHost();
+			int resetFood = Has("FOOD_CLOCK") ? PerkSatietyState.FoodClockStart : 0;
+			bool changed = _food != resetFood || hadDigest;
+			if (_food != resetFood) {
+				_food = resetFood;
+				_satietyResetPending = Main.netMode == NetmodeID.Server;
+			}
+			_deadResetDone = true;
+			_alignFoodOnAlive = true;
+			if (changed) StoreHost();
+		}
 	}
 
 	public override void OnEnterWorld()
 	{
+		_deadResetDone = false;
+		_alignFoodOnAlive = false;
 		ClearDietDisplay();
 		if (Main.netMode == NetmodeID.SinglePlayer) {
 			StartDigest(_loadedDigest);
@@ -710,22 +740,19 @@ public sealed class LitePerkDiet : ModPlayer
 		}
 		ushort loose = cells.Get(x, y);
 		ushort material = loose != 0 ? loose : cells.MaterialAt(x, y);
-		if (material == 0)
+		if (material == 0 || !IngestibleMaterial.CanSip(cells.Rules, material, loose != 0, out bool canTakeHost))
 			return false;
 		ushort effective = cells.Rules.EffectiveOf(material);
 		var def = cells.Rules.Defs[effective];
-		bool liquid = cells.Rules.LiquidCell[material] && !cells.Rules.Sand[material];
-		bool eligible = liquid ? def.Ingestion.Count > 0 || def.Tags.Contains("[blood]") || def.Tags.Contains("[food]") ||
-			def.Name is "water" or "honey" : loose != 0 && IngestibleMaterial.Solid(def);
-		if (!eligible)
-			return false;
 		var owner = world.PlayerEntity(Player);
 		using var origin = TerrainProtection.Enter(owner);
 		int drank = 0;
-		for (int j = -2; j <= 2; j++)
-			for (int i = -2; i <= 2; i++)
-				if (i * i + j * j <= 5 && TakeSipCell(cells, x + i, y + j, material, liquid))
-					drank++;
+		using (cells.BatchHostLiquid()) {
+			for (int j = -2; j <= 2; j++)
+				for (int i = -2; i <= 2; i++)
+					if (i * i + j * j <= 5 && TakeSipCell(cells, x + i, y + j, material, canTakeHost))
+						drank++;
+		}
 		if (drank <= 0) return false;
 		ApplyIngestion(owner, def, effective, drank);
 		return true;
@@ -742,14 +769,23 @@ public sealed class LitePerkDiet : ModPlayer
 			NativeDamage.RestoreHealth(owner, (float)drank * speed);
 			return;
 		}
-		if (!Has("FOOD_CLOCK") || def.Tags.Contains("[food]")) {
-			int gain = PerkSatietyState.LiquidFood(_food, drank) - _food;
+		bool terrariaHoney = def.Name == FusionMap.Honey;
+		if (!Has("FOOD_CLOCK") || IngestibleMaterial.CountsAsFood(def)) {
+			double satietyCells = terrariaHoney ? drank * PerkSatietyState.TerrariaHoneySatietyMultiplier : drank;
+			int gain = PerkSatietyState.LiquidFood(_food, satietyCells) - _food;
 			// An empty stomach first appears with the following update's polymorph cue.
 			if (_food == 0 && gain > 0 && !Has("IRON_STOMACH") && HasPolymorphDose(def))
 				_coldPolymorphSipAt = Main.GameUpdateCount;
 			Feed(gain, drank, publishFood);
 		}
 		if (Player.dead) return;
+		if (terrariaHoney && drank > 0) {
+			const int honeyRegenFrames = 300;
+			if (Main.netMode == NetmodeID.Server)
+				NetMessage.SendData(MessageID.AddPlayerBuff, Player.whoAmI, -1, null, Player.whoAmI, BuffID.Honey, honeyRegenFrames);
+			else
+				Player.AddBuff(BuffID.Honey, honeyRegenFrames);
+		}
 		foreach (var (status, amount) in def.Ingestion) {
 			if (status == IngestionDose.Mammi) {
 				_mammi += Math.Max(0, (double)drank * amount);
@@ -800,11 +836,11 @@ public sealed class LitePerkDiet : ModPlayer
 		}
 	}
 
-	private static bool TakeSipCell(Core.Cells.CellWorld cells, int x, int y, ushort material, bool liquid)
+	private static bool TakeSipCell(Core.Cells.CellWorld cells, int x, int y, ushort material, bool canTakeHost)
 	{
 		ushort loose = cells.Get(x, y);
 		return loose != 0 ? loose == material && cells.Set(x, y, 0)
-			: liquid && cells.MaterialAt(x, y) == material && cells.TakeHostCell(x, y);
+			: canTakeHost && cells.MaterialAt(x, y) == material && cells.TakeHostCell(x, y);
 	}
 
 	internal void UpdatePolymorphIngestion(uint tick)
@@ -963,17 +999,25 @@ public sealed class LitePerkDiet : ModPlayer
 	{
 		if (item == null || !item.consumable || item.type <= ItemID.None)
 			return 0;
+		if (item.type == ItemID.Honeyfin)
+			return 2;
 		return item.buffType switch {
 			BuffID.WellFed => 1,
 			BuffID.WellFed2 => 2,
 			BuffID.WellFed3 => 3,
+			BuffID.Honey when IsEdibleConsumableShape(item) => 1,
 			_ => IsExtraEdibleFood(item.type) ? 1 : 0,
 		};
 	}
 
+	private static bool IsEdibleConsumableShape(Item item) =>
+		item.buffTime > 0 && !item.accessory && item.damage <= 0 && item.makeNPC <= 0 &&
+		item.createTile == -1 && item.createWall <= WallID.None && item.shoot <= ProjectileID.None &&
+		item.useStyle is ItemUseStyleID.EatFood or ItemUseStyleID.DrinkLiquid or ItemUseStyleID.DrinkOld;
+
 	internal static bool IsExtraEdibleFood(int itemType) =>
-		itemType is ItemID.Mushroom or ItemID.GlowingMushroom or ItemID.VileMushroom or ItemID.ViciousMushroom
-			or ItemID.TealMushroom or ItemID.GreenMushroom or ItemID.Honeyfin or ItemID.Eggnog ||
+		itemType is ItemID.BottledHoney or ItemID.Honeyfin or ItemID.Mushroom or ItemID.GlowingMushroom
+			or ItemID.VileMushroom or ItemID.ViciousMushroom or ItemID.TealMushroom or ItemID.GreenMushroom or ItemID.Eggnog ||
 		(itemType > ItemID.None && itemType < ItemID.Sets.IsFood.Length && ItemID.Sets.IsFood[itemType]);
 
 	internal void RecordNativeFood(int type, int strength)

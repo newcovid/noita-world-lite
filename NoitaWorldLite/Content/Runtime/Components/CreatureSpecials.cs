@@ -131,7 +131,7 @@ public sealed class DamageNearbyBehaviour() : NoitaComponent("DamageNearbyEntiti
 		foreach (var target in Area.Mortals(world, NoitaScale.ToWorld(Entity), F("radius", 16) * NoitaScale.Px)) {
 			if (!target.Alive || target.Root == Entity.Root || !target.HasTag(tag) || Area.SpareOwner(target, Entity)) continue;
 			float damage = min + (max - min) * (World.Random.Next(0, 32767) / 32767f);
-			Damage.Apply(target, damage * Balance.NoitaDamageUnit, Entity, Vector2.Zero, false, damageType: S("damage_type", "DAMAGE_PROJECTILE"));
+			Damage.Apply(target, damage * Balance.NoitaDamageUnit, Entity, Vector2.Zero, false, scaled: true, damageType: S("damage_type", "DAMAGE_PROJECTILE"));
 		}
 	}
 }

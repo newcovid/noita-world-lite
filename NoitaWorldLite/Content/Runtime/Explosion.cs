@@ -442,7 +442,7 @@ public static partial class Explosion
 		string load = cfg.OS(obj, "load_this_entity");
 		if (load.Length != 0 && spells != null)
 			foreach (string file in load.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
-				var child = spells.Spawn(file, x, y);
+				var child = spells.Spawn(file, x, y, spawned => Damage.InheritDpsOwner(spawned, source));
 				if (tw != null) ElectricBoxTerminals.LinkRoot(tw, electricRoot, file, child);
 			}
 
@@ -512,7 +512,8 @@ public static partial class Explosion
 
 		// The native pass creates the walkers before the rays. A source may register Lua and advance the engine stream.
 		int walkers = (int)cfg.OF(obj, "electricity_count");
-		for (int i = 0; i < walkers; i++) Electric.SpawnWalker(world, x, y, terminalBoxHeat);
+		short walkerOwnerSlot = Damage.DpsOwnerSlotOf(source);
+		for (int i = 0; i < walkers; i++) Electric.SpawnWalker(world, x, y, terminalBoxHeat, walkerOwnerSlot);
 
 		int maxDurability = (int)cfg.OF(obj, "max_durability_to_destroy", 10) + durabilityBonus;
 		int rayEnergy = (int)Math.Clamp(cfg.OF(obj, "ray_energy", Blast.DefaultRayEnergy), 0, int.MaxValue);
@@ -586,8 +587,13 @@ public static partial class Explosion
 				var blow = impact.At(at) with { Message = "$damage_explosion", Responsible = responsible, Recipient = target };
 				float factor = critical.Roll(target, 0, blow);
 				bool crit = factor > 1;
+				Perks.LitePerkOathKills.Observe(npc, owner);
+				using var perkKill = Perks.PerkKillAttribution.Enter(npc, owner,
+					Perks.PerkKillAttribution.IsTrickDamage("explosion", responsible, blow),
+					Perks.LitePerkCompanions.IsSummonDamage(responsible));
 				Damage.HitNpc(npc, dmg * multiplier * (crit ? factor / 2 : 1), owner, npc.Center - center, crit, healing: false,
-					knockback: Math.Min(12, radius / 8), damageType: "explosion", source: responsible, blow: blow, playerSpell: playerSpell);
+					knockback: Math.Min(12, radius / 8), damageType: "explosion", source: responsible, blow: blow, playerSpell: playerSpell,
+					dpsSource: source);
 			}
 			MortalBehaviour.Blast(world, impact, mortalDamage, source, responsible, originTargets, sampled, critical);
 			if (ownerWorld == null) foreach (Player p in Main.ActivePlayers) {

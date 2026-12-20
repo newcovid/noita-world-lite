@@ -290,7 +290,7 @@ public sealed partial class PhysicsAIBehaviour
 		direction.X *= .7f + .6f * (World.Random.Next(0, 32767) / 32767f);
 		direction.Y *= .7f + .6f * (World.Random.Next(0, 32767) / 32767f);
 		Damage.Apply(target, amount * Balance.NoitaDamageUnit, Entity, new(direction.X, direction.Y), false, false,
-			knockback: .1f, damageType: "melee", blow: new(new(direction.X, direction.Y), 1, 1, new(target.X, target.Y)));
+			knockback: .1f, scaled: true, damageType: "melee", blow: new(new(direction.X, direction.Y), 1, 1, new(target.X, target.Y)));
 	}
 
 	private NoitaComponent RangedComponent(NoitaComponent animal, int state) => state != 16 ? animal :

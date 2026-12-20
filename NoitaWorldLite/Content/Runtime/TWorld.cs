@@ -274,7 +274,7 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 		foreach (NPC npc in Main.ActiveNPCs)
 			if (npc.life > 0) NpcEntity(npc);
 		foreach (Player player in Main.ActivePlayers)
-			if (!player.dead) PlayerEntity(player);
+			if (!player.dead) PlayerEntity(player).DeadCleaned = false;
 		if (Frame > 0)
 			_livingHostActorsFrame = Frame;
 	}
@@ -388,6 +388,8 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 			TagEnemyDeathEffectTree(e);
 		CastEvents.BindTree(e, CastEvents.Next(CastEventSite.LoadEntity));
 		NativeGold.Created(e, UpdatedEntity);
+		if (UpdatedEntity != null && !InEnemyDeathCallback)
+			Damage.InheritDpsOwner(e, UpdatedEntity);
 		if (wand) _newWands[e] = World.WorldLoot.Placing;
 		LiteAcquisition.TrackNative(e, UpdatedEntity);
 		if (e.First("ItemComponent", includeDisabled: true) != null)
@@ -403,6 +405,8 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 	internal override void EntityLoadedByLua(NoitaEntity source, string file, NoitaEntity child)
 	{
 		base.EntityLoadedByLua(source, file, child);
+		if (!InEnemyDeathCallback)
+			Damage.InheritDpsOwner(child, source);
 		ElectricBoxTerminals.Link(source, file, child, ElectricBoxTerminals.Effect.ThunderBurst, ElectricBoxTerminals.Effect.Lightning);
 		if (Authority.IsOwner && World.ElectricBoxLive.Owns(source) && file == World.ElectricBoxLive.Walker &&
 			child?.World == this && TerrainProtection.HasEnvironmentTag(child) &&
@@ -515,6 +519,8 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 		foreach (Player p in Main.ActivePlayers) {
 			var proxy = PlayerEntity(p);
 			proxy.ScaleX = p.direction < 0 ? -1f : 1f;
+			if (!p.dead)
+				proxy.DeadCleaned = false;
 		}
 		InvalidateHostActorRegistration();
 		if (_projectiles.Count > 0) {

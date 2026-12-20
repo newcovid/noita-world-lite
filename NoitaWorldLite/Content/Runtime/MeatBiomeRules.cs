@@ -74,4 +74,18 @@ public sealed class MeatBiomeRules : ModSystem
 		if (character != Guid.Empty)
 			effect.World.WriteGlobal(CapPrefix + character.ToString("N"), cap.ToString("R", CultureInfo.InvariantCulture));
 	}
+
+	internal static void ClearDeadPlayer(Player player)
+	{
+		if (player == null || !Authority.IsOwner || TWorld.Instance is not { } world) return;
+		Guid character = NetworkPerkActions.CharacterId(player);
+		if (character != Guid.Empty)
+			world.WriteGlobal(CapPrefix + character.ToString("N"), null);
+		var system = ModContent.GetInstance<MeatBiomeRules>();
+		if (system != null && system._holders.Remove(player.whoAmI, out var holder)) {
+			if (holder.Character != Guid.Empty && holder.Character != character)
+				world.WriteGlobal(CapPrefix + holder.Character.ToString("N"), null);
+			if (holder.Entity.Alive) world.Unload(holder.Entity);
+		}
+	}
 }

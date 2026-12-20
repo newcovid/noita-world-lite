@@ -26,17 +26,20 @@ public static class Damage
 	internal static bool ShouldRecordDps(Player owner, NPC npc, int dealt) =>
 		owner is { active: true } && dealt > 0 && npc != null && !npc.HideStrikeDamage;
 
-	internal static void RecordDps(Player owner, NPC npc, int dealt)
+	internal static void RecordDps(Player owner, NPC npc, int dealt, NPC realNpc = null, int clampedDamage = -1, bool crit = false, int abilityId = 0)
 	{
 		if (!ShouldRecordDps(owner, npc, dealt))
 			return;
 		if (Main.netMode == NetmodeID.SinglePlayer) {
 			if (owner.accDreamCatcher)
 				owner.addDPS(dealt);
+			DpsExtremeBridge.RecordHit(owner, npc, realNpc, clampedDamage >= 0 ? clampedDamage : dealt, crit, abilityId);
 			return;
 		}
-		if (Main.netMode == NetmodeID.Server && (uint)owner.whoAmI < (uint)PendingServerDps.Length)
+		if (Main.netMode == NetmodeID.Server && (uint)owner.whoAmI < (uint)PendingServerDps.Length) {
 			PendingServerDps[owner.whoAmI] += dealt;
+			DpsExtremeBridge.RecordHit(owner, npc, realNpc, clampedDamage >= 0 ? clampedDamage : dealt, crit, abilityId);
+		}
 	}
 
 	internal static void FlushDps(NetworkPeer peer)
@@ -47,26 +50,46 @@ public static class Damage
 		if ((uint)slot >= (uint)PendingServerDps.Length)
 			return;
 		long pending = PendingServerDps[slot];
-		if (pending <= 0)
+		bool hasExtreme = DpsExtremeBridge.HasPendingServerBatches(slot);
+		if (pending <= 0 && !hasExtreme)
 			return;
 		PendingServerDps[slot] = 0;
-		int credit = (int)Math.Min(int.MaxValue, pending);
-		NetworkSession.Send(peer, PacketKind.DpsCredit, writer => writer.Write(credit));
+		int credit = pending > 0 ? (int)Math.Min(int.MaxValue, pending) : 0;
+		NetworkSession.Send(peer, PacketKind.DpsCredit, writer => {
+			writer.Write(credit);
+			DpsExtremeBridge.WriteAndMirrorServerBatches(slot, writer);
+		});
 	}
 
-	internal static void ClearDps() => Array.Clear(PendingServerDps);
+	internal static void ClearDps()
+	{
+		Array.Clear(PendingServerDps);
+		DpsExtremeBridge.ClearPending();
+	}
+
+	internal static void ClearDps(int slot)
+	{
+		if ((uint)slot < (uint)PendingServerDps.Length)
+			PendingServerDps[slot] = 0;
+		DpsExtremeBridge.ClearPending(slot);
+	}
 
 	internal static void ReceiveDpsCredit(NetworkPeer peer, System.IO.BinaryReader reader)
 	{
 		int credit = reader.ReadInt32();
+		var batches = DpsExtremeBridge.ReadWireBatches(reader);
 		Protocol.End(reader);
-		if (credit <= 0)
+		if (credit < 0 || (credit == 0 && batches.Length == 0))
 			throw new System.IO.InvalidDataException("dps credit");
 		void Apply()
 		{
 			if (Main.netMode == NetmodeID.MultiplayerClient && !Main.gameMenu && NetworkSession.Ready &&
-				NetworkSession.Client == peer && Main.LocalPlayer is { active: true, accDreamCatcher: true } player)
-				player.addDPS(credit);
+				NetworkSession.Client == peer && Main.LocalPlayer is { active: true } player) {
+				if (credit > 0 && player.accDreamCatcher)
+					player.addDPS(credit);
+				if (batches.Length > 0)
+					DpsExtremeBridge.ApplyClientBatches(player.whoAmI, batches);
+			}
 		}
 		if (Program.IsMainThread) Apply();
 		else Main.QueueMainThreadAction(Apply);
@@ -276,9 +299,11 @@ public static class Damage
 		_ => 1f,
 	};
 
-	public static Player OwnerOf(NoitaEntity source)
+	public static Player OwnerOf(NoitaEntity source) => OwnerOfCore(source, 0);
+
+	private static Player OwnerOfCore(NoitaEntity source, int depth)
 	{
-		if (source == null || source.World is OwnerSpellWorld)
+		if (source == null || depth > 8 || source.World is OwnerSpellWorld)
 			return null;
 		if (Perks.LitePerkCompanions.OwnerOf(source) is { } companionOwner) return companionOwner;
 		if (Perks.LitePerkMatter.CorpseOwner(source) is { } corpseOwner) return corpseOwner;
@@ -287,10 +312,57 @@ public static class Damage
 				return pp.Player;
 			if (e.First<NecromancyCorpseBehaviour>() is { } corpse && corpse.I("owner", -1) is var id && id >= 0 && id < Main.maxPlayers && Main.player[id].active)
 				return Main.player[id];
-			if (e.First<ProjectileBehaviour>() is { Shooter: PlayerProxy shooter })
-				return shooter.Player;
+			if (e.First<ProjectileBehaviour>(includeDisabled: true) is { Shooter: { } shooter } && !ReferenceEquals(shooter, e)) {
+				if (shooter is PlayerProxy direct)
+					return direct.Player;
+				if (OwnerOfCore(shooter, depth + 1) is { } nested)
+					return nested;
+			}
 		}
 		return null;
+	}
+
+	internal static void SetDpsOwner(NoitaEntity entity, Player player)
+	{
+		if (entity == null || entity.World is OwnerSpellWorld || entity is PlayerProxy or NpcProxy || player is not { active: true })
+			return;
+		if ((uint)player.whoAmI < Main.maxPlayers)
+			entity.DpsOwnerSlot = (short)player.whoAmI;
+	}
+
+	internal static void InheritDpsOwner(NoitaEntity target, NoitaEntity from)
+	{
+		if (target == null || from == null || target.World is OwnerSpellWorld || target is PlayerProxy or NpcProxy)
+			return;
+		if (target.DpsOwnerSlot >= 0)
+			return;
+		if (DpsOwnerOf(from) is { } owner)
+			SetDpsOwner(target, owner);
+	}
+
+	internal static Player DpsOwnerOf(NoitaEntity source, Player resolvedOwner = null)
+	{
+		if (resolvedOwner is { active: true })
+			return resolvedOwner;
+		if (source == null || source.World is OwnerSpellWorld)
+			return null;
+		if (OwnerOf(source) is { active: true } direct)
+			return direct;
+		for (NoitaEntity e = source; e != null; e = e.Parent) {
+			if ((uint)e.DpsOwnerSlot < Main.maxPlayers && Main.player[e.DpsOwnerSlot] is { active: true } stamped)
+				return stamped;
+			if (e.First<ProjectileBehaviour>(includeDisabled: true)?.Shooter is { } shooter &&
+				(uint)shooter.DpsOwnerSlot < Main.maxPlayers && Main.player[shooter.DpsOwnerSlot] is { active: true } shotStamped)
+				return shotStamped;
+		}
+		return null;
+	}
+
+	internal static short DpsOwnerSlotOf(NoitaEntity source)
+	{
+		if (source?.World is not TWorld || DpsOwnerOf(source) is not { } player || (uint)player.whoAmI >= Main.maxPlayers)
+			return -1;
+		return (short)player.whoAmI;
 	}
 
 	internal static int OwnerSlot(NoitaEntity source)
@@ -394,7 +466,8 @@ public static class Damage
 	}
 
 	internal static int StrikeNative(NPC npc, float amount, Player owner, int direction, bool crit, float knockback, bool variation,
-		string damageType = "projectile", NoitaComponent projectile = null, bool bypassDefense = false, bool summon = false)
+		string damageType = "projectile", NoitaComponent projectile = null, bool bypassDefense = false, bool summon = false,
+		NoitaEntity source = null, NoitaEntity dpsSource = null, Player dpsOwnerOverride = null)
 	{
 		NpcProxy target = null;
 		if (Authority.IsOwner && !npc.immortal)
@@ -430,6 +503,10 @@ public static class Damage
 			: default;
 		if (nativeImpact && npc.ModNPC is global::NoitaWorld.Content.Creatures.PhysicsCreature physics)
 			physics.ProjectImpact(exactPoints, hit.Damage);
+		NoitaEntity attributionSource = dpsSource ?? source ?? projectile?.Entity;
+		Player dpsOwner = dpsOwnerOverride is { active: true } ? dpsOwnerOverride : DpsOwnerOf(attributionSource, owner);
+		NPC realNpc = DpsExtremeBridge.ResolveRealNpc(npc);
+		int preHitLife = realNpc?.life ?? 0;
 		if (owner != null) npc.PlayerInteraction(owner.whoAmI);
 		using var ragdollContext = EdibleRagdolls.EnterDamage(target, damageType, projectile?.S("ragdoll_fx_on_collision", "NORMAL"));
 		int dealt = npc.StrikeNPC(hit, noPlayerInteraction: owner == null);
@@ -443,8 +520,11 @@ public static class Damage
 				NativeAudioSystem.ObserveMusicAttack(target, owner);
 			}
 			Perks.LitePerkMatter.OnAttack(owner, npc, dealt);
-			if (npc.ModNPC is not global::NoitaWorld.Content.Creatures.PhysicsCreature)
-				RecordDps(owner, npc, dealt);
+			if (npc.ModNPC is not global::NoitaWorld.Content.Creatures.PhysicsCreature) {
+				int clamped = DpsExtremeBridge.ClampDealtDamage(realNpc, preHitLife, dealt);
+				int abilityId = DpsExtremeBridge.ResolveAbilityId(attributionSource, damageType, Current?.Message, Current);
+				RecordDps(dpsOwner, npc, dealt, realNpc, clamped, hit.Crit, abilityId);
+			}
 		}
 		SyncStrike(npc, in hit, dealt);
 		return dealt;
@@ -568,7 +648,7 @@ public static class Damage
 
 	public static void HitNpc(NPC npc, float damage, Player owner, Vector2 dir, bool crit, bool healing, float knockback,
 		string damageType = "projectile", NoitaComponent projectile = null, NoitaEntity source = null, Blow? blow = null,
-		bool playerSpell = false)
+		bool playerSpell = false, NoitaEntity dpsSource = null, Player dpsOwnerOverride = null)
 	{
 		if (!Authority.Write())
 			return;
@@ -579,7 +659,8 @@ public static class Damage
 		};
 		using var ragdollContext = EdibleRagdolls.EnterDamage(ragdollTarget, damageType, projectile?.S("ragdoll_fx_on_collision", "NORMAL"));
 		if (npc.ModNPC is global::NoitaWorld.Content.Creatures.PhysicsCreature physics) {
-			physics.Hit(damage, owner, dir, crit, healing, knockback, damageType, projectile, source, blow: blow);
+			physics.Hit(damage, owner, dir, crit, healing, knockback, damageType, projectile, source, blow: blow,
+				dpsSource: dpsSource, dpsOwnerOverride: dpsOwnerOverride);
 			return;
 		}
 		if (!npc.active || npc.life <= 0)
@@ -630,7 +711,8 @@ public static class Damage
 		Current = blow ?? new Blow(Vector2.Zero, 1, 1, npc.Center / NoitaScale.Px);
 		try {
 			dealt = StrikeNative(npc, final, owner, hitDir, crit, knockback, variation: !retaliationTip,
-				damageType, projectile, bypassDefense: false, summon: summon);
+				damageType, projectile, bypassDefense: false, summon: summon, source: source,
+				dpsSource: dpsSource, dpsOwnerOverride: dpsOwnerOverride);
 		}
 		finally {
 			Current = outer;

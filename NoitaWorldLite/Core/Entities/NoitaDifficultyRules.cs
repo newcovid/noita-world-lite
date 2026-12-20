@@ -130,8 +130,29 @@ public static class NoitaDifficultyRules
 	public static NoitaDifficultyMode FromStrength(float effectiveStrength) => effectiveStrength >= 3 ? NoitaDifficultyMode.Nightmare
 		: effectiveStrength >= 2 ? NoitaDifficultyMode.NewGamePlus : NoitaDifficultyMode.Normal;
 
-	public static float Susceptibility(NoitaDifficultyMode mode, string type) => mode == NoitaDifficultyMode.Normal ? 1 :
-		NewGamePlusRules.Susceptibility(1, type);
+	/// <summary>
+	/// Graduated player damage susceptibility for native Noita hits across Classic (Normal), Expert (NG+1), and Master (Nightmare).
+	/// Non-native Terraria hits always return 1 so Terraria's own difficulty scaling is never multiplied a second time.
+	/// </summary>
+	public static float Susceptibility(NoitaDifficultyMode mode, string type, bool native = true)
+	{
+		if (!native || mode == NoitaDifficultyMode.Normal)
+			return 1f;
+		string kind = NewGamePlusRules.TypeName(type);
+		return mode switch {
+			NoitaDifficultyMode.NewGamePlus => kind switch {
+				"melee" or "poison" => 1.5f,
+				"projectile" or "explosion" or "electricity" or "fire" or "drill" or "slice" or "ice" or "radioactive" => 1.25f,
+				_ => 1f,
+			},
+			NoitaDifficultyMode.Nightmare => kind switch {
+				"melee" or "poison" => 2f,
+				"projectile" or "explosion" or "electricity" or "fire" or "drill" or "slice" or "ice" or "radioactive" => 1.5f,
+				_ => 1f,
+			},
+			_ => 1f,
+		};
+	}
 
 	public static StageCurveRow StageRow(CombatStage stage) =>
 		Stages[Math.Clamp((int)stage, 0, Stages.Length - 1)];

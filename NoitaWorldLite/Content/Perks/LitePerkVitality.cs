@@ -6,6 +6,7 @@ using NoitaWorld.Content.Multiplayer;
 using NoitaWorld.Content.Runtime;
 using NoitaWorld.Core.Entities;
 using NoitaWorld.Core.Multiplayer;
+using NoitaWorld.Core.Perks;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.ID;
@@ -18,7 +19,7 @@ public sealed class LitePerkVitality : ModPlayer
 {
 	private const int LifeBonus = 40;
 	private const int GraceFrames = 60 * 60;
-	internal const int GlassCannonLife = 50;
+	internal const int GlassCannonLife = PerkVitalityRules.GlassCannonLife;
 	internal const string HealEffect = "data/entities/particles/heal_effect.xml";
 
 	internal static void HealWithNativeEffect(Player player, int life)
@@ -37,6 +38,8 @@ public sealed class LitePerkVitality : ModPlayer
 	internal ushort SpentLives { get; private set; }
 	private int _grace, _lifeBeforeHit;
 	private int? _observedVanillaGrowth;
+	private bool _clampedThisTick, _equipsEvaluatedThisAliveTick;
+	private int _unclampedObservedMax, _lastClampedMax;
 
 	internal void AttachHost(VitalityState state)
 	{
@@ -74,22 +77,72 @@ public sealed class LitePerkVitality : ModPlayer
 			state.Consumed.Add(_lastSpent);
 	}
 
+	internal bool GlassCannonCapActive =>
+		_equipsEvaluatedThisAliveTick &&
+		Player.active &&
+		!Player.dead &&
+		Player.GetModPlayer<LitePerkPlayer>().Has("GLASS_CANNON") &&
+		Player.GetModPlayer<PlayerShape>().Shape == null;
+
+	internal int UnscriptedBaseMaxLife(int maxLifeDelta) =>
+		Math.Max(1, (_clampedThisTick ? _unclampedObservedMax : Player.statLifeMax2) - maxLifeDelta);
+
+	internal void SyncScriptClampedMax(int unscriptedBaseMax, int nextMaxLifeDelta, int appliedMax)
+	{
+		_clampedThisTick = true;
+		_unclampedObservedMax = Math.Max(1, unscriptedBaseMax + nextMaxLifeDelta);
+		_lastClampedMax = appliedMax;
+	}
+
+	public override void ResetEffects()
+	{
+		_clampedThisTick = false;
+	}
+
+	public override void UpdateDead()
+	{
+		_clampedThisTick = false;
+		_equipsEvaluatedThisAliveTick = false;
+	}
+
 	internal void ApplyGlassCannon()
 	{
-		Player.statLifeMax2 = GlassCannonLife;
-		if (Player.dead) return;
+		bool polymorphed = Player.GetModPlayer<PlayerShape>().Shape != null;
+		if (polymorphed || !Player.GetModPlayer<LitePerkPlayer>().Has("GLASS_CANNON"))
+			return;
+		if (!_clampedThisTick) {
+			_unclampedObservedMax = Player.statLifeMax2;
+			_clampedThisTick = true;
+		}
+		else if (Player.statLifeMax2 > _lastClampedMax) {
+			_unclampedObservedMax += Player.statLifeMax2 - _lastClampedMax;
+		}
+		int maxLifeDelta = Player.GetModPlayer<NoitaEffectsPlayer>().MaxLifeDelta;
+		int unscriptedBase = Math.Max(1, _unclampedObservedMax - maxLifeDelta);
+		bool canCommit = Authority.Write() &&
+			(Main.netMode != NetmodeID.Server ||
+			 NetworkSession.Peers.TryGetValue(Player.whoAmI, out var peer) &&
+			 peer.PerkVitalityUploaded && WorldReplication.InteractionReady(peer));
 		int before = Player.statLife;
-		Player.statLife = Math.Min(before, GlassCannonLife);
-		// The original heals on acquisition. A reusable accessory grants that heal on the character's first activation.
-		if (GlassCannonActivated || !Authority.Write()) return;
-		if (Main.netMode == NetmodeID.Server && (!NetworkSession.Peers.TryGetValue(Player.whoAmI, out var peer) ||
-			!peer.PerkVitalityUploaded || !WorldReplication.InteractionReady(peer))) return;
+		var outcome = PerkVitalityRules.ApplyGlassCannon(
+			Player.statLifeMax2, before, Player.dead, polymorphed: false,
+			GlassCannonActivated, canCommit, unscriptedBase, maxLifeDelta);
+		Player.statLifeMax2 = outcome.MaxLife;
+		_lastClampedMax = outcome.MaxLife;
+		Player.statLife = outcome.Life;
+		if (!outcome.FirstActivationTriggered)
+			return;
 		GlassCannonActivated = true;
-		Player.statLife = GlassCannonLife;
 		StoreHost();
 		SendOwner();
 		if (Main.netMode == NetmodeID.Server && Player.statLife != before)
-			NetworkDamage.Correct(Player, before);
+			NetworkDamage.Correct(Player, outcome.SyncBeforeLife);
+	}
+
+	internal void EnforceGlassCannonCap()
+	{
+		if (GlassCannonCapActive)
+			ApplyGlassCannon();
 	}
 
 	internal Action GrantHp()
@@ -98,8 +151,13 @@ public sealed class LitePerkVitality : ModPlayer
 		int life = Player.statLife, max = Player.statLifeMax2;
 		if (!ExtraHp) {
 			ExtraHp = true;
-			Player.statLifeMax2 += LifeBonus;
-			Player.statLife = Math.Min(Player.statLifeMax2, Player.statLife + LifeBonus);
+			if (!GlassCannonCapActive) {
+				Player.statLifeMax2 += LifeBonus;
+				Player.statLife = Math.Min(Player.statLifeMax2, Player.statLife + LifeBonus);
+			}
+			else {
+				EnforceGlassCannonCap();
+			}
 		}
 		StoreHost();
 		return () => { ExtraHp = previous; Player.statLife = life; Player.statLifeMax2 = max; StoreHost(); };
@@ -123,6 +181,7 @@ public sealed class LitePerkVitality : ModPlayer
 
 	public override void PostUpdateEquips()
 	{
+		_equipsEvaluatedThisAliveTick = !Player.dead;
 		int vanillaGrowth = Player.ConsumedLifeCrystals * 20 + Player.ConsumedLifeFruit * 5;
 		int previousGrowth = _observedVanillaGrowth ?? vanillaGrowth;
 		_observedVanillaGrowth = vanillaGrowth;
@@ -312,13 +371,40 @@ public sealed class LitePerkVitalitySystem : ModSystem
 			(p, token) => p.GetModPlayer<LitePerkVitality>().GrantHp());
 		LitePerkUse.RegisterPersonal("RESPAWN", p => p.GetModPlayer<LitePerkVitality>().Charge == Guid.Empty,
 			(p, token) => p.GetModPlayer<LitePerkVitality>().GrantLife(token));
+		On_Player.UpdateLifeRegen += EnforceGlassCannonAroundLifeRegen;
+		On_Player.Update += EnforceGlassCannonAfterPlayerUpdate;
 	}
 
 	public override void Unload()
 	{
+		On_Player.UpdateLifeRegen -= EnforceGlassCannonAroundLifeRegen;
+		On_Player.Update -= EnforceGlassCannonAfterPlayerUpdate;
 		LitePerkUse.UnregisterPersonal("EXTRA_HP");
 		LitePerkUse.UnregisterPersonal("RESPAWN");
 		Players.Clear();
+	}
+
+	private static void EnforceGlassCannonAroundLifeRegen(On_Player.orig_UpdateLifeRegen orig, Player self)
+	{
+		if (self is { active: true })
+			self.GetModPlayer<LitePerkVitality>().EnforceGlassCannonCap();
+		orig(self);
+		if (self is { active: true })
+			self.GetModPlayer<LitePerkVitality>().EnforceGlassCannonCap();
+	}
+
+	private static void EnforceGlassCannonAfterPlayerUpdate(On_Player.orig_Update orig, Player self, int i)
+	{
+		bool wasDead = self is { dead: true };
+		orig(self, i);
+		if (!wasDead && self is { active: true })
+			self.GetModPlayer<LitePerkVitality>().EnforceGlassCannonCap();
+	}
+
+	public override void PostUpdatePlayers()
+	{
+		foreach (Player player in Main.ActivePlayers)
+			player.GetModPlayer<LitePerkVitality>().EnforceGlassCannonCap();
 	}
 
 	public override void PostUpdateEverything()

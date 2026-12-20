@@ -194,37 +194,107 @@ public static class NativeStatuses
 			StopFireEffectHolders(child);
 	}
 
-	internal static void ClearDeadPlayer(Player player)
+	internal static bool IsHostOnlyNpc(NoitaEntity target) => target switch {
+		NpcProxy { Npc.ModNPC: not (global::NoitaWorld.Content.Creatures.NoitaCreature or global::NoitaWorld.Content.Creatures.PhysicsCreature) } => true,
+		CastActor actor => actor.Combat.Has(CastCombatProfile.Traits.Npc) &&
+			!actor.Combat.Has(CastCombatProfile.Traits.NativeNpc | CastCombatProfile.Traits.NativeMortal),
+		_ => false,
+	};
+
+	private static bool HostPoisonImmune(NoitaEntity target) => target switch {
+		NpcProxy hostNpc when IsHostOnlyNpc(hostNpc) => hostNpc.Npc.buffImmune[BuffID.Poisoned],
+		CastActor actor => actor.Combat.Has(CastCombatProfile.Traits.HostPoisonImmune),
+		_ => false,
+	};
+
+	internal static bool HostFireImmune(NoitaEntity target) => target switch {
+		NpcProxy hostNpc when IsHostOnlyNpc(hostNpc) => hostNpc.Npc.buffImmune[BuffID.OnFire] && hostNpc.Npc.buffImmune[BuffID.OnFire3],
+		CastActor actor => actor.Combat.Has(CastCombatProfile.Traits.HostFireImmune),
+		_ => false,
+	};
+
+	internal static bool IsTransientPlayerStatusChild(NoitaEntity child)
+	{
+		if (child == null) return false;
+		if (child.First("GameEffectComponent", includeDisabled: true) != null ||
+			child.First<ElectrocutionAudio>(includeDisabled: true) != null)
+			return true;
+		string path = child.FilePath ?? "";
+		return path.StartsWith("data/entities/misc/hitfx_", StringComparison.Ordinal) ||
+			path.StartsWith("data/entities/misc/effect_", StringComparison.Ordinal) ||
+			path.StartsWith("data/entities/misc/curse", StringComparison.Ordinal) ||
+			path is "data/entities/misc/fireball_ray_enemy.xml" or
+				"data/entities/misc/gravity_field_enemy.xml" or
+				"data/entities/misc/gravity_field_enemy_short.xml" or
+				"data/entities/misc/lightning_ray_enemy.xml" or
+				"data/entities/misc/tentacle_ray_enemy.xml" or
+				"data/entities/misc/neutralized.xml" or
+				"data/entities/misc/sentry_target.xml" or
+				"data/entities/misc/shieldshot_shield.xml";
+	}
+
+	private static bool HasTransientPlayerStatusChild(NoitaEntity proxy)
+	{
+		for (int i = 0; i < proxy.Children.Count; i++)
+			if (IsTransientPlayerStatusChild(proxy.Children[i]))
+				return true;
+		return false;
+	}
+
+	internal static void ClearDeadPlayer(Player player, bool forceReset = false)
 	{
 		if (player == null) return;
 		var effects = player.GetModPlayer<NoitaEffectsPlayer>();
 		effects.ForgetEffect("ON_FIRE");
 		effects.ForgetEffect("POISON");
 		effects.ForgetEffect("RADIOACTIVE");
-		foreach (int b in new[] {
+		var stainPlayer = player.GetModPlayer<StainPlayer>();
+		stainPlayer.UpdateHeadEffects(default);
+		stainPlayer.Clear();
+		Stains.ForgetPlayer(player);
+		ReadOnlySpan<int> clearBuffs = [
 			BuffID.OnFire, BuffID.OnFire3, BuffID.Burning,
 			ModContent.BuffType<NativeFireStatusBuff>(),
 			ModContent.BuffType<NativeStatusBuff>(),
 			ModContent.BuffType<NativeRadiationStatusBuff>(),
-		}) {
+		];
+		foreach (int b in clearBuffs) {
 			if (b > 0 && player.FindBuffIndex(b) is >= 0 and var idx)
 				player.DelBuff(idx);
 		}
-		if (TWorld.Instance?.PlayerEntityIfAny(player) is not { } proxy)
+		if (TWorld.Instance?.PlayerEntityIfAny(player) is not { } proxy) {
+			MeatBiomeRules.ClearDeadPlayer(player);
 			return;
+		}
+		bool dirty = forceReset || !proxy.DeadCleaned || Official.ContainsKey(proxy) ||
+			proxy.Tags.Contains("effect_CURSE") || HasTransientPlayerStatusChild(proxy);
+		if (!dirty)
+			return;
+		MeatBiomeRules.ClearDeadPlayer(player);
 		Forget(Official, proxy);
 		ClearIgnition(proxy, discardBuffer: true);
+		proxy.Tags.Remove("effect_CURSE");
 		var dm = Electric.DamageModelOf(proxy);
 		dm?.Set("mFireDurationFrames", 0);
 		dm?.Set("mFireProbability", 100);
 		dm?.Set("mFireTriedIgniting", false);
-		if (proxy.Children.Count > 0 && proxy.World is TWorld tw) {
-			for (int i = proxy.Children.Count - 1; i >= 0; i--) {
-				NoitaEntity child = proxy.Children[i];
-				if (child != null && child.First("GameEffectComponent", includeDisabled: true) != null)
-					tw.Unload(child);
+		dm?.Set("invincibility_frames", 0);
+		if (proxy.World is TWorld tw) {
+			if (proxy.Children.Count > 0) {
+				for (int i = proxy.Children.Count - 1; i >= 0; i--) {
+					NoitaEntity child = proxy.Children[i];
+					if (IsTransientPlayerStatusChild(child))
+						tw.Unload(child);
+				}
+			}
+			for (int i = proxy.Components.Count - 1; i >= 0; i--) {
+				NoitaComponent comp = proxy.Components[i];
+				if (comp is { TypeName: "VariableStorageComponent" } && comp.S("name") == "projectile_who_shot")
+					tw.RemoveComponent(comp);
 			}
 		}
+		PlayerProxy.ResetDamageMultipliers(dm);
+		proxy.DeadCleaned = true;
 		CastCombatProfile.Invalidate(proxy);
 	}
 	private static readonly string[] FireFields = ["is_on_fire", "mIsOnFire", "mFireFramesLeft", "mFireDurationFrames",
@@ -263,7 +333,8 @@ public static class NativeStatuses
 	}
 	internal static bool CanWatchFire(NoitaEntity target)
 	{
-		if (target?.World is not SpellWorld world || !world.IsPrivateCast && !Authority.Write() || !target.Alive || target.Dying) return false;
+		if (target?.World is not SpellWorld world || !world.IsPrivateCast && !Authority.Write() || !target.Alive || target.Dying ||
+			HostFireImmune(target)) return false;
 		if (target is not CastActor actor || !actor.Combat.NativeActive("ON_FIRE") ||
 			Of(target).TryGetValue(target, out var effects) && effects.ContainsKey("ON_FIRE")) return true;
 		actor.AwaitOngoingStatus("ON_FIRE", CastEvents.Current);
@@ -335,6 +406,7 @@ public static class NativeStatuses
 			PlayerCessation.IsAbsent(target) || frames==0) return true;
 		if (target is CastActor actor && (actor.Combat.Has(CastCombatProfile.Traits.Dead|CastCombatProfile.Traits.Absent) ||
 			effect=="ON_FIRE" && actor.Combat.Wards("fire") || materialStatus && effect=="RADIOACTIVE" && actor.Combat.Has(CastCombatProfile.Traits.RadiationWard))) return true;
+		if (effect == "POISON" && HostPoisonImmune(target) || effect == "ON_FIRE" && HostFireImmune(target)) return true;
 		if (target is PlayerProxy protectedPlayer) {
 			var perks = protectedPlayer.Player.GetModPlayer<LitePerkPlayer>();
 			if (perks.PreventsStatus(effect) || materialStatus && effect == "RADIOACTIVE" && perks.RadioactiveMaterialWard) return true;
@@ -403,25 +475,33 @@ public static class NativeStatuses
 				using var phase = new CastEvents.Scope(tickKey);
 				try {
 					if (target is PlayerProxy protectedPlayer && protectedPlayer.Player.GetModPlayer<LitePerkPlayer>().PreventsStatus(effect) ||
-						target is CastActor protectedActor && effect == "ON_FIRE" && protectedActor.Combat.Wards("fire")) {
+						target is CastActor protectedActor && effect == "ON_FIRE" && protectedActor.Combat.Wards("fire") ||
+						effect == "POISON" && HostPoisonImmune(target) ||
+						effect == "ON_FIRE" && HostFireImmune(target)) {
 						if (effect == "ON_FIRE") PutOut(target);
 						if (target is PlayerProxy player) player.Player.GetModPlayer<NoitaEffectsPlayer>().ForgetEffect(effect);
 						state.Close(); effects.Remove(effect);
+						if (target.World is TWorld) CastCombatProfile.Invalidate(target);
 						continue;
 					}
 					if (effect == "ON_FIRE") {
-						if (!TickFire(target, state, frame)) { state.Close(); effects.Remove(effect); }
+						if (!TickFire(target, state, frame)) {
+							state.Close(); effects.Remove(effect);
+							if (target.World is TWorld) CastCombatProfile.Invalidate(target);
+						}
 						continue;
 					}
 					if (state.Until <= frame) {
 						state.Close(); effects.Remove(effect);
+						if (target.World is TWorld) CastCombatProfile.Invalidate(target);
 						if (target is PlayerProxy expired) expired.Player.GetModPlayer<NoitaEffectsPlayer>().ForgetEffect(effect);
 						continue;
 					}
 					if (target is PlayerProxy kept) kept.Player.GetModPlayer<NoitaEffectsPlayer>().Apply(effect, 2);
 					if (due) {
 						NativeDamage.RequireSettledHealth(target);
-						double amount = StatusDamageRules.Poison(frame, target.Id, NativeDamage.Hp(target), NativeDamage.MaxHp(target), allergy);
+						double amount = StatusDamageRules.Poison(frame, target.Id, NativeDamage.Hp(target), NativeDamage.MaxHp(target), allergy,
+							clampHostNpcMaxHp: IsHostOnlyNpc(target));
 						// The native pass sends poison's periodic damage message with an empty responsible entity and plays game_effect/poison/tick.
 						if (effect == "POISON") {
 							NativeDamage.ApplyPoisonTick(target, amount, state.Source);
@@ -529,14 +609,8 @@ public static class NativeStatuses
 		if (fire && dm.F("fire_damage_amount", .2f) != 0) {
 			// The damage model pass samples its own single-precision step delta. Non-native Terraria host NPCs cap ON_FIRE's
 			// max-HP basis so high-HP host bosses cannot be AFK-burned by % max HP.
-			bool hostOnlyNpc = target switch {
-				NpcProxy { Npc.ModNPC: not (global::NoitaWorld.Content.Creatures.NoitaCreature or global::NoitaWorld.Content.Creatures.PhysicsCreature) } => true,
-				CastActor actor => actor.Combat.Has(CastCombatProfile.Traits.Npc) &&
-					!actor.Combat.Has(CastCombatProfile.Traits.NativeNpc | CastCombatProfile.Traits.NativeMortal),
-				_ => false,
-			};
 			float rawMaxHp = (float)NativeDamage.MaxHp(target);
-			float effectiveMaxHp = hostOnlyNpc ? Math.Min(StatusDamageRules.HostNpcFireMaxHpCap, rawMaxHp) : rawMaxHp;
+			float effectiveMaxHp = IsHostOnlyNpc(target) ? Math.Min(StatusDamageRules.HostNpcStatusMaxHpCap, rawMaxHp) : rawMaxHp;
 			float tickDamage = Math.Max(.8f, effectiveMaxHp) * .02f * NoitaScale.EntityDelta;
 			s.FireDamage = (float)s.FireDamage + (target is PlayerProxy or CastActor { PlayerActor: true } ? tickDamage : tickDamage * 2);
 		}
@@ -549,7 +623,7 @@ public static class NativeStatuses
 	private static void DeliverFire(NoitaEntity target, State state)
 	{
 		// The native pass creates a fresh damage message at the burning target with an empty shooter and projectile.
-		NativeDamage.Apply(target, state.FireDamage, "fire", cause: "$damage_fire");
+		NativeDamage.ApplyAttributed(target, state.FireDamage, "fire", cause: "$damage_fire", dpsSource: state.Source);
 		state.FireDamage = 0;
 	}
 }
