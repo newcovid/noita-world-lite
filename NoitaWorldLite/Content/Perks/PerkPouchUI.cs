@@ -112,11 +112,11 @@ public sealed class PerkPouchUI : ModSystem
 		const int headerHeight = 26;
 		const int subheaderHeight = 20;
 
-		string title = Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.Title");
+		string title = Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.Title");
 		int tier = Progression.Tier();
 		int cap = PerkPouchRules.ActiveCapacity(tier);
 		int activeCount = pouch.ActiveCount(tier);
-		string capText = Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.CapacityLine", activeCount, cap, PerkPouchRules.MaxSlots);
+		string capText = Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.CapacityLine", activeCount, cap, PerkPouchRules.MaxSlots);
 
 		int gridW = cols * slotSize + (cols - 1) * cellGapX;
 		int gridH = rows * (slotSize + toggleGap + toggleHeight) + (rows - 1) * cellGapY;
@@ -139,9 +139,9 @@ public sealed class PerkPouchUI : ModSystem
 
 		var mouse = new Point(Main.mouseX, Main.mouseY);
 		if (layout.ActionHovered)
-			NoitaTooltip.ShowStatus(Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.CloseHint"));
+			NoitaTooltip.ShowStatus(Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.CloseHint"));
 		else if (layout.Header.Contains(mouse.X, mouse.Y))
-			NoitaTooltip.ShowStatus(title, Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.HeaderDragHint"));
+			NoitaTooltip.ShowStatus(title, Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.HeaderDragHint"));
 
 		NoitaGui.Begin(sb);
 		try {
@@ -215,7 +215,7 @@ public sealed class PerkPouchUI : ModSystem
 					? "--"
 					: slot.IsEmpty
 						? ""
-						: Language.GetTextValue(slot.Suspended ? "Mods.NoitaWorldLite.PerkPouch.ToggleOff" : "Mods.NoitaWorldLite.PerkPouch.ToggleOn");
+						: Language.GetTextValue(slot.Suspended ? ModIdentity.LocalizationPrefix + "PerkPouch.ToggleOff" : ModIdentity.LocalizationPrefix + "PerkPouch.ToggleOn");
 				if (!string.IsNullOrEmpty(toggleLabel)) {
 					int lw = NoitaGui.TextWidth(toggleLabel, NoitaGui.CompactFontSize, NoitaGui.Px);
 					int tx = toggleRect.X + Math.Max(2, (toggleRect.W - lw) / 2);
@@ -226,8 +226,8 @@ public sealed class PerkPouchUI : ModSystem
 				if (toggleHovered && canToggle) {
 					player.mouseInterface = true;
 					NoitaTooltip.ShowStatus(
-						Language.GetTextValue(slot.Suspended ? "Mods.NoitaWorldLite.PerkPouch.ResumeTitle" : "Mods.NoitaWorldLite.PerkPouch.SuspendTitle"),
-						Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.SuspendHint"));
+						Language.GetTextValue(slot.Suspended ? ModIdentity.LocalizationPrefix + "PerkPouch.ResumeTitle" : ModIdentity.LocalizationPrefix + "PerkPouch.SuspendTitle"),
+						Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.SuspendHint"));
 					if (canInteract && Main.mouseLeft && Main.mouseLeftRelease) {
 						Main.mouseLeftRelease = false;
 						PerkPouchSystem.TryToggleSuspendSlot(player, pouch, i);
@@ -259,8 +259,8 @@ public sealed class PerkPouchUI : ModSystem
 	{
 		if (slot.IsEmpty) {
 			NoitaTooltip.ShowStatus(
-				Language.GetTextValue(overCap ? "Mods.NoitaWorldLite.PerkPouch.OverCapSlotTitle" : "Mods.NoitaWorldLite.PerkPouch.EmptySlotTitle"),
-				Language.GetTextValue(overCap ? "Mods.NoitaWorldLite.PerkPouch.OverCapSlotDesc" : "Mods.NoitaWorldLite.PerkPouch.EmptySlotDesc"));
+				Language.GetTextValue(overCap ? ModIdentity.LocalizationPrefix + "PerkPouch.OverCapSlotTitle" : ModIdentity.LocalizationPrefix + "PerkPouch.EmptySlotTitle"),
+				Language.GetTextValue(overCap ? ModIdentity.LocalizationPrefix + "PerkPouch.OverCapSlotDesc" : ModIdentity.LocalizationPrefix + "PerkPouch.EmptySlotDesc"));
 			return;
 		}
 		var def = LitePerks.Definition(slot.PerkId);
@@ -269,10 +269,10 @@ public sealed class PerkPouchUI : ModSystem
 		string prefixName = slot.Prefix > 0 && slot.Prefix < Lang.prefix.Length ? Lang.prefix[slot.Prefix].Value : "";
 		string fullName = string.IsNullOrWhiteSpace(prefixName) ? perkName : $"{prefixName} {perkName}";
 		string state = overCap
-			? Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.SlotOverCapDesc")
+			? Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.SlotOverCapDesc")
 			: slot.Suspended
-				? Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.SlotSuspendedDesc")
-				: Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.SlotActiveDesc");
+				? Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.SlotSuspendedDesc")
+				: Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.SlotActiveDesc");
 		string desc = string.IsNullOrWhiteSpace(perkDesc) ? state : $"{state}\n{perkDesc}";
 		NoitaTooltip.ShowStatus(fullName, desc);
 	}

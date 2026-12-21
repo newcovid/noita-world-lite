@@ -194,7 +194,7 @@ public static class WalletEscrowJournal
 			return null;
 		string full = Path.GetFullPath(worldPath);
 		string dir = Path.GetDirectoryName(full);
-		return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, "NoitaWorldLite", "GoldWallet", worldId.ToString("N") + ".wallet");
+		return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, ModIdentity.ModName, "GoldWallet", worldId.ToString("N") + ".wallet");
 	}
 
 	public static byte[] Encode(WalletJournalSnapshot snapshot)

@@ -156,7 +156,7 @@ public sealed class FungalShiftBannerLayer : ModSystem
 			_biome = biome;
 			_biomeLanguage = language;
 			_biomeViewportWidth = Main.screenWidth;
-			string name = Language.GetTextValue($"Mods.NoitaWorldLite.BiomeNames.{biome}");
+			string name = Language.GetTextValue($"{ModIdentity.LocalizationPrefix}BiomeNames.{biome}");
 			string title = NoitaRuntime.T("$log_entered").Replace("$0", name, StringComparison.Ordinal);
 			_biomeTitle = CreateText(title, PixelFont.ForLanguage(NoitaRuntime.Vfs, language, TitleRole), 1.1f,
 				GeneratedUiFonts.ForRole(TitleRole, 48f));

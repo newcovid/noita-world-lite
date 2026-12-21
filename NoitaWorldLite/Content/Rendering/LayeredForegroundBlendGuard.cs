@@ -24,7 +24,7 @@ internal static class LayeredForegroundBlendGuard
 	private const int MaxCustomCacheEntries = 64;
 
 	private static readonly BlendState LayeredAdditive = new() {
-		Name = "NoitaWorldLite.LayeredAdditive",
+		Name = ModIdentity.ModName + ".LayeredAdditive",
 		ColorBlendFunction = BlendFunction.Add,
 		ColorSourceBlend = Blend.SourceAlpha,
 		ColorDestinationBlend = Blend.One,
@@ -40,7 +40,7 @@ internal static class LayeredForegroundBlendGuard
 	};
 
 	private static readonly BlendState LayeredNonPremultiplied = new() {
-		Name = "NoitaWorldLite.LayeredNonPremultiplied",
+		Name = ModIdentity.ModName + ".LayeredNonPremultiplied",
 		ColorBlendFunction = BlendFunction.Add,
 		ColorSourceBlend = Blend.SourceAlpha,
 		ColorDestinationBlend = Blend.InverseSourceAlpha,
@@ -331,7 +331,7 @@ internal static class LayeredForegroundBlendGuard
 		if (CustomCache.Count >= MaxCustomCacheEntries)
 			CustomCache.Clear();
 		var created = new BlendState {
-			Name = "NoitaWorldLite.LayeredCustom",
+			Name = ModIdentity.ModName + ".LayeredCustom",
 			ColorBlendFunction = requested.ColorBlendFunction,
 			ColorSourceBlend = requested.ColorSourceBlend,
 			ColorDestinationBlend = requested.ColorDestinationBlend,

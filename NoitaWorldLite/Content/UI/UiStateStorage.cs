@@ -10,11 +10,11 @@ namespace NoitaWorld.Content.UI;
 
 /// <summary>
 /// Persists client-local UI panel positions and collapse/visibility states to
-/// <c>NoitaWorldLite_UiState.json</c> under <see cref="Main.SavePath"/> using atomic temp-file replacement.
+/// <see cref="FileName"/> under <see cref="Main.SavePath"/> using atomic temp-file replacement.
 /// </summary>
 public static class UiStateStorage
 {
-	public const string FileName = "NoitaWorldLite_UiState.json";
+	public const string FileName = ModIdentity.UiStateFileName;
 
 	private static readonly JsonSerializerOptions JsonOptions = new() {
 		WriteIndented = true,

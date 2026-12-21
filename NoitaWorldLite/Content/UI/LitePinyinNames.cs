@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
 using NoitaWorld.Content.Items;
-using NoitaWorldLite;
 using Terraria;
 
 namespace NoitaWorld.Content.UI;

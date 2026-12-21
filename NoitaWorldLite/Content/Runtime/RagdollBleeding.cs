@@ -61,7 +61,7 @@ internal sealed class RagdollBleeding : NoitaComponent, IOrdered
 		component.Add(world, corpse);
 		string source = damageModel.Entity?.FilePath ?? "";
 		if (Noted.Add(source))
-			global::NoitaWorldLite.NoitaWorldMod.Instance?.Logger.Warn($"Ragdoll blood [ragdoll_blood_adaptation]: '{source}' uses a host outline outlet and a saved per-corpse random stream.");
+			NoitaWorldMod.Instance?.Logger.Warn($"Ragdoll blood [ragdoll_blood_adaptation]: '{source}' uses a host outline outlet and a saved per-corpse random stream.");
 		return component;
 	}
 

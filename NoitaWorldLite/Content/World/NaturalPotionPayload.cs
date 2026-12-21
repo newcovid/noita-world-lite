@@ -12,7 +12,7 @@ namespace NoitaWorld.Content.World;
 /// <summary>The raw current item and physical inventory saved for one potion handoff.</summary>
 internal static class NaturalPotionPayload
 {
-	internal const string ModName = "NoitaWorldLite";
+	internal const string ModName = ModIdentity.ModName;
 	private const string ItemName = "Thing_pickup_potion";
 
 	internal static string? Digest(IReadOnlyDictionary<string, float> contents)

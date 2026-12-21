@@ -28,10 +28,10 @@ public static class LiteEnemyRegistry
 		public int NpcType { get; internal set; }
 		public int BannerItem { get; internal set; }
 		public int BannerTile { get; internal set; }
-		public string Name => Entry.Id == "book_physics" ? Language.GetTextValue("Mods.NoitaWorldLite.EnemyIntegration.Spellbook") : NoitaRuntime.T(Definition.Name);
-		public LocalizedText DisplayName => NoitaRuntime.LiveText($"NoitaWorldLiteLive.Enemies.{Entry.Id}.DisplayName", () => Name, Entry.Id);
-		public LocalizedText BannerName => NoitaRuntime.LiveText($"NoitaWorldLiteLive.Enemies.{Entry.Id}.Banner", () =>
-			Language.GetTextValue("Mods.NoitaWorldLite.EnemyIntegration.BannerName", Name), Entry.Id);
+		public string Name => Entry.Id == "book_physics" ? Language.GetTextValue(ModIdentity.LocalizationPrefix + "EnemyIntegration.Spellbook") : NoitaRuntime.T(Definition.Name);
+		public LocalizedText DisplayName => NoitaRuntime.LiveText($"{ModIdentity.LivePrefix}Enemies.{Entry.Id}.DisplayName", () => Name, Entry.Id);
+		public LocalizedText BannerName => NoitaRuntime.LiveText($"{ModIdentity.LivePrefix}Enemies.{Entry.Id}.Banner", () =>
+			Language.GetTextValue(ModIdentity.LocalizationPrefix + "EnemyIntegration.BannerName", Name), Entry.Id);
 		public PngImage Icon()
 		{
 			PngImage icon = Entry.IconId.Length > 0 ? NoitaRuntime.Image($"data/ui_gfx/animal_icons/{Entry.IconId}.png") : null;
@@ -205,7 +205,7 @@ public sealed class EnemyBannerItem(LiteEnemyRegistry.Enemy enemy) : ModItem
 	public override string Texture => "Terraria/Images/Item_" + ItemID.ZombieBanner;
 	protected override bool CloneNewInstances => true;
 	public override LocalizedText DisplayName => enemy.BannerName;
-	public override LocalizedText Tooltip => Language.GetText("Mods.NoitaWorldLite.EnemyIntegration.BannerTooltip");
+	public override LocalizedText Tooltip => Language.GetText(ModIdentity.LocalizationPrefix + "EnemyIntegration.BannerTooltip");
 	public override void SetStaticDefaults()
 	{
 		Item.ResearchUnlockCount = 1;

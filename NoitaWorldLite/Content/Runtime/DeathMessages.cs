@@ -10,16 +10,16 @@ namespace NoitaWorld.Content.Runtime;
 
 /// <summary>
 /// The Terraria death message of a Noita blow: a line from the cause's pool
-/// (Mods.NoitaWorldLite.DeathMessages.Group.Side.n, {0} the player, {1} the creature, {2} the material), chosen by
-/// the blow's Noita damage type, its death cause (EntityInflictDamage's description, an area's death_cause) and
-/// whose blow it was: the player's own, a creature's, the world's. Every pool also holds Terraria's "slain by" with
-/// each of its generic lines, naming who or what killed (the player and the spell, the creature, the material, the
-/// cause); causes Terraria has lines for (lava, poison, burning, electricity) mix those in, and drowning, a fall
-/// and hunger take Terraria's own lines alone, as there is no one to name.
+/// (<c>{ModIdentity.LocalizationPrefix}DeathMessages.Group.Side.n</c>, {0} the player, {1} the creature, {2} the
+/// material), chosen by the blow's Noita damage type, its death cause (EntityInflictDamage's description, an area's
+/// death_cause) and whose blow it was: the player's own, a creature's, the world's. Every pool also holds
+/// Terraria's "slain by" with each of its generic lines, naming who or what killed (the player and the spell, the
+/// creature, the material, the cause); causes Terraria has lines for (lava, poison, burning, electricity) mix those
+/// in, and drowning, a fall and hunger take Terraria's own lines alone, as there is no one to name.
 /// </summary>
 public static class DeathMessages
 {
-	private const string Root = "Mods.NoitaWorldLite.DeathMessages.";
+	private const string Root = ModIdentity.LocalizationPrefix + "DeathMessages.";
 	private static readonly Dictionary<string, int> Counts = new();
 
 	private static readonly string[] Burned = { "Burned_1", "Burned_2", "Burned_3", "Burned_4" };

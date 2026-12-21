@@ -73,7 +73,7 @@ public sealed partial class ProjectileBehaviour : IEntityTransferState
 {
 	public Dictionary<string, object> CaptureTransferState()
 	{
-		if (Shot != null || _hitFrames.Count != 0 || Shooter != null && I("mWhoShot") != Shooter.Id)
+		if (Shot != null || _hitFrames is { Count: > 0 } || Shooter != null && I("mWhoShot") != Shooter.Id)
 			throw new InvalidDataException("ProjectileComponent: active shot payload/hit references require an adapter");
 		return new() { ["age"] = Age, ["hits"] = HitCount, ["life"] = _life, ["triggered"] = _triggered, ["dying"] = _dying,
 			["velocity"] = new Vec2(_lastVel.X, _lastVel.Y), ["initialized"] = Initialized, ["scale"] = DamageScale,

@@ -15,7 +15,7 @@ namespace NoitaWorld.Content.Creatures;
 
 public sealed class LiteBossChecklist : ModSystem
 {
-	private const string Prefix = "Mods.NoitaWorldLite.BossChecklist";
+	private const string Prefix = ModIdentity.LocalizationPrefix + "BossChecklist";
 	private readonly HashSet<string> _downed = new(StringComparer.Ordinal);
 
 	internal static string EntryName(string id) => string.Concat(id.Where(char.IsLetterOrDigit));
@@ -47,7 +47,7 @@ public sealed class LiteBossChecklist : ModSystem
 		string List(string kind, IEnumerable<string> values) => string.Join(Text("Separator"), values.Select(value => Text(kind + "." + value)));
 		var entry = LiteEnemyRegistry.SpawnSource(boss.Entry);
 		return Language.GetText(Prefix + ".SpawnInfo").WithFormatArgs(
-			Language.GetTextValue($"Mods.NoitaWorldLite.Acquisition.Stage{entry.EarliestTier}"),
+			Language.GetTextValue($"{ModIdentity.LocalizationPrefix}Acquisition.Stage{entry.EarliestTier}"),
 			List("Biomes", entry.Routes.SelectMany(route => route.Biomes).Distinct()),
 			List("Layers", entry.Routes.SelectMany(route => route.Layers).Distinct()),
 			List("Events", entry.Routes.SelectMany(route => route.Events).Distinct()),

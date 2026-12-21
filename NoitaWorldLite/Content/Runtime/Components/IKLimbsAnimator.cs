@@ -53,7 +53,7 @@ public sealed class IKLimbsAnimatorBehaviour() : NoitaComponent("IKLimbsAnimator
 		}
 		if (_scopeNoted) return;
 		_scopeNoted = true;
-		NoitaWorldLite.NoitaWorldMod.Instance?.Logger.Warn("IK animator [ik_animator_scope]: native target selection, stance scoring and limp motion use the host surface ray and an independent engine random stream; shared engine random consumption, attachment sound and generic affect_flying remain host-adapted.");
+		NoitaWorldMod.Instance?.Logger.Warn("IK animator [ik_animator_scope]: native target selection, stance scoring and limp motion use the host surface ray and an independent engine random stream; shared engine random consumption, attachment sound and generic affect_flying remain host-adapted.");
 	}
 	private LimbKinematics.RayHit Trace(NVector start, NVector end)
 	{

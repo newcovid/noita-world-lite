@@ -25,7 +25,7 @@ internal static class NativeStatusSidebar
 	private const string IngestionBackground = "data/ui_gfx/status_indicators/bg_ingestion.png";
 	private const string MoreIcon = "data/ui_gfx/perk_icons/perks_hover_for_more.png";
 	private const string Frame = "data/ui_gfx/decorations/9piece0_gray.png";
-	private const string Text = "Mods.NoitaWorldLite.PerkState.";
+	private const string Text = ModIdentity.LocalizationPrefix + "PerkState.";
 	private static readonly string[] StainIds = [
 		"WET", "OILED", "BLOODY", "SLIMY", "RADIOACTIVE", "ALCOHOLIC", "POISONED", "TELEPORTATION",
 		"UNSTABLE_TELEPORTATION", "HP_REGENERATION", "BERSERK", "CHARM", "INVISIBILITY", "CONFUSION",

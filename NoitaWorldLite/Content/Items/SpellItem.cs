@@ -37,8 +37,8 @@ public class SpellItem : ModItem
 	public override string Texture => $"{Mod.Name}/Content/Items/SpellItem";
 	protected override bool CloneNewInstances => true;
 
-	public override LocalizedText DisplayName => NoitaRuntime.LiveText($"NoitaWorldLiteLive.Spells.{Action.Id}.DisplayName", () => NoitaRuntime.T(Action.NameKey), Action.Id);
-	public override LocalizedText Tooltip => NoitaRuntime.LiveText($"NoitaWorldLiteLive.Spells.{Action.Id}.Tooltip", () => NoitaRuntime.T(Action.DescriptionKey), "");
+	public override LocalizedText DisplayName => NoitaRuntime.LiveText($"{ModIdentity.LivePrefix}Spells.{Action.Id}.DisplayName", () => NoitaRuntime.T(Action.NameKey), Action.Id);
+	public override LocalizedText Tooltip => NoitaRuntime.LiveText($"{ModIdentity.LivePrefix}Spells.{Action.Id}.Tooltip", () => NoitaRuntime.T(Action.DescriptionKey), "");
 
 	public static string TypeKey(ActionType t) => t switch {
 		ActionType.Projectile => "projectile",
@@ -152,7 +152,7 @@ public class SpellItem : ModItem
 	public override void ModifyTooltips(List<TooltipLine> tooltips)
 	{
 		if (Action.Id == "SUMMON_PORTAL") {
-			string explanation = Language.GetTextValue("Mods.NoitaWorldLite.SpellAdaptations.ReturnPortal");
+			string explanation = Language.GetTextValue(ModIdentity.LocalizationPrefix + "SpellAdaptations.ReturnPortal");
 			var description = tooltips.FirstOrDefault(t => t.Mod == "Terraria" && t.Name == "Tooltip0");
 			if (description != null) description.Text = explanation;
 			else tooltips.Add(new TooltipLine(Mod, "LiteEffect", explanation));

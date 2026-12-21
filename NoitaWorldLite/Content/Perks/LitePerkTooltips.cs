@@ -20,11 +20,11 @@ internal sealed class LitePerkTooltips : GlobalItem
 			_ => null,
 		};
 		if (active is bool on)
-			tooltips.Add(new TooltipLine(Mod, "PerkActive", Language.GetTextValue($"Mods.NoitaWorldLite.PerkState.{(on ? "Active" : "Inactive")}")) {
+			tooltips.Add(new TooltipLine(Mod, "PerkActive", Language.GetTextValue($"{ModIdentity.LocalizationPrefix}PerkState.{(on ? "Active" : "Inactive")}")) {
 				OverrideColor = on ? Color.LightGreen : Color.Silver,
 			});
 		if (perk.Name == "Perk_FOOD_CLOCK" && player.Has("FOOD_CLOCK"))
-			tooltips.Add(new TooltipLine(Mod, "Satiety", Language.GetTextValue("Mods.NoitaWorldLite.PerkState.Satiety",
+			tooltips.Add(new TooltipLine(Mod, "Satiety", Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkState.Satiety",
 				Main.LocalPlayer.GetModPlayer<LitePerkDiet>().SatietyPercent)));
 	}
 }

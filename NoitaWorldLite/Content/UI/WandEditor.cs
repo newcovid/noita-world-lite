@@ -110,7 +110,7 @@ public sealed class WandEditor : ModSystem
 				if (UiStateStorage.WandOpen.PanelMode != WandPanelMode.All)
 					UiStateStorage.SetWandOpenMode(WandPanelMode.All);
 				if (HasBackpackWand(p))
-					Main.NewText(Language.GetTextValue("Mods.NoitaWorldLite.FirstTip"), NoitaGui.Label);
+					Main.NewText(Language.GetTextValue(ModIdentity.LocalizationPrefix + "FirstTip"), NoitaGui.Label);
 			}
 			return;
 		}
@@ -330,7 +330,7 @@ public sealed class WandEditor : ModSystem
 		}
 		string wandsTitle = open ? NoitaRuntime.T("$hud_title_wands") : "";
 		string storageTitle = open ? NoitaRuntime.T("$hud_title_actionstorage") : "";
-		string noRoom = open ? Language.GetTextValue("Mods.NoitaWorldLite.WandCardsNoRoom") : "";
+		string noRoom = open ? Language.GetTextValue(ModIdentity.LocalizationPrefix + "WandCardsNoRoom") : "";
 		var capacities = DrawCapacities;
 		var alwaysCasts = DrawAlwaysCasts;
 		capacities.Clear();
@@ -397,7 +397,7 @@ public sealed class WandEditor : ModSystem
 					NoitaGui.DrawHeaderButton(sb, cb, NoitaGui.WindowButtonGlyph.ExpandPlus, btnHover);
 				if (!pouchContainsMouse && badge.Contains(mouse.X, mouse.Y)) {
 					p.mouseInterface = true;
-					NoitaTooltip.ShowStatus(Language.GetTextValue("Mods.NoitaWorldLite.WandEditor.ModeCollapsed"));
+					NoitaTooltip.ShowStatus(Language.GetTextValue(ModIdentity.LocalizationPrefix + "WandEditor.ModeCollapsed"));
 				}
 				return;
 			}
@@ -411,7 +411,7 @@ public sealed class WandEditor : ModSystem
 					NoitaGui.DrawHeaderButton(sb, cbtn, glyph, btnHover);
 					if (btnHover) {
 						p.mouseInterface = true;
-						NoitaTooltip.ShowStatus(Language.GetTextValue("Mods.NoitaWorldLite.WandEditor.ToggleHint"));
+						NoitaTooltip.ShowStatus(Language.GetTextValue(ModIdentity.LocalizationPrefix + "WandEditor.ToggleHint"));
 					}
 				}
 				if (!pouchContainsMouse && layout.HeaderRect is { } hdr && hdr.Contains(mouse.X, mouse.Y))

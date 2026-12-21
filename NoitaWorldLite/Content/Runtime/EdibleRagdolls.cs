@@ -333,7 +333,7 @@ internal static class EdibleRagdolls
 	private static void Disintegrate(TWorld world, NoitaEntity source, SpriteRagdoll.Pixels pixels, Vector2 position, float angle, Vector2 velocity, string material)
 	{
 		if (DisintegrationSources.Add(source.FilePath))
-			NoitaWorldLite.NoitaWorldMod.Instance?.Logger.Warn($"Sprite disintegration [ragdoll_disintegration_motion]: '{source.FilePath}' uses source pixels with host particle motion.");
+			NoitaWorldMod.Instance?.Logger.Warn($"Sprite disintegration [ragdoll_disintegration_motion]: '{source.FilePath}' uses source pixels with host particle motion.");
 		int width = pixels.Mask.GetLength(0), height = pixels.Mask.GetLength(1);
 		float cos = MathF.Cos(angle), sin = MathF.Sin(angle);
 		for (int y = 0; y < height; y++)

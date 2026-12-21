@@ -24,7 +24,7 @@ internal sealed class NativeAudioProcess : IDisposable
 		bool MusicReverbApplied = false, uint MusicBarsReady = 0, DeviceInfo? Devices = null);
 
 	private const int QueueCapacity = 128;
-	private const string CacheFolderName = "NoitaWorldLite-audio-cache";
+	private const string CacheFolderName = ModIdentity.AudioCacheFolder;
 	private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
 	private static int s_sweptTempDirectories;
@@ -202,7 +202,7 @@ internal sealed class NativeAudioProcess : IDisposable
 	private static void SweepStaleAudioTempEntries(string tempRoot, string cacheDir, string activeCachedFileName)
 	{
 		try {
-			foreach (string dir in Directory.EnumerateDirectories(tempRoot, "NoitaWorldLite-audio-*")) {
+			foreach (string dir in Directory.EnumerateDirectories(tempRoot, ModIdentity.AudioCacheGlob)) {
 				if (string.Equals(Path.GetFileName(dir), CacheFolderName, StringComparison.OrdinalIgnoreCase))
 					continue;
 				try { Directory.Delete(dir, recursive: true); }

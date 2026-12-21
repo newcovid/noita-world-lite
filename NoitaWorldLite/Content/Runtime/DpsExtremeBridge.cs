@@ -12,7 +12,7 @@ namespace NoitaWorld.Content.Runtime;
 
 /// <summary>
 /// Soft-reflection compatibility bridge for the optional third-party <c>DPSExtreme</c> mod.
-/// <c>NoitaWorldLite</c> resolves spell, beam, area, explosion, status, rigid-body, and companion hits through
+/// This mod resolves spell, beam, area, explosion, status, rigid-body, and companion hits through
 /// authoritative <see cref="NPC.StrikeNPC(NPC.HitInfo, bool, bool)"/> and <c>PhysicsCreature</c> health pools rather
 /// than vanilla <c>OnHitByItem</c>/<c>OnHitByProjectile</c> hooks, so without this bridge <c>DPSExtreme</c> misses
 /// player-dealt Noita damage in SinglePlayer and Multiplayer.
@@ -435,7 +435,7 @@ internal sealed class DpsExtremeBridge : ModSystem
 	private static int PerkAbility(string perkId)
 	{
 		if (!PerkItemTypes.TryGetValue(perkId, out int itemType)) {
-			string modName = NoitaWorldMod.Instance?.Name ?? "NoitaWorldLite";
+			string modName = NoitaWorldMod.Instance?.Name ?? ModIdentity.ModName;
 			itemType = ModContent.TryFind(modName, "Perk_" + perkId, out ModItem item) ? item.Type : 0;
 			PerkItemTypes[perkId] = itemType;
 		}

@@ -376,7 +376,7 @@ internal static class NetworkSpellMoves
 			if (failure == null)
 				return;
 			if (failure == "save")
-				Main.NewText(Language.GetTextValue("Mods.NoitaWorldLite.Multiplayer.SpellMoveSaveFailed"), Color.Orange);
+				Main.NewText(Language.GetTextValue(ModIdentity.LocalizationPrefix + "Multiplayer.SpellMoveSaveFailed"), Color.Orange);
 			if (failure == "positions_or_revision")
 				SyncTracker.Reset();
 			ClickQueue.Clear();
@@ -470,7 +470,7 @@ internal static class NetworkSpellMoves
 			saved = failure == null;
 		}
 		if (showSaveFailed)
-			Main.NewText(Language.GetTextValue("Mods.NoitaWorldLite.Multiplayer.SpellMoveSaveFailed"), Color.Orange);
+			Main.NewText(Language.GetTextValue(ModIdentity.LocalizationPrefix + "Multiplayer.SpellMoveSaveFailed"), Color.Orange);
 		if (!saved) {
 			ClickQueue.Clear();
 			if (failure == "positions_or_revision")
@@ -554,7 +554,7 @@ internal static class NetworkSpellMoves
 		wand.Edited = wasEdited;
 		Set(player, move.Loose, loose);
 		character.SpellMoveNumber = previous;
-		Main.NewText(Language.GetTextValue("Mods.NoitaWorldLite.Multiplayer.SpellMoveSaveFailed"), Color.Orange);
+		Main.NewText(Language.GetTextValue(ModIdentity.LocalizationPrefix + "Multiplayer.SpellMoveSaveFailed"), Color.Orange);
 		return false;
 	}
 

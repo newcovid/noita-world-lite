@@ -281,5 +281,5 @@ public sealed class NetworkDamage : ModSystem
 		using var r = new BinaryReader(new MemoryStream(bytes));
 		return PlayerDeathReason.FromReader(r);
 	}
-	public static PlayerDeathReason Reason(Player player) => PlayerDeathReason.ByCustomReason(NetworkText.FromLiteral(Language.GetTextValue("Mods.NoitaWorldLite.Death.OwnSpell", player.name)));
+	public static PlayerDeathReason Reason(Player player) => PlayerDeathReason.ByCustomReason(NetworkText.FromLiteral(Language.GetTextValue(ModIdentity.LocalizationPrefix + "Death.OwnSpell", player.name)));
 }

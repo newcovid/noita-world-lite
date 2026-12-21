@@ -214,5 +214,5 @@ public static class Ledger
 
 	/// <summary>One line per source and item: in, out, value (copper), most valuable first.</summary>
 	public static IEnumerable<string> Report() => Lines.Values.OrderByDescending(l => l.Value).ThenByDescending(l => l.In)
-		.Select(l => Language.GetTextValue("Mods.NoitaWorldLite.Fusion.Cmd.LedgerLine", l.Source, Lang.GetItemNameValue(l.Type), l.In, l.Out, (l.Value / 100.0).ToString("0.##")));
+		.Select(l => Language.GetTextValue(ModIdentity.LocalizationPrefix + "Fusion.Cmd.LedgerLine", l.Source, Lang.GetItemNameValue(l.Type), l.In, l.Out, (l.Value / 100.0).ToString("0.##")));
 }

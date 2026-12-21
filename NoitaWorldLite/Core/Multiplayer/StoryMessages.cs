@@ -110,7 +110,7 @@ public sealed class LoreReceipt
 			if (a > MaxArgs) throw new InvalidDataException("receipt line args");
 			var args = new string[a];
 			for (int k = 0; k < a; k++) args[k] = Protocol.Text(r, 128);
-			if (localized && !text.StartsWith("Mods.NoitaWorldLite.", StringComparison.Ordinal)) throw new InvalidDataException("receipt line key");
+			if (localized && !text.StartsWith(ModIdentity.LocalizationPrefix, StringComparison.Ordinal)) throw new InvalidDataException("receipt line key");
 			l.Lines.Add(new(text, color, localized, args));
 		}
 		n = r.ReadByte();

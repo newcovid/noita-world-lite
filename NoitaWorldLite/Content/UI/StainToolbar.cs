@@ -162,7 +162,7 @@ public sealed class StainToolbar : ModSystem
 		NoitaGui.End(batch);
 		if (foodHover >= 0) {
 			player.mouseInterface = true;
-			NoitaTooltip.ShowStatus(Language.GetTextValue("Mods.NoitaWorldLite.PerkState.Satiety", foodHover));
+			NoitaTooltip.ShowStatus(Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkState.Satiety", foodHover));
 			return;
 		}
 		if (hover == null) return;

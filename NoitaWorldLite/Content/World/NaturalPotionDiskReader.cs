@@ -142,7 +142,7 @@ internal static class NaturalPotionDiskReader
 	{
 		if (!root.TryGet("modData", out List<TagCompound> data))
 			throw new InvalidDataException("Missing tML world modData");
-		var rows = data.Where(row => row.GetString("mod") == "NoitaWorldLite" && row.GetString("name") == "NoitaSpawns").ToArray();
+		var rows = data.Where(row => row.GetString("mod") == ModIdentity.ModName && row.GetString("name") == "NoitaSpawns").ToArray();
 		if (rows.Length != 1 || !rows[0].TryGet("data", out TagCompound spawns))
 			throw new InvalidDataException("Missing, malformed or duplicate NoitaSpawns section");
 		return spawns;

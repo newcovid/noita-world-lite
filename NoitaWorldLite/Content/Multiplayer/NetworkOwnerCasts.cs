@@ -21,6 +21,9 @@ internal static class NetworkOwnerCasts
 		internal readonly WandUpdateQueue Queue = new();
 		internal readonly (uint Input, long Clock, bool Admitted, WandDrawReceipt Draw)[] Draws = new (uint, long, bool, WandDrawReceipt)[WandUpdateQueue.RetainedResults];
 		internal long LastSummary = long.MinValue;
+		internal Guid PendingSummaryWand;
+		internal uint PendingSummaryInput;
+		internal bool SummaryDirty;
 		internal WandUpdate? Awaiting;
 		internal CastInputKey LastHeld;
 		internal long AwaitingSince;
@@ -95,6 +98,24 @@ internal static class NetworkOwnerCasts
 		}
 		while (state.Queue.Peek(frame, hostUpdate, now, out var update, out bool expired))
 			if (!Process(player, peer, state, update, frame, expired, resumed: false, refused: false)) break;
+		if (state.SummaryDirty && state.Awaiting == null && !state.HasPendingInputs && frame - state.LastSummary >= 6)
+			FlushPendingSummary(player, peer, state, frame);
+	}
+
+	private static void FlushPendingSummary(Player player, NetworkPeer peer, PeerInput state, long frame)
+	{
+		if (!state.SummaryDirty) return;
+		Guid wandId = state.PendingSummaryWand;
+		uint input = state.PendingSummaryInput;
+		state.SummaryDirty = false;
+		state.PendingSummaryWand = Guid.Empty;
+		if (wandId == Guid.Empty) return;
+		NoitaWand dirty = null;
+		foreach (Item item in player.inventory)
+			if (item?.ModItem is NoitaWand candidate && candidate.NetworkId == wandId) { dirty = candidate; break; }
+		if (dirty == null) return;
+		NetworkWands.SendResult(peer, input, CastStatus.Accepted, dirty);
+		state.LastSummary = frame;
 	}
 
 	private static bool Process(Player player, NetworkPeer peer, PeerInput state, WandUpdate update, long frame,
@@ -177,10 +198,23 @@ internal static class NetworkOwnerCasts
 		observe?.Invoke(new(true, key.Input, (long)Main.GameUpdateCount, frame, update.AdmittedClock, inputReady, nativeReady,
 			revision, state.Queue.Pending, expired, status));
 		SendReceipt(peer, state, key, status);
+		if (status == CastStatus.Accepted && wand != null) {
+			if (state.SummaryDirty && state.PendingSummaryWand != wand.NetworkId)
+				FlushPendingSummary(player, peer, state, frame);
+			state.PendingSummaryWand = wand.NetworkId;
+			state.PendingSummaryInput = key.Input;
+			state.SummaryDirty = true;
+		}
+		if (state.SummaryDirty && (wand == null || wand.NetworkId != state.PendingSummaryWand))
+			FlushPendingSummary(player, peer, state, frame);
 		bool mismatch = status is CastStatus.Revision or CastStatus.Invalid;
 		if (state.LastSummary == long.MinValue || frame - state.LastSummary >= 6 || mismatch) {
 			NetworkWands.SendResult(peer, key.Input, status, wand);
 			state.LastSummary = frame;
+			if (wand != null && wand.NetworkId == state.PendingSummaryWand) {
+				state.SummaryDirty = false;
+				state.PendingSummaryWand = Guid.Empty;
+			}
 		}
 		if (mismatch && wand != null) CastPredictionBridge.RecoverGun(peer, wand);
 		return true;

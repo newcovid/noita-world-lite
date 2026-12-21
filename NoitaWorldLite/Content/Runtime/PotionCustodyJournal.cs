@@ -66,7 +66,7 @@ internal static class PotionCustodyJournal
 				Utf8.GetByteCount(leaf) > MaxLeafBytes)
 				throw new ArgumentException("The native file has the wrong extension or filename.", nameof(nativePath));
 			(Scope, NativePath, Identity, NativeLeaf, MagicCore) = (scope, full, identity, leaf, magicCore);
-			Path = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(full), "NoitaWorldLite", magicCore ? "MagicCoreCustody" : "PotionCustody",
+			Path = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(full), ModIdentity.ModName, magicCore ? "MagicCoreCustody" : "PotionCustody",
 				identity.ToString("N") + (scope == Scope.Role ? ".role" : ".world"));
 		}
 	}

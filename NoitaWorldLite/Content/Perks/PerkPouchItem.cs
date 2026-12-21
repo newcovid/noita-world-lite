@@ -225,12 +225,12 @@ public sealed class PerkPouchItem : ModItem
 				overCapOccupied++;
 		}
 		tooltips.Add(new TooltipLine(Mod, "PerkPouchCapacity",
-			Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.CapacityLine", filledActive, cap, PerkPouchRules.MaxSlots)) {
+			Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.CapacityLine", filledActive, cap, PerkPouchRules.MaxSlots)) {
 			OverrideColor = new Color(210, 225, 255),
 		});
 		if (overCapOccupied > 0) {
 			tooltips.Add(new TooltipLine(Mod, "PerkPouchOverCap",
-				Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.OverCapTooltip", overCapOccupied)) {
+				Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.OverCapTooltip", overCapOccupied)) {
 				OverrideColor = new Color(200, 175, 130),
 			});
 		}
@@ -242,16 +242,16 @@ public sealed class PerkPouchItem : ModItem
 			string prefixName = slot.Prefix > 0 && slot.Prefix < Lang.prefix.Length ? Lang.prefix[slot.Prefix].Value : "";
 			string label = string.IsNullOrWhiteSpace(prefixName) ? perkName : $"{prefixName} {perkName}";
 			string state = i >= cap
-				? Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.SlotOverCapShort")
+				? Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.SlotOverCapShort")
 				: slot.Suspended
-					? Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.SlotSuspendedShort")
-					: Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.SlotActiveShort");
+					? Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.SlotSuspendedShort")
+					: Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.SlotActiveShort");
 			tooltips.Add(new TooltipLine(Mod, "PerkPouchSlot" + i, $"  {label} ({state})") {
 				OverrideColor = i >= cap || slot.Suspended ? Color.Silver : new Color(180, 240, 180),
 			});
 		}
 		tooltips.Add(new TooltipLine(Mod, "PerkPouchHint",
-			Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.OpenHint")) {
+			Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.OpenHint")) {
 			OverrideColor = new Color(180, 180, 210),
 		});
 	}

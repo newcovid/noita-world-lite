@@ -79,7 +79,7 @@ public sealed class SpellRefresh : ModSystem
 			}
 		}
 		if (refilled > 0 && announce && !Main.dedServ)
-			Main.NewText(Terraria.Localization.Language.GetTextValue("Mods.NoitaWorldLite.SpellsRefreshed"), new Color(170, 140, 255));
+			Main.NewText(Terraria.Localization.Language.GetTextValue(ModIdentity.LocalizationPrefix + "SpellsRefreshed"), new Color(170, 140, 255));
 		return refilled;
 	}
 }

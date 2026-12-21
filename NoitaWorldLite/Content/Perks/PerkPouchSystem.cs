@@ -366,7 +366,7 @@ public sealed class PerkPouchSystem : ModSystem
 			return false;
 		int freeSlot = Array.FindIndex(player.inventory, 0, 50, item => item.IsAir);
 		if (freeSlot < 0) {
-			Main.NewText(Language.GetTextValue("Mods.NoitaWorldLite.PerkPouch.InventoryFull"), new Microsoft.Xna.Framework.Color(240, 170, 90));
+			Main.NewText(Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkPouch.InventoryFull"), new Microsoft.Xna.Framework.Color(240, 170, 90));
 			return false;
 		}
 		if (Main.netMode == NetmodeID.MultiplayerClient)

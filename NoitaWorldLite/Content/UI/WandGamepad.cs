@@ -65,8 +65,8 @@ public sealed class WandGamepad : ModSystem
 				page.CurrentPoint = Active.ContainsKey(QuickPoint(0)) ? QuickPoint(0) : First();
 		};
 		page.OnSpecialInteracts += () =>
-			PlayerInput.BuildCommand(Language.GetTextValue("Mods.NoitaWorldLite.Gamepad.Take"), false, PlayerInput.ProfileGamepadUI.KeyStatus["MouseLeft"])
-			+ PlayerInput.BuildCommand(Language.GetTextValue("Mods.NoitaWorldLite.Gamepad.ToInventory"), false, PlayerInput.ProfileGamepadUI.KeyStatus["MouseRight"]);
+			PlayerInput.BuildCommand(Language.GetTextValue(ModIdentity.LocalizationPrefix + "Gamepad.Take"), false, PlayerInput.ProfileGamepadUI.KeyStatus["MouseLeft"])
+			+ PlayerInput.BuildCommand(Language.GetTextValue(ModIdentity.LocalizationPrefix + "Gamepad.ToInventory"), false, PlayerInput.ProfileGamepadUI.KeyStatus["MouseRight"]);
 		page.PageOnLeft = AmmoPage;
 		page.PageOnRight = ammo.PageOnRight;
 		UILinkPointNavigator.RegisterPage(page, PageId);

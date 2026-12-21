@@ -261,5 +261,5 @@ public sealed partial class WandCraftInput : ModSystem
 		_messageUntil = _messageFrom + 110;
 	}
 
-	private static string T(string key, params object[] args) => Language.GetTextValue("Mods.NoitaWorldLite.PerkCraft." + key, args);
+	private static string T(string key, params object[] args) => Language.GetTextValue(ModIdentity.LocalizationPrefix + "PerkCraft." + key, args);
 }

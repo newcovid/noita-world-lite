@@ -16,9 +16,9 @@ namespace NoitaWorld.Content.Perks;
 public sealed class LiteLukkiMinionBuff : ModBuff
 {
 	public override string Texture => "Terraria/Images/Buff_17";
-	public override LocalizedText DisplayName => NoitaRuntime.LiveText("NoitaWorldLiteLive.Buffs.LukkiMinion.DisplayName",
+	public override LocalizedText DisplayName => NoitaRuntime.LiveText(ModIdentity.LivePrefix + "Buffs.LukkiMinion.DisplayName",
 		() => NoitaRuntime.T("$perk_lukki_minion"), "Lukki Minion");
-	public override LocalizedText Description => NoitaRuntime.LiveText("NoitaWorldLiteLive.Buffs.LukkiMinion.Description",
+	public override LocalizedText Description => NoitaRuntime.LiveText(ModIdentity.LivePrefix + "Buffs.LukkiMinion.Description",
 		() => NoitaRuntime.T("$perkdesc_lukki_minion"), "Your Lukki minion fights alongside you.");
 	public override void SetStaticDefaults()
 	{
@@ -41,7 +41,7 @@ public sealed class LiteLukkiMinion : ModProjectile
 	private NoitaEntity _actor;
 	private int _noBuffFrames;
 	public override string Texture => "Terraria/Images/Projectile_1";
-	public override LocalizedText DisplayName => NoitaRuntime.LiveText("NoitaWorldLiteLive.Projectiles.LukkiMinion.DisplayName",
+	public override LocalizedText DisplayName => NoitaRuntime.LiveText(ModIdentity.LivePrefix + "Projectiles.LukkiMinion.DisplayName",
 		() => NoitaRuntime.T("$perk_lukki_minion"), "Lukki Minion");
 	internal NoitaEntity Actor => _actor;
 	public override void SetStaticDefaults()
