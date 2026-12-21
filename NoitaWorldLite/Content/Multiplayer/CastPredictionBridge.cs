@@ -51,6 +51,7 @@ internal static class CastPredictionBridge
 	private static readonly Dictionary<int, Vector2> Colours = new();
 	private static TransferPages _checkpoint = new();
 	private static long _requestAt = long.MinValue;
+	private static Guid _pendingRequestWand;
 	private static CastPresentation _feedback = new();
 	private static CastPresentation _lateFx = new();
 	private sealed class LateFence
@@ -445,12 +446,32 @@ internal static class CastPredictionBridge
 		state.RecoveryDue = false;
 	}
 
+	internal static void InvalidateHeld(NetworkPeer peer, Guid wandId)
+	{
+		if (peer != null && wandId != Guid.Empty && Peers.TryGetValue(peer, out var state) && state.Held == wandId)
+			state.Held = Guid.Empty;
+	}
+
 	internal static void RequestCheckpoint(Guid wand)
 	{
+		if (!NetworkSession.Ready || wand == Guid.Empty) return;
 		long now = Environment.TickCount64;
-		if (!NetworkSession.Ready || wand == Guid.Empty || _requestAt != long.MinValue && now - _requestAt < 250) return;
+		if (_requestAt != long.MinValue && now - _requestAt < 250) {
+			_pendingRequestWand = wand;
+			return;
+		}
+		_pendingRequestWand = Guid.Empty;
 		_requestAt = now;
 		NetworkSession.Send(NetworkSession.Client, PacketKind.CastCheckpointRequest, w => w.Write(wand.ToByteArray()));
+	}
+
+	internal static void FlushPendingCheckpointRequest()
+	{
+		if (_pendingRequestWand == Guid.Empty) return;
+		if (Main.LocalPlayer?.HeldItem?.ModItem is NoitaWand held && held.NetworkId == _pendingRequestWand)
+			RequestCheckpoint(_pendingRequestWand);
+		else
+			_pendingRequestWand = Guid.Empty;
 	}
 
 	internal static void ReceiveCheckpointRequest(NetworkPeer peer, BinaryReader reader)
@@ -470,6 +491,7 @@ internal static class CastPredictionBridge
 		Guid wand = Protocol.Guid(packet);
 		uint revision = packet.ReadUInt32(), applied = packet.ReadUInt32();
 		if (wand == Guid.Empty) throw new InvalidDataException("wand checkpoint");
+		if (wand == _pendingRequestWand) _pendingRequestWand = Guid.Empty;
 		if (ReadCheckpoint != null) {
 			ReadCheckpoint(wand, revision, applied, packet);
 			Protocol.End(packet);
@@ -488,6 +510,7 @@ internal static class CastPredictionBridge
 		Colours.Clear();
 		_checkpoint = new();
 		_requestAt = long.MinValue;
+		_pendingRequestWand = Guid.Empty;
 		_feedback = new();
 		_lateFx = new(); LateFences.Clear(); _lateTick = _receivedThrough = 0; _tail = null;
 		Resetting?.Invoke();

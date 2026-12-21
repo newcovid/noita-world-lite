@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework;
 using NoitaWorld.Content.Rendering;
 using NoitaWorld.Core.Entities;
 using Terraria;
+using Terraria.Graphics.Light;
 using Terraria.ID;
 using Terraria.ModLoader;
 
@@ -51,10 +52,12 @@ public sealed class XRayVision : ModSystem
 		public (int Start, int End)? FogSweep;
 	}
 	private static readonly Dictionary<int, Source> Sources = new();
-	private static readonly HashSet<(int, int)> Lit = new();
 	private static int _cursor;
 	public static long VisitedTiles, RevealedTiles, LightSamples;
 	public static int ActiveSources => Sources.Count;
+
+	public override void Load() => On_TileLightScanner.ExportTo += ApplyXRayFloor;
+	public override void Unload() => On_TileLightScanner.ExportTo -= ApplyXRayFloor;
 
 	public static void Submit(int id, Vector2 at, float radius) => Register(id, at, radius, 8);
 
@@ -111,12 +114,10 @@ public sealed class XRayVision : ModSystem
 		}
 		Source[] active = Sources.Values.ToArray();
 		if (active.Length == 0) return;
-		Lit.Clear();
 		int budget = MapVisitBudget;
-		// Rotate the first source so simultaneous eyes share both map and lighting budgets.
+		// Rotate the first source so simultaneous eyes share the map reveal budget.
 		for (int i = 0; i < active.Length; i++) {
 			Source s = active[(_cursor + i) % active.Length];
-			Illuminate(s);
 			if (!Main.mapEnabled || Main.Map == null || budget <= 0) continue;
 			if (s.Scan.Complete && now >= s.NextScan)
 				s.Scan = new XRayScan(s.At.X / 16, s.At.Y / 16, s.Radius / 16, Main.maxTilesX, Main.maxTilesY);
@@ -172,28 +173,61 @@ public sealed class XRayVision : ModSystem
 		}
 	}
 
-	private static void Illuminate(Source s)
+	private static void ApplyXRayFloor(On_TileLightScanner.orig_ExportTo orig, TileLightScanner self,
+		Rectangle area, LightMap outputMap, TileLightScannerOptions options)
 	{
-		int x0 = Math.Max(1, (int)(Main.screenPosition.X / 16) - 8), y0 = Math.Max(1, (int)(Main.screenPosition.Y / 16) - 8);
-		int x1 = Math.Min(Main.maxTilesX - 2, (int)((Main.screenPosition.X + Main.screenWidth) / 16) + 8);
-		int y1 = Math.Min(Main.maxTilesY - 2, (int)((Main.screenPosition.Y + Main.screenHeight) / 16) + 8);
-		if (s.View is { } view) {
-			x0 = Math.Max(1, view.Left); y0 = Math.Max(1, view.Top);
-			x1 = Math.Min(Main.maxTilesX - 2, view.Right - 1); y1 = Math.Min(Main.maxTilesY - 2, view.Bottom - 1);
-		}
-		float r2 = s.Radius * s.Radius;
-		for (int y = y0; y <= y1 && Lit.Count < LightBudget; y += 4)
-			for (int x = x0; x <= x1 && Lit.Count < LightBudget; x += 4) {
-				Vector2 at = new(x * 16 + 8, y * 16 + 8);
-				if (Vector2.DistanceSquared(at, s.At) > r2 || !Lit.Add((x, y))) continue;
-				Lighting.AddLight(at, 1.2f, 1.2f, 1.2f);
-				LightSamples++;
+		orig(self, area, outputMap, options);
+		if (Main.dedServ || Main.gameMenu || Sources.Count == 0 || outputMap == null)
+			return;
+		int width = Math.Min(area.Width, outputMap.Width);
+		int height = Math.Min(area.Height, outputMap.Height);
+		if (width <= 0 || height <= 0)
+			return;
+		int areaRight = area.X + width - 1;
+		int areaBottom = area.Y + height - 1;
+		ulong now = Main.GameUpdateCount;
+		foreach (Source s in Sources.Values) {
+			if (s.Seen + 1 < now)
+				continue;
+			if (s.View.HasValue) {
+				// The active lighting area already matches the live camera viewport + offscreen padding across
+				// all lighting engines (Color 28-tile padding and White/Retro/Trippy 45-tile offscreen margin),
+				// avoiding stale-viewport dark flashes after teleports or rapid pans.
+				const float floor = XRayLightRules.BrightnessFloor;
+				for (int lx = 0; lx < width; lx++) {
+					for (int ly = 0; ly < height; ly++) {
+						Vector3 cur = outputMap[lx, ly];
+						if (cur.X < floor || cur.Y < floor || cur.Z < floor)
+							outputMap[lx, ly] = new Vector3(MathF.Max(cur.X, floor), MathF.Max(cur.Y, floor), MathF.Max(cur.Z, floor));
+					}
+				}
+				LightSamples += (long)width * height;
+				return;
 			}
+			XRayLightRules.ComputeCircleTileBounds(s.At.X, s.At.Y, s.Radius, area.X, area.Y, areaRight, areaBottom,
+				out int cx0, out int cy0, out int cx1, out int cy1);
+			if (cx0 > cx1 || cy0 > cy1)
+				continue;
+			for (int tx = cx0; tx <= cx1; tx++) {
+				int lx = tx - area.X;
+				float wx = tx * 16f + 8f;
+				for (int ty = cy0; ty <= cy1; ty++) {
+					float floor = XRayLightRules.CircleFloor(wx, ty * 16f + 8f, s.At.X, s.At.Y, s.Radius);
+					if (!(floor > 0f))
+						continue;
+					int ly = ty - area.Y;
+					Vector3 cur = outputMap[lx, ly];
+					if (cur.X < floor || cur.Y < floor || cur.Z < floor)
+						outputMap[lx, ly] = new Vector3(MathF.Max(cur.X, floor), MathF.Max(cur.Y, floor), MathF.Max(cur.Z, floor));
+					LightSamples++;
+				}
+			}
+		}
 	}
 
 	public static void Clear()
 	{
-		Sources.Clear(); Lit.Clear(); _cursor = 0;
+		Sources.Clear(); _cursor = 0;
 		VisitedTiles = RevealedTiles = LightSamples = 0;
 	}
 	public override void OnWorldUnload() => Clear();

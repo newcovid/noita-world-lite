@@ -6,6 +6,7 @@ using NoitaWorld.Content.Multiplayer;
 using NoitaWorld.Core;
 using NoitaWorld.Core.Cells;
 using Terraria;
+using Terraria.ID;
 
 namespace NoitaWorld.Content.Runtime;
 
@@ -34,6 +35,9 @@ public sealed class TerrainCut : ILaserTarget
 	private const ushort BodyCell = ushort.MaxValue;
 	private Core.Cells.BodyCellAt _bodies;
 	private bool _checkLiveBodyGrid;
+	private bool _cutAxe;
+	private int _axeMaxDurability;
+	private int _lastDelegatedAxeX = int.MinValue, _lastDelegatedAxeY = int.MinValue;
 	private HashSet<long> _bodyCut;
 	private int _cutX0 = int.MaxValue, _cutY0 = int.MaxValue, _cutX1 = int.MinValue, _cutY1 = int.MinValue;
 	private NoitaWorld.Core.Entities.NoitaEntity _source;
@@ -45,17 +49,18 @@ public sealed class TerrainCut : ILaserTarget
 	private int _detailed;
 	[ThreadStatic] private static TerrainCut t_pool;
 
-	public TerrainCut(NoitaWorld.Core.Entities.NoitaEntity source = null) => Reset(source);
+	public TerrainCut(NoitaWorld.Core.Entities.NoitaEntity source = null, bool cutAxe = false, int axeMaxDurability = -1) =>
+		Reset(source, cutAxe, axeMaxDurability);
 
-	internal static TerrainCut Acquire(NoitaWorld.Core.Entities.NoitaEntity source)
+	internal static TerrainCut Acquire(NoitaWorld.Core.Entities.NoitaEntity source, bool cutAxe = false, int axeMaxDurability = -1)
 	{
 		TerrainCut cut = t_pool;
 		if (cut != null) {
 			t_pool = null;
-			cut.Reset(source);
+			cut.Reset(source, cutAxe, axeMaxDurability);
 			return cut;
 		}
-		return new TerrainCut(source);
+		return new TerrainCut(source, cutAxe, axeMaxDurability);
 	}
 
 	internal static void Release(TerrainCut cut)
@@ -63,6 +68,9 @@ public sealed class TerrainCut : ILaserTarget
 		if (cut == null) return;
 		cut._source = null;
 		cut._bodies = null;
+		cut._cutAxe = false;
+		cut._axeMaxDurability = -1;
+		cut._lastDelegatedAxeX = cut._lastDelegatedAxeY = int.MinValue;
 		cut._wear = null;
 		cut._w = null;
 		cut._r = null;
@@ -73,11 +81,14 @@ public sealed class TerrainCut : ILaserTarget
 		t_pool ??= cut;
 	}
 
-	private void Reset(NoitaWorld.Core.Entities.NoitaEntity source)
+	private void Reset(NoitaWorld.Core.Entities.NoitaEntity source, bool cutAxe = false, int axeMaxDurability = -1)
 	{
 		_wear = TerrainPrediction.SimulationMatter is { } world ? PrivateWear.GetOrCreateValue(world) : Wear;
 		_bodies = null;
 		_checkLiveBodyGrid = false;
+		_cutAxe = cutAxe;
+		_axeMaxDurability = axeMaxDurability;
+		_lastDelegatedAxeX = _lastDelegatedAxeY = int.MinValue;
 		_bodyCut?.Clear();
 		_cutX0 = int.MaxValue; _cutY0 = int.MaxValue; _cutX1 = int.MinValue; _cutY1 = int.MinValue;
 		_source = source ?? TerrainProtection.Source;
@@ -91,14 +102,26 @@ public sealed class TerrainCut : ILaserTarget
 
 	private static int Bit(int x, int y) => (y & WorldScale.TileMask) << WorldScale.TileBits | x & WorldScale.TileMask;
 
-	/// <summary>Is the cell a pixel of a solid tile (outside the world counts as solid)?</summary>
-	private static bool Ground(int x, int y)
+	/// <summary>Non-solid Terraria tree trunks, cacti, fallen logs, modded trees (<c>Main.tileAxe</c>), and bamboo stalks (<c>TileID.Bamboo</c>).</summary>
+	internal static bool IsCuttableTreeOrStalk(ushort type) => Main.tileAxe[type] || type == TileID.Bamboo;
+
+	/// <summary>Is the cell a pixel of a solid tile (or an axe-cuttable tree/vegetation tile when <paramref name="includeAxe"/> is set; outside the world counts as solid)?</summary>
+	private static bool Ground(int x, int y, bool includeAxe, out bool axeOnly)
 	{
+		axeOnly = false;
 		int i = x >> WorldScale.TileBits, j = y >> WorldScale.TileBits;
 		if (!WorldGen.InWorld(i, j, 2))
 			return true;
 		var tile = new SpellTerrain.Foreground(i, j);
-		return tile.Active && Main.tileSolid[tile.Type] && !Main.tileSolidTop[tile.Type] && (tile.Pixels >> Bit(x, y) & 1) != 0;
+		if (!tile.Active)
+			return false;
+		if (Main.tileSolid[tile.Type] && !Main.tileSolidTop[tile.Type])
+			return (tile.Pixels >> Bit(x, y) & 1) != 0;
+		if (includeAxe && IsCuttableTreeOrStalk(tile.Type)) {
+			axeOnly = true;
+			return true;
+		}
+		return false;
 	}
 
 	/// <summary>Lays the rigid bodies' pixels near the cut from (x0, y0) to (x1, y1) (Noita px) over the cells.</summary>
@@ -138,7 +161,10 @@ public sealed class TerrainCut : ILaserTarget
 
 	public bool Stops(int x, int y)
 	{
-		if (Ground(x, y) || Body(x, y, out _, out _))
+		if (Ground(x, y, _cutAxe, out bool axeOnly) &&
+			(!axeOnly || new SpellTerrain.Foreground(x >> WorldScale.TileBits, y >> WorldScale.TileBits).Breakable(_axeMaxDurability, _source, margin: 10)))
+			return true;
+		if (Body(x, y, out _, out _))
 			return true;
 		if (_w == null)
 			return false;
@@ -161,13 +187,13 @@ public sealed class TerrainCut : ILaserTarget
 			return false;
 		}
 		int i = x >> WorldScale.TileBits, j = y >> WorldScale.TileBits;
-		if (Ground(x, y)) {
+		if (Ground(x, y, _cutAxe, out bool axeOnly)) {
 			if (!WorldGen.InWorld(i, j, 10))
 				return false;
 			var tile = new SpellTerrain.Foreground(i, j);
 			if (!TerrainProtection.CanDamageTile(i, j, _source)) return false;
 			if (!tile.Bitable(out ushort ground))
-				return CellEaterBehaviour.EatTile(i, j, maxDurability);
+				return CellEaterBehaviour.EatTile(i, j, maxDurability, drop: axeOnly);
 			if (!tile.Breakable(maxDurability, _source, margin: 10) || _r.Durability[ground] > maxDurability || !_wear.Hit(x, y, ground, _r.Hp[ground], damage))
 				return false;
 			return Bite(x, y, i, j, ground, melt: true);
@@ -207,23 +233,36 @@ public sealed class TerrainCut : ILaserTarget
 	{
 		using var terrainSource = TerrainProtection.Enter(_source);
 		int i = x >> WorldScale.TileBits, j = y >> WorldScale.TileBits;
-		if (Ground(x, y)) {
+		if (Ground(x, y, includeAxe: true, out bool axeOnly)) {
 			if (!WorldGen.InWorld(i, j, 10))
-				return false;
+				return axeOnly;
 			var tile = new SpellTerrain.Foreground(i, j);
 			bool delegated = !TerrainPrediction.Simulating && CastOwnerGround.DelegatesCut(i, j);
 			bool allowed = delegated ? tile.BreakableForDelegatedBore(maxDurability, _source, margin: 10) :
 				tile.Breakable(maxDurability, _source, margin: 10);
 			if (!allowed)
-				return false;
+				return axeOnly;
 			if (!tile.Bitable(out ushort ground)) {
-				if (delegated)
+				if (delegated && !axeOnly)
 					return false;
+				if (delegated && axeOnly && i == _lastDelegatedAxeX && j == _lastDelegatedAxeY)
+					return true;
 				ushort m = tile.Material;
 				int whole = WorldScale.TileArea * (m != 0 ? _r.Hp[m] : DefaultHp), left = whole;
-				if (!GroundPenetration.Through(ref vx, ref vy, coeffMass, m != 0 ? _r.Durability[m] : 0, noitaMaxDurability, ref left))
+				float testVx = vx, testVy = vy;
+				if (!GroundPenetration.Through(ref testVx, ref testVy, coeffMass, m != 0 ? _r.Durability[m] : 0, noitaMaxDurability, ref left)) {
+					if (axeOnly)
+						return true;
+					vx = testVx; vy = testVy;
 					return false;
-				return CellEaterBehaviour.EatTile(i, j, maxDurability, drop: true);
+				}
+				vx = testVx; vy = testVy;
+				if (delegated) {
+					_lastDelegatedAxeX = i;
+					_lastDelegatedAxeY = j;
+					return true;
+				}
+				return CellEaterBehaviour.EatTile(i, j, maxDurability, drop: true) || axeOnly;
 			}
 			int hp = _wear.HpOf(x, y, ground, _r.Hp[ground]), before = hp;
 			bool gone = GroundPenetration.Through(ref vx, ref vy, coeffMass, _r.Durability[ground], noitaMaxDurability, ref hp);
@@ -282,7 +321,7 @@ public sealed class TerrainCut : ILaserTarget
 	{
 		using var terrainSource = TerrainProtection.Enter(_source);
 		if ((!TerrainPrediction.Simulating && !Core.Multiplayer.Authority.Write()) || _w == null) return false;
-		if (Ground(x, y)) {
+		if (Ground(x, y, includeAxe: false, out _)) {
 			if (!NoitaWorldConfig.TerrainDestruction) return false;
 			int i = x >> WorldScale.TileBits, j = y >> WorldScale.TileBits;
 			if (!WorldGen.InWorld(i, j, 10)) return false;

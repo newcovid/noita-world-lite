@@ -113,24 +113,49 @@ internal static class BodyCharacterContacts
 		return npc.lifeMax / (double)Balance.NoitaDamageUnit;
 	}
 
-	internal static void Scan(NoitaComponent damage, bool hostKickScan = false, bool hostBoss = false)
+	/// <summary>
+	/// Identifies player-cast spell physics bodies (such as Summon Rock, Propane Tank, TNT Box, or Minecart)
+	/// so they can deal velocity-based rigid-body impact damage to hostile Terraria NPCs and credit the caster,
+	/// while leaving unowned world rocks, falling terrain chunks, and corpses governed by their own rules.
+	/// </summary>
+	internal static bool TryGetSpellPhysicsCaster(NoitaEntity owner, out int casterId)
+	{
+		casterId = 0;
+		if (owner == null || owner.First<FallingGround>() != null ||
+			owner.HasTag("corpse") || owner.HasTag("necromancy_corpse"))
+			return false;
+		Player player = Damage.OwnerOf(owner);
+		if (player == null && owner.DpsOwnerSlot >= 0 && (uint)owner.DpsOwnerSlot < Main.maxPlayers &&
+			Main.player[owner.DpsOwnerSlot] is { active: true } stamped)
+			player = stamped;
+		if (player is not { active: true } || owner.World is not TWorld world)
+			return false;
+		casterId = world.PlayerEntity(player)?.Id ?? 0;
+		return casterId != 0;
+	}
+
+	internal static void Scan(NoitaComponent damage, bool hostKickScan = false)
 	{
 		if (!hostKickScan && !DamageModelCellScan.Due(damage)) return;
 		NoitaEntity target = damage.Entity;
 		Vector2 centre = Centre(target);
-		for (int y = (int)(target.Y - 12); y <= (int)(target.Y + 4); y++)
-			for (int x = (int)(target.X - 2); x <= (int)(target.X + 2); x++) {
-				if (!BodyCells.TryCell(x, y, out Body body, out ushort material) || BodyPlatform.Type(MatterSystem.Rules.Defs[material]) != 1 || body.UserData is not NoitaEntity owner ||
-					!BodyCells.DamagePixel(body, x, y, out Vector2 velocity, out int width, out int height)) continue;
-				AccumulateBodyPixel(damage, target, centre, body, owner, x, y, velocity, width, height, hostKickScan);
-			}
-		if (hostKickScan && hostBoss && target is NpcProxy bossProxy && CreditedBodies.Count > 0)
-			ScanHostBossHitbox(damage, bossProxy, centre);
+		int minX = (int)(target.X - 2), maxX = (int)(target.X + 2);
+		int minY = (int)(target.Y - 12), maxY = (int)(target.Y + 4);
+		if (BodyCells.AnyInBoxFast(minX, minY, maxX, maxY)) {
+			for (int y = minY; y <= maxY; y++)
+				for (int x = minX; x <= maxX; x++) {
+					if (!BodyCells.TryCell(x, y, out Body body, out ushort material) || BodyPlatform.Type(MatterSystem.Rules.Defs[material]) != 1 || body.UserData is not NoitaEntity owner ||
+						!BodyCells.DamagePixel(body, x, y, out Vector2 velocity, out int width, out int height)) continue;
+					AccumulateBodyPixel(damage, target, centre, body, owner, x, y, velocity, width, height, hostKickScan);
+				}
+		}
+		if (hostKickScan && target is NpcProxy hostProxy && CreditedBodies.Count > 0)
+			ScanHostHitbox(damage, hostProxy, centre);
 	}
 
-	private static void ScanHostBossHitbox(NoitaComponent damage, NpcProxy bossProxy, Vector2 centre)
+	private static void ScanHostHitbox(NoitaComponent damage, NpcProxy hostProxy, Vector2 centre)
 	{
-		var box = bossProxy.Npc.Hitbox;
+		var box = hostProxy.Npc.Hitbox;
 		int minX = (int)MathF.Floor(box.Left / NoitaScale.Px);
 		int minY = (int)MathF.Floor(box.Top / NoitaScale.Px);
 		int maxX = (int)MathF.Ceiling(box.Right / NoitaScale.Px);
@@ -138,7 +163,7 @@ internal static class BodyCharacterContacts
 		foreach (Body body in CreditedBodies) {
 			if (body.UserData is not NoitaEntity owner) continue;
 			BodyCells.VisitBossHitboxPixels(body, minX, minY, maxX, maxY,
-				(px, py, velocity, width, height) => AccumulateBodyPixel(damage, bossProxy, centre, body, owner, px, py, velocity, width, height, hostKickScan: true));
+				(px, py, velocity, width, height) => AccumulateBodyPixel(damage, hostProxy, centre, body, owner, px, py, velocity, width, height, hostKickScan: true));
 		}
 	}
 
@@ -147,10 +172,13 @@ internal static class BodyCharacterContacts
 	{
 		FallingGround loose = owner.First<FallingGround>();
 		var credit = Perks.LitePerkMovement.BodyCredit(body);
-		// Vanilla NPC proxies have no native DamageModel physics flag. A credited player impulse opts them into the same hit test.
-		bool hostKick = hostKickScan && credit.Caster != 0 && unchecked((int)target.World.Frame - 180) < credit.Frame;
+		int frame = unchecked((int)target.World.Frame);
+		bool kickCredited = credit.Caster != 0 && unchecked(frame - 180) < credit.Frame;
+		bool spellCredited = !kickCredited && TryGetSpellPhysicsCaster(owner, out _);
+		// Vanilla NPC proxies have no native DamageModel physics flag. A credited player impulse or player-cast physics spell opts them into the same hit test.
+		bool hostCredited = hostKickScan && (kickCredited || spellCredited);
 		var candidate = new BodyCharacterDamage.Body(body.Type() == BodyType.Static, body.IsAwake(), BodyCells.NoitaMass(owner, body),
-			width, height, loose?.DamagesPlayer == true || hostKick, loose == null ? owner.Id : 0,
+			width, height, loose?.DamagesPlayer == true || hostCredited, loose == null ? owner.Id : 0,
 			LastTelekinesisFrame: credit.Frame, TelekinesisCaster: credit.Caster, DirectThrow: credit.DirectThrow);
 		BodyCharacterDamage.Accumulate(damage, candidate, centre, new Vector2(x, y), velocity, target.HasTag("player_unit"));
 	}
@@ -169,9 +197,13 @@ internal static class BodyCharacterContacts
 		if (BodyCharacterDamage.Take(damage, isBoss ? double.PositiveInfinity : NativeDamage.Hp(target)) is not { } hit) return;
 		var blow = new Damage.Blow(new Microsoft.Xna.Framework.Vector2(hit.Velocity.X, hit.Velocity.Y) * 2, 1, 1,
 			new Microsoft.Xna.Framework.Vector2(target.X, target.Y), DirectTelekineticThrow: hit.DirectThrow) { RigidBodyImpact = true };
-		// The native pass keeps the physical body for the scan but reports the credited telekinesis caster at payment.
-		NativeDamage.ApplyAttributed(target, hit.Damage, "physics_hit", target.World.Get(hit.TelekinesisCaster), cause: "$damage_physicshit", blow: blow,
-			dpsSource: target.World.Get(hit.Source));
+		NoitaEntity sourceEntity = target.World.Get(hit.Source);
+		NoitaEntity responsible = target.World.Get(hit.TelekinesisCaster);
+		if (responsible == null && sourceEntity != null && TryGetSpellPhysicsCaster(sourceEntity, out int spellCasterId))
+			responsible = target.World.Get(spellCasterId);
+		// The native pass keeps the physical body for the scan but reports the credited telekinesis or spell caster at payment.
+		NativeDamage.ApplyAttributed(target, hit.Damage, "physics_hit", responsible, cause: "$damage_physicshit", blow: blow,
+			dpsSource: sourceEntity);
 	}
 
 	private static readonly List<NoitaEntity> _contactScratch = new();
@@ -179,14 +211,17 @@ internal static class BodyCharacterContacts
 	internal static void Update(TWorld world)
 	{
 		if (!Authority.Write()) return;
-		// A kicked body can cross a stationary host NPC between native material samples.
-		// Only run the additional host scans while a credited movable body can still hit.
+		// A kicked body or player-cast physics spell (e.g. Homing Rock) can cross a host NPC between native material samples.
+		// Only run the additional host hitbox scans while a credited movable body is awake.
 		int frame = unchecked((int)world.Frame);
 		CreditedBodies.Clear();
 		if (PhysicsSystem.World != null) {
 			foreach (Body body in PhysicsSystem.World.Dynamic) {
+				if (!body.IsAwake()) continue;
 				var credit = Perks.LitePerkMovement.BodyCredit(body);
-				if (credit.Caster != 0 && unchecked(frame - 180) < credit.Frame && unchecked(frame - 1) > credit.Frame && body.IsAwake())
+				bool kickCredited = credit.Caster != 0 && unchecked(frame - 180) < credit.Frame && unchecked(frame - 1) > credit.Frame;
+				bool spellCredited = !kickCredited && body.UserData is NoitaEntity owner && TryGetSpellPhysicsCaster(owner, out _);
+				if (kickCredited || spellCredited)
 					CreditedBodies.Add(body);
 			}
 		}
@@ -210,8 +245,7 @@ internal static class BodyCharacterContacts
 			if (creditedBody || hasBodyCells) {
 				bool hostKickScan = creditedBody && entity.GetType() == typeof(NpcProxy) &&
 					entity is NpcProxy { Npc: { friendly: false, townNPC: false, CountsAsACritter: false } };
-				bool hostBoss = hostKickScan && TryGetBossGroup(entity, out _, out _);
-				Scan(damage, hostKickScan, hostBoss);
+				Scan(damage, hostKickScan);
 			}
 			Deliver(damage);
 			if (damage.F("mPhysicsDamageThisFrame") > 0f)

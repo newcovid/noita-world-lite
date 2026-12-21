@@ -206,6 +206,21 @@ internal sealed partial class OwnerCastRuntime
 		gun.ClockOffset = offset;
 	}
 
+	internal static void InvalidateForLayoutChange(Guid wandId)
+	{
+		if (_gun == null || wandId == Guid.Empty) return;
+		// Any carried wand's refreshed uses or dirty deck can change either the active wand or ZETA's carried pool.
+		_gun.Ready = false;
+		if (Main.LocalPlayer?.HeldItem?.ModItem is NoitaWand held && held.NetworkId == _gun.Id)
+			CastPredictionBridge.RequestCheckpoint(_gun.Id);
+	}
+
+	internal static void NotifyWandSwitchedAway(Guid previousWandId)
+	{
+		if (_gun != null && _gun.Id == previousWandId)
+			_gun.Ready = false;
+	}
+
 	internal static WandState DisplayState(NoitaWand wand, ref long frame)
 	{
 		if (Main.netMode == NetmodeID.MultiplayerClient && _gun is { Ready: true } gun && gun.Id == wand.NetworkId &&

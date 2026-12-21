@@ -19,6 +19,8 @@ namespace NoitaWorld.Content.Cells;
 public sealed class LooseFootingPlayer : ModPlayer
 {
 	private bool _awaitingPostMovement;
+	private Vector2 _preMovePos;
+	private int _preMoveHeight;
 
 	public override void OnEnterWorld() => _awaitingPostMovement = false;
 
@@ -26,8 +28,11 @@ public sealed class LooseFootingPlayer : ModPlayer
 
 	public override void PreUpdateMovement()
 	{
-		if (Main.netMode != NetmodeID.Server && Player.whoAmI == Main.myPlayer)
+		if (Main.netMode != NetmodeID.Server && Player.whoAmI == Main.myPlayer) {
 			_awaitingPostMovement = true;
+			_preMovePos = Player.position;
+			_preMoveHeight = Player.height;
+		}
 	}
 
 	public override void PostUpdate() => ResolveAfterMovement();
@@ -38,14 +43,17 @@ public sealed class LooseFootingPlayer : ModPlayer
 			return;
 		_awaitingPostMovement = false;
 		if (Main.netMode == NetmodeID.Server || Player.whoAmI != Main.myPlayer ||
-			Player.dead || Player.ghost || Player.shimmering || Player.mount.Active ||
+			Player.dead || Player.ghost || Player.shimmering || Player.mount.Cart ||
 			Player.pulley || Player.grappling[0] >= 0 || LooseFootingContacts.World is not { } w)
 			return;
 		Vector2 pos = Player.position, vel = Player.velocity;
 		using var contact = PredictedPlayerCollision.Contact();
 		bool privateView = Main.netMode == NetmodeID.MultiplayerClient && TerrainPrediction.PlayerMatterAt != null;
-		if (LooseFootingContacts.Resolve(w, ref pos, ref vel, Player.width, Player.height, out bool stands,
-			privateView ? TerrainPrediction.PlayerCellWorld : null)) {
+		Func<int, int, CellWorld> viewAt = privateView ? TerrainPrediction.PlayerCellWorld : null;
+		bool moved = Player.height == _preMoveHeight
+			? LooseFootingContacts.ResolveSwept(w, _preMovePos, ref pos, ref vel, Player.width, Player.height, out bool stands, viewAt)
+			: LooseFootingContacts.Resolve(w, ref pos, ref vel, Player.width, Player.height, out stands, viewAt);
+		if (moved) {
 			if (privateView && RuntimeDiagnostics.Observer != null && (pos != Player.position || vel != Player.velocity))
 				ObserveContact(w, pos, vel, privateView);
 			if (stands) {
@@ -138,6 +146,75 @@ public static class LooseFootingContacts
 	}
 
 	/// <summary>
+	/// Substeps fast character or mount motion (more than 2 Noita cells per tick, e.g. sprinting mounts or rapid drops)
+	/// against loose matter so high-speed movement cannot tunnel through thin powder crusts or trigger buried-body skips.
+	/// Ordinary slow walking and teleports take the single-step <see cref="Resolve"/> path unchanged.
+	/// </summary>
+	public static bool ResolveSwept(CellWorld w, Vector2 prevPos, ref Vector2 pos, ref Vector2 vel, int width, int height,
+		out bool stands, Func<int, int, CellWorld> viewAt = null)
+	{
+		Vector2 delta = pos - prevPos;
+		if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y) ||
+			delta.LengthSquared() > 128f * 128f ||
+			(MathF.Abs(delta.X) <= 8f && MathF.Abs(delta.Y) <= 8f))
+			return Resolve(w, ref pos, ref vel, width, height, out stands, viewAt);
+
+		// Terraria's StepUp/slope climbing can raise pos.Y while vel.Y >= 0; sweep horizontally at the raised height
+		// instead of fabricating a negative vertical step velocity or dragging the box back through the lower step.
+		bool steppedUp = vel.Y >= 0f && delta.Y < 0f;
+		Vector2 start = steppedUp ? new Vector2(prevPos.X, pos.Y) : prevPos;
+		Vector2 sweepDelta = pos - start;
+		if (MathF.Abs(sweepDelta.X) <= 8f && MathF.Abs(sweepDelta.Y) <= 8f)
+			return Resolve(w, ref pos, ref vel, width, height, out stands, viewAt);
+
+		const int c = WorldScale.WorldPixelsPerNoitaPixel;
+		int minX = (int)Math.Floor(MathF.Min(start.X, pos.X) / c);
+		int maxX = (int)Math.Floor((MathF.Max(start.X, pos.X) + width - 1) / c);
+		int minY = (int)Math.Floor(MathF.Min(start.Y, pos.Y) / c);
+		int maxY = (int)Math.Floor((MathF.Max(start.Y, pos.Y) + height - 1) / c);
+		if (viewAt == null && !LooseFooting.HasPopulatedChunk(w, minX, maxX, minY, maxY + 1)) {
+			stands = false;
+			return false;
+		}
+
+		int steps = Math.Clamp((int)MathF.Ceiling(MathF.Max(MathF.Abs(sweepDelta.X), MathF.Abs(sweepDelta.Y)) / 8f), 2, 16);
+		float stepX = sweepDelta.X / steps, stepY = sweepDelta.Y / steps;
+		Vector2 cur = start;
+		bool blockedX = false, blockedY = false, anyMoved = false;
+		stands = false;
+		for (int s = 0; s < steps; s++) {
+			Vector2 next = new(cur.X + (blockedX ? 0f : stepX), cur.Y + (blockedY ? 0f : stepY));
+			Vector2 stepVel = new(
+				blockedX ? 0f : (vel.X != 0f ? vel.X : stepX),
+				blockedY ? 0f : (vel.Y != 0f ? vel.Y : stepY));
+			bool stepMoved = Resolve(w, ref next, ref stepVel, width, height, out bool stepStands, viewAt);
+			stands = stepStands;
+			if (stepMoved) {
+				anyMoved = true;
+				if (!blockedX && stepX != 0f && (stepVel.X == 0f || (next.X - cur.X) * stepX < stepX * stepX * 0.5f)) {
+					blockedX = true;
+					vel.X = 0f;
+				}
+				if (stepStands) {
+					blockedY = true;
+					vel.Y = 0f;
+				}
+				else if (!blockedY && stepY < 0f && stepVel.Y == 0f) {
+					blockedY = true;
+					vel.Y = 0f;
+				}
+			}
+			cur = next;
+			if ((blockedX || stepX == 0f) && (blockedY || stepY == 0f)) break;
+		}
+		if (anyMoved) {
+			pos = cur;
+			return true;
+		}
+		return false;
+	}
+
+	/// <summary>
 	/// Moves a box (position, size) out of loose matter: sideways off a wall of it, up onto what is under its feet when it
 	/// is not rising, down off what is over its head when it is — always clamped by host tile collision so rising powder
 	/// or side walls never push a character into or through solid ceilings, walls, or floors. True when it moved;
@@ -189,5 +266,80 @@ public static class LooseFootingContacts
 				}
 		}
 		return moved;
+	}
+}
+
+/// <summary>
+/// Routes Terraria tile-colliding projectiles (arrows, bullets, bouncing spells, grenades, boomerangs, flails, enemy
+/// shots, etc.) against settled Noita powders and solids during <see cref="Projectile.HandleMovement"/>, preserving every
+/// vanilla and modded <see cref="ModProjectile.OnTileCollide"/>, bounce, impact sound, and kill path automatically.
+/// Non-colliding projectiles (<c>tileCollide == false</c>), grappling hooks (<see cref="NoitaGrappleHook"/>), whips, and
+/// kites are excluded.
+/// </summary>
+public sealed class LooseFootingProjectiles : ModSystem
+{
+	private readonly record struct Scope(Projectile Projectile, CellWorld World, Func<int, int, CellWorld> ViewAt);
+	[ThreadStatic] private static Scope? t_active;
+
+	public override void Load()
+	{
+		On_Projectile.HandleMovement += HandleProjectileMovement;
+		On_Collision.TileCollision += CollideProjectileWithMatter;
+	}
+
+	public override void Unload()
+	{
+		On_Projectile.HandleMovement -= HandleProjectileMovement;
+		On_Collision.TileCollision -= CollideProjectileWithMatter;
+	}
+
+	internal static bool ShouldCollideWithMatter(Projectile projectile) =>
+		projectile.active && projectile.tileCollide &&
+		projectile.aiStyle != ProjAIStyleID.Hook &&
+		projectile.aiStyle != ProjAIStyleID.Kite &&
+		projectile.aiStyle != ProjAIStyleID.FallingTile &&
+		!ProjectileID.Sets.IsAWhip[projectile.type];
+
+	private static void HandleProjectileMovement(On_Projectile.orig_HandleMovement orig, Projectile projectile,
+		Vector2 wetVelocity, out int overrideWidth, out int overrideHeight)
+	{
+		Scope? previous = t_active;
+		if (Main.gameMenu || !ShouldCollideWithMatter(projectile) || LooseFootingContacts.World is not { } world) {
+			if (!previous.HasValue) {
+				orig(projectile, wetVelocity, out overrideWidth, out overrideHeight);
+				return;
+			}
+			t_active = null;
+			try {
+				orig(projectile, wetVelocity, out overrideWidth, out overrideHeight);
+			}
+			finally {
+				t_active = previous;
+			}
+			return;
+		}
+		Func<int, int, CellWorld> viewAt = Main.netMode == NetmodeID.MultiplayerClient &&
+			projectile.owner == Main.myPlayer && TerrainPrediction.PlayerMatterAt != null
+			? TerrainPrediction.PlayerCellWorld
+			: null;
+		t_active = new Scope(projectile, world, viewAt);
+		try {
+			orig(projectile, wetVelocity, out overrideWidth, out overrideHeight);
+		}
+		finally {
+			t_active = previous;
+		}
+	}
+
+	private static Vector2 CollideProjectileWithMatter(On_Collision.orig_TileCollision orig,
+		Vector2 position, Vector2 velocity, int width, int height, bool fallThrough, bool fall2, int gravDir)
+	{
+		Vector2 allowed = orig(position, velocity, width, height, fallThrough, fall2, gravDir);
+		if (t_active is not { Projectile: { active: true, tileCollide: true } } scope)
+			return allowed;
+		if (LooseFooting.CollideProjectileBox(scope.World, position.X, position.Y, width, height,
+			allowed.X, allowed.Y, out float outVx, out float outVy, scope.ViewAt))
+			return new Vector2(outVx, outVy);
+		return allowed;
 	}
 }

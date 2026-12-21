@@ -540,8 +540,9 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		Vector2 to = from + v * (NoitaScale.Px * NoitaScale.EntityDelta);
 		if ((solidWorld && from != to) || checkLiquid) {
 			if (solidWorld && (TerrainCut.Spared != null || OwnerBodies.Current != null)) return false;
+			bool requireNoAxe = solidWorld && hot.GroundPenetrationCoeff > 0f && (velocity.MassCached > 0f) && NoitaWorldConfig.TerrainDestruction;
 			if (!CanPruneAirSegment(from.X / NoitaScale.Px, from.Y / NoitaScale.Px, to.X / NoitaScale.Px, to.Y / NoitaScale.Px,
-				requireNoLiquid: checkLiquid))
+				requireNoLiquid: checkLiquid, requireNoAxe: requireNoAxe))
 				return false;
 			if (solidWorld && BodyDamage.AnyOwnedBodyInBoxFast(spellWorld.Frame, from, to)) return false;
 		}
@@ -1869,16 +1870,16 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 
 	[ThreadStatic] private static EmptyTileCacheSlot[] t_emptyTileCache;
 
-	private bool IsBoxEmptyAirCached(int minTx, int minTy, int maxTx, int maxTy, bool requireNonCuttable, bool requireNoLiquid = false)
+	private bool IsBoxEmptyAirCached(int minTx, int minTy, int maxTx, int maxTy, bool requireNonCuttable, bool requireNoLiquid = false, bool requireNoAxe = false)
 	{
 		EntityWorld world = World;
 		if (world == null || world.IsPrivateCast || Multiplayer.TerrainPrediction.Simulating)
-			return !requireNonCuttable && !requireNoLiquid && TileRay.IsBoxEmptySolidAir(minTx, minTy, maxTx, maxTy);
+			return !requireNonCuttable && !requireNoLiquid && TileRay.IsBoxEmptySolidAir(minTx, minTy, maxTx, maxTy, includeAxe: requireNoAxe);
 		if (Main.tile.Width == 0 || Main.tile.Height == 0 ||
 			!WorldGen.InWorld(minTx, minTy, 2) || !WorldGen.InWorld(maxTx, maxTy, 2))
 			return false;
 		long frame = world.Frame;
-		byte mask = (byte)((requireNonCuttable ? 3 : 1) | (requireNoLiquid ? 4 : 0));
+		byte mask = (byte)((requireNonCuttable ? 3 : 1) | (requireNoLiquid ? 4 : 0) | (requireNoAxe ? 8 : 0));
 		var cache = t_emptyTileCache ??= new EmptyTileCacheSlot[1024];
 		for (int ty = minTy; ty <= maxTy; ty++) {
 			for (int tx = minTx; tx <= maxTx; tx++) {
@@ -1894,6 +1895,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 					if (t.HasUnactuatedTile) {
 						if (Main.tileSolid[t.TileType] && !Main.tileSolidTop[t.TileType]) flags |= 1;
 						if (Main.tileCut[t.TileType]) flags |= 2;
+						if (TerrainCut.IsCuttableTreeOrStalk(t.TileType)) flags |= 8;
 					}
 					if (t.LiquidAmount > 0) flags |= 4;
 					slot.Frame = frame;
@@ -1925,12 +1927,12 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		int minTy = minCy >> WorldScale.TileBits, maxTy = maxCy >> WorldScale.TileBits;
 		if (maxTx - minTx > 32 || maxTy - minTy > 32)
 			return false;
-		if (!IsBoxEmptyAirCached(minTx, minTy, maxTx, maxTy, requireNonCuttable: false))
+		if (!IsBoxEmptyAirCached(minTx, minTy, maxTx, maxTy, requireNonCuttable: false, requireNoAxe: true))
 			return false;
 		return Cells.MatterSystem.World is not { } cells || !cells.HasSolidOrLiquidInCellBounds(minCx, minCy, maxCx, maxCy);
 	}
 
-	private bool CanPruneAirSegment(float nx0, float ny0, float nx1, float ny1, bool requireNoLiquid = false)
+	private bool CanPruneAirSegment(float nx0, float ny0, float nx1, float ny1, bool requireNoLiquid = false, bool requireNoAxe = false)
 	{
 		if (OwnerCastReconciliation.ReadingTerrain)
 			return false;
@@ -1946,7 +1948,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		int minTy = minCy >> WorldScale.TileBits, maxTy = maxCy >> WorldScale.TileBits;
 		if (maxTx - minTx > 32 || maxTy - minTy > 32)
 			return false;
-		if (!IsBoxEmptyAirCached(minTx, minTy, maxTx, maxTy, requireNonCuttable: true, requireNoLiquid: requireNoLiquid))
+		if (!IsBoxEmptyAirCached(minTx, minTy, maxTx, maxTy, requireNonCuttable: true, requireNoLiquid: requireNoLiquid, requireNoAxe: requireNoAxe))
 			return false;
 		return Cells.MatterSystem.World is not { } cells || !cells.HasSolidOrLiquidInCellBounds(minCx, minCy, maxCx, maxCy);
 	}

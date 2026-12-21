@@ -111,7 +111,7 @@ public static class BodyCharacterDamage
 		damage.Set("mPhysicsDamageThisFrame", score); damage.Set("mPhysicsDamageVecThisFrame", new Vec2(velocity.X, velocity.Y));
 		// Native only overwrites attribution when this bridge supplies it; an earlier candidate can survive.
 		if (body.Source != 0) damage.Set("mPhysicsDamageEntity", body.Source);
-		if (unchecked(frame - 180) < body.LastTelekinesisFrame) {
+		if (body.TelekinesisCaster != 0 && unchecked(frame - 180) < body.LastTelekinesisFrame) {
 			damage.Set("mPhysicsDamageTelekinesisCasterEntity", body.TelekinesisCaster);
 			damage.Set("litePhysicsDamageDirectThrow", body.DirectThrow);
 		}

@@ -27,6 +27,19 @@ public static class TeleportDestinationRules
 	/// <summary>Default wall standoff in Noita px when the component omits min_distance_from_wall.</summary>
 	public const float DefaultWallDistanceNoita = 16f;
 
+	/// <summary>
+	/// Tiny non-zero vertical velocity used when resetting shooter Y velocity in mid-air so Terraria's next-frame
+	/// <c>velocity.Y == 0f</c> ground check does not falsely refill wings, rocket boots, mounts, or extra jumps.
+	/// </summary>
+	public const float AirborneResetYVelocity = 1e-05f;
+
+	/// <summary>
+	/// Computes the post-teleport vertical velocity for <c>reset_shooter_y_vel</c>: exact <c>0f</c> when standing on
+	/// ground, or a tiny gravity-signed velocity (<see cref="AirborneResetYVelocity"/>) when airborne.
+	/// </summary>
+	public static float ResetYVelocity(bool grounded, float gravDir) =>
+		grounded ? 0f : AirborneResetYVelocity * (gravDir < 0f ? -1f : 1f);
+
 	/// <summary>Vertical push-outs tried at each candidate spot, nearest first (world px).</summary>
 	private static readonly int[] VerticalPushes = [0, -4, 4, -8, 8, -12, 12, -16, 16, -20, 20, -24, 24];
 

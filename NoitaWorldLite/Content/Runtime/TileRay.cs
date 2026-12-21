@@ -99,7 +99,7 @@ public static class TileRay
 			? Cells.GroundBites.MaskOf(i, j, tile) : 0;
 	}
 
-	internal static bool IsBoxEmptySolidAir(int minTx, int minTy, int maxTx, int maxTy)
+	internal static bool IsBoxEmptySolidAir(int minTx, int minTy, int maxTx, int maxTy, bool includeAxe = false)
 	{
 		if (TerrainPrediction.Simulating || Main.tile.Width == 0 || Main.tile.Height == 0 ||
 			!WorldGen.InWorld(minTx, minTy, 2) || !WorldGen.InWorld(maxTx, maxTy, 2))
@@ -107,7 +107,8 @@ public static class TileRay
 		for (int ty = minTy; ty <= maxTy; ty++)
 			for (int tx = minTx; tx <= maxTx; tx++) {
 				Tile t = Main.tile[tx, ty];
-				if (t.HasUnactuatedTile && Main.tileSolid[t.TileType] && !Main.tileSolidTop[t.TileType])
+				if (t.HasUnactuatedTile && (Main.tileSolid[t.TileType] && !Main.tileSolidTop[t.TileType] ||
+					includeAxe && TerrainCut.IsCuttableTreeOrStalk(t.TileType)))
 					return false;
 			}
 		return true;

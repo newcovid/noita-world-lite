@@ -450,6 +450,8 @@ public static class WandCaster
 
 	internal static bool Cast(Player player, NoitaWand wand, Vector2 target, out uint shotRgb, OwnerCastMotion? ownerMotion = null)
 	{
+		if (ReferenceEquals(player.HeldItem.ModItem, wand))
+			player.GetModPlayer<WandPlayer>().ObserveHeldWandSwitch(wand);
 		if (!Cast(player, wand.State, wand.Tier, target, WandLook.For(wand), ownerMotion, out shotRgb, wand.Item))
 			return false;
 		player.GetModPlayer<WandPlayer>().HeldAudio.Refresh(player, wand, LastResult);
@@ -593,8 +595,11 @@ public sealed class WandPlayer : ModPlayer
 	private long _advertisedAt;
 	private NetworkPeer _advertisedPeer;
 	private Guid _gaugeWand;
+	private Guid _lastHeldWandId;
 	private bool _gaugeInputHeld;
 	private long _delayObserved = long.MinValue, _delayWarningEnd, _reloadWarningEnd;
+
+	public override void OnEnterWorld() => _lastHeldWandId = Guid.Empty;
 
 	internal static bool TimerRunning(long frame, long start, long end) => start <= frame && frame < end;
 	internal bool ShowCastDelay(NoitaWand wand, WandState state, long frame) => _gaugeWand == wand.NetworkId &&
@@ -610,12 +615,41 @@ public sealed class WandPlayer : ModPlayer
 		_delayWarningEnd = _reloadWarningEnd = 0;
 	}
 
+	internal void ObserveHeldWandSwitch(NoitaWand held)
+	{
+		Guid heldId = held?.NetworkId ?? Guid.Empty;
+		if (heldId == _lastHeldWandId) return;
+		Guid previousId = _lastHeldWandId;
+		_lastHeldWandId = heldId;
+		if (Main.netMode == NetmodeID.MultiplayerClient) {
+			if (Player.whoAmI == Main.myPlayer && previousId != Guid.Empty)
+				OwnerCastRuntime.NotifyWandSwitchedAway(previousId);
+			return;
+		}
+		if (!Authority.IsOwner) return;
+		// Match Noita's active-wand deck reload when switching items: rebuild both the previously held wand
+		// and any newly equipped wand (including from chests/drops) so limited-use cards exhausted mid-cycle (1 -> 0)
+		// return at 0 uses for Greek letters without unslotting.
+		if (previousId != Guid.Empty) {
+			for (int i = 0; i < Player.inventory.Length; i++)
+				if (Player.inventory[i].ModItem is NoitaWand prev && prev.NetworkId == previousId)
+					prev.State.MarkDirty();
+			if (Main.netMode == NetmodeID.SinglePlayer && Player.whoAmI == Main.myPlayer &&
+				Main.mouseItem.ModItem is NoitaWand cursorPrev && cursorPrev.NetworkId == previousId)
+				cursorPrev.State.MarkDirty();
+			if (Main.netMode == NetmodeID.Server && NetworkSession.Peers.TryGetValue(Player.whoAmI, out var heldPeer))
+				CastPredictionBridge.InvalidateHeld(heldPeer, previousId);
+		}
+		held?.State.MarkDirty();
+	}
+
 	public override bool PreItemCheck()
 	{
 		if (Main.netMode == NetmodeID.Server || Player.whoAmI != Main.myPlayer) return true;
 		bool pressed = Player.controlUseItem && !_gaugeInputHeld;
 		_gaugeInputHeld = Player.controlUseItem;
 		var wand = !Player.dead ? Player.HeldItem.ModItem as NoitaWand : null;
+		ObserveHeldWandSwitch(wand);
 		SelectGaugeWand(wand?.NetworkId ?? Guid.Empty);
 		if (!pressed || wand == null || Player.mouseInterface || Main.drawingPlayerChat || Player.noItems || Player.CCed ||
 			!NoitaRuntime.Available || !(Authority.IsOwner ? TWorld.Instance != null : NetworkSession.Ready) ||
@@ -639,15 +673,21 @@ public sealed class WandPlayer : ModPlayer
 	{
 		HeldAudio.Update(Player);
 		long frame = NoitaWand.Frame;
+		NoitaWand held = Player.HeldItem.ModItem as NoitaWand;
 		if (Main.netMode == NetmodeID.MultiplayerClient) {
+			if (Player.whoAmI == Main.myPlayer) {
+				ObserveHeldWandSwitch(held);
+				CastPredictionBridge.FlushPendingCheckpointRequest();
+			}
 			NetworkWandTrigger.UpdateClient(Player);
 			OwnerCastRuntime.AfterHeldInput(Player);
 			LastChargeFrame = frame;
 			return;
 		}
+		if (Authority.IsOwner)
+			ObserveHeldWandSwitch(held);
 		if (Main.netMode == NetmodeID.Server) NetworkWandTrigger.UpdateServer(Player);
 		if (!Authority.IsOwner) return;
-		NoitaWand held = Player.HeldItem.ModItem as NoitaWand;
 		WandRechargeWindow charge = BeforeCharge(held);
 		for (int i = 0; i < 58; i++)
 			if (Player.inventory[i].ModItem is NoitaWand wand)
@@ -659,7 +699,11 @@ public sealed class WandPlayer : ModPlayer
 		if (Main.netMode == NetmodeID.Server) PublishRecharge(held, frame);
 	}
 
-	public override void UpdateDead() => HeldAudio.Stop();
+	public override void UpdateDead()
+	{
+		HeldAudio.Stop();
+		_lastHeldWandId = Guid.Empty;
+	}
 
 	private WandRechargeWindow BeforeCharge(NoitaWand held)
 	{

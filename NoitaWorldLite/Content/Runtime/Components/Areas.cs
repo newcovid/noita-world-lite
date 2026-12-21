@@ -556,6 +556,34 @@ public sealed class TeleportProjectileBehaviour() : NoitaComponent("TeleportProj
 
 	public int Order => 74;
 
+	/// <summary>
+	/// Brakes vertical velocity on teleport while avoiding Terraria's next-frame <c>velocity.Y == 0f</c> false-ground
+	/// flight refill when landing in mid-air.
+	/// </summary>
+	internal static void ApplyYVelocityReset(Player p)
+	{
+		float dir = p.gravDir < 0f ? -1f : 1f;
+		var flags = (Collision.up, Collision.down);
+		bool grounded;
+		try {
+			grounded = Collision.TileCollision(p.position, new Vector2(0f, dir), p.width, p.height,
+				fallThrough: p.controlDown, fall2: p.controlDown, gravDir: (int)dir).Y == 0f;
+		}
+		finally {
+			(Collision.up, Collision.down) = flags;
+		}
+		if (!grounded && dir > 0f && Cells.LooseFootingContacts.World is { } w) {
+			const int c = Core.WorldScale.WorldPixelsPerNoitaPixel;
+			int x0 = (int)Math.Floor(p.position.X / c), x1 = (int)Math.Floor((p.position.X + p.width - 1) / c);
+			int top = (int)Math.Floor(p.position.Y / c), bottom = (int)Math.Floor((p.position.Y + p.height - 1) / c);
+			bool privateView = Main.netMode == NetmodeID.MultiplayerClient && p.whoAmI == Main.myPlayer &&
+				Multiplayer.TerrainPrediction.PlayerMatterAt != null;
+			grounded = Core.Cells.LooseFooting.Lift(w, x0, x1, top, bottom,
+				privateView ? Multiplayer.TerrainPrediction.PlayerCellWorld : null) >= 0;
+		}
+		p.velocity.Y = TeleportDestinationRules.ResetYVelocity(grounded, dir);
+	}
+
 	public override void OnEntityDeath()
 	{
 		if (World.IsPrivateCast || !Core.Multiplayer.Authority.Write())
@@ -587,7 +615,7 @@ public sealed class TeleportProjectileBehaviour() : NoitaComponent("TeleportProj
 			RemoteClient.CheckSection(p.whoAmI, pos);
 		p.Teleport(pos, TeleportationStyleID.RodOfDiscord, extraInfo);
 		if (resetY)
-			p.velocity.Y = 0f;
+			ApplyYVelocityReset(p);
 		p.fallStart = (int)(p.position.Y / Core.WorldScale.TileWorldPixels);
 		if (Main.netMode == NetmodeID.Server)
 			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, p.whoAmI, pos.X, pos.Y,

@@ -30,6 +30,133 @@ public static class LooseFooting
 		Platform(w, chunk.ReadMaterial(index), chunk.Flags[index], chunk.Fall[index], chunk.Rest[index],
 			chunk.Born[index] == (uint)w.Frame);
 
+	/// <summary>
+	/// Whether a cell blocks a Terraria tile-colliding projectile: any solid cell (including indestructible solids) or
+	/// a settled projectile-blocking powder (matching Noita's sand platform rules; excludes liquids, gases, fire, and
+	/// airborne falling grains).
+	/// </summary>
+	public static bool ProjectileSolid(CellWorld w, int x, int y, Func<int, int, CellWorld> viewAt = null)
+	{
+		var view = viewAt?.Invoke(x, y) ?? w;
+		var chunk = view.GetChunk(x >> CellChunk.Bits, y >> CellChunk.Bits);
+		if (chunk == null || chunk.Population == 0) return false;
+		int index = (y & CellChunk.Mask) * CellChunk.Size + (x & CellChunk.Mask);
+		ushort material = chunk.ReadMaterial(index);
+		if (!Holds(view, material)) return false;
+		if (view.Rules == null || view.M.Kind[material] == CellKind.Solid) return true;
+		return view.Rules.ProjectileSandPlatform[material] &&
+			view.AttachedOrResting(material, chunk.Flags[index], chunk.Fall[index], chunk.Rest[index], chunk.Born[index] == (uint)view.Frame);
+	}
+
+	/// <summary>Fast broadphase check: true if any chunk overlapping the cell box [x0, x1] × [y0, y1] has non-zero matter.</summary>
+	public static bool HasPopulatedChunk(CellWorld w, int x0, int x1, int y0, int y1)
+	{
+		int cx0 = x0 >> CellChunk.Bits, cx1 = x1 >> CellChunk.Bits;
+		int cy0 = y0 >> CellChunk.Bits, cy1 = y1 >> CellChunk.Bits;
+		for (int cy = cy0; cy <= cy1; cy++)
+			for (int cx = cx0; cx <= cx1; cx++)
+				if (w.GetChunk(cx, cy) is { Population: > 0 })
+					return true;
+		return false;
+	}
+
+	/// <summary>
+	/// Sweeps a projectile axis-aligned box [x, x + width) × [y, y + height) by (vx, vy) (world pixels) against settled
+	/// powders and solids in <paramref name="w"/>, matching Terraria's <c>Collision.TileCollision</c> axis-clamping contract.
+	/// Substeps in cell-sized increments (4 world px) so fast projectiles cannot tunnel through thin powder crusts.
+	/// Returns true when either axis was clamped by matter.
+	/// </summary>
+	public static bool CollideProjectileBox(CellWorld w, float x, float y, int width, int height, float vx, float vy,
+		out float outVx, out float outVy, Func<int, int, CellWorld> viewAt = null)
+	{
+		outVx = vx;
+		outVy = vy;
+		if ((vx == 0f && vy == 0f) || width <= 0 || height <= 0 ||
+			!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(vx) || !float.IsFinite(vy))
+			return false;
+
+		const float c = WorldScale.WorldPixelsPerNoitaPixel;
+		const float eps = 1e-4f;
+		float minWX = MathF.Min(x, x + vx), maxWX = MathF.Max(x, x + vx) + width;
+		float minWY = MathF.Min(y, y + vy), maxWY = MathF.Max(y, y + vy) + height;
+		if (viewAt == null && !HasPopulatedChunk(w,
+			(int)MathF.Floor(minWX / c), (int)MathF.Floor((maxWX - eps) / c),
+			(int)MathF.Floor(minWY / c), (int)MathF.Floor((maxWY - eps) / c)))
+			return false;
+
+		static void BoxRange(float min, int size, out int c0, out int c1)
+		{
+			c0 = (int)MathF.Floor((min + eps) / c);
+			c1 = (int)MathF.Floor((min + size - eps) / c);
+			if (c1 < c0) c1 = c0;
+		}
+
+		int steps = Math.Clamp((int)MathF.Ceiling(MathF.Max(MathF.Abs(vx), MathF.Abs(vy)) / c), 1, 64);
+		float stepX = vx / steps, stepY = vy / steps;
+		float curX = x, curY = y;
+		bool hitX = false, hitY = false;
+
+		for (int s = 0; s < steps; s++) {
+			if (!hitX && stepX != 0f) {
+				float nextX = curX + stepX;
+				BoxRange(nextX, width, out int x0, out int x1);
+				BoxRange(curY, height, out int y0, out int y1);
+				int hitCol = int.MinValue;
+				if (stepX > 0f) {
+					for (int cx = x0; cx <= x1 && hitCol == int.MinValue; cx++)
+						for (int cy = y0; cy <= y1; cy++)
+							if (ProjectileSolid(w, cx, cy, viewAt)) { hitCol = cx; break; }
+					if (hitCol != int.MinValue) {
+						curX = MathF.Max(curX, hitCol * c - width);
+						hitX = true;
+					}
+					else curX = nextX;
+				}
+				else {
+					for (int cx = x1; cx >= x0 && hitCol == int.MinValue; cx--)
+						for (int cy = y0; cy <= y1; cy++)
+							if (ProjectileSolid(w, cx, cy, viewAt)) { hitCol = cx; break; }
+					if (hitCol != int.MinValue) {
+						curX = MathF.Min(curX, (hitCol + 1) * c);
+						hitX = true;
+					}
+					else curX = nextX;
+				}
+			}
+			if (!hitY && stepY != 0f) {
+				float nextY = curY + stepY;
+				BoxRange(curX, width, out int x0, out int x1);
+				BoxRange(nextY, height, out int y0, out int y1);
+				int hitRow = int.MinValue;
+				if (stepY > 0f) {
+					for (int cy = y0; cy <= y1 && hitRow == int.MinValue; cy++)
+						for (int cx = x0; cx <= x1; cx++)
+							if (ProjectileSolid(w, cx, cy, viewAt)) { hitRow = cy; break; }
+					if (hitRow != int.MinValue) {
+						curY = MathF.Max(curY, hitRow * c - height);
+						hitY = true;
+					}
+					else curY = nextY;
+				}
+				else {
+					for (int cy = y1; cy >= y0 && hitRow == int.MinValue; cy--)
+						for (int cx = x0; cx <= x1; cx++)
+							if (ProjectileSolid(w, cx, cy, viewAt)) { hitRow = cy; break; }
+					if (hitRow != int.MinValue) {
+						curY = MathF.Min(curY, (hitRow + 1) * c);
+						hitY = true;
+					}
+					else curY = nextY;
+				}
+			}
+			if (hitX && hitY) break;
+		}
+
+		if (hitX) outVx = curX - x;
+		if (hitY) outVy = curY - y;
+		return hitX || hitY;
+	}
+
 	public static bool CharacterContact(CellWorld world, int x, int y, Func<int, int, CellWorld> viewAt = null)
 	{
 		bool Sample(int px, int py, bool includeHost)

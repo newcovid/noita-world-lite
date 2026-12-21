@@ -65,9 +65,10 @@ public sealed class LaserEmitterBehaviour() : NoitaComponent("LaserEmitterCompon
 		float beamRadius = OF("laser", "beam_radius", 1.5f);
 		Vector2 b = a + dir * length;
 		int max = (int)OF("laser", "max_cell_durability_to_destroy", 0), damage = (int)OF("laser", "damage_to_cells", 0);
+		int effectiveMax = max + (Entity.Root.First<ProjectileBehaviour>()?.DurabilityBonus ?? 0);
 		bool cut = max > 0 && damage > 0 && NoitaWorldConfig.TerrainDestruction && (w.IsPrivateCast || Core.Multiplayer.Authority.Write());
 		using var operation = SpellTerrain.Begin();
-		var terrain = new TerrainCut();
+		var terrain = new TerrainCut(Entity, cutAxe: cut, axeMaxDurability: cut ? effectiveMax : -1);
 		terrain.Near(a.X, a.Y, b.X, b.Y);
 		bool personal = Entity.HasTag("personal_laser");
 		var cells = Cells.MatterSystem.World;
@@ -84,7 +85,7 @@ public sealed class LaserEmitterBehaviour() : NoitaComponent("LaserEmitterCompon
 			sample = BeamSparks(w.Particles, this, dir, _personalLaserRandom, a);
 		}
 		bool blocked = LaserCut.Fire(terrain, a.X, a.Y, dir.X, dir.Y, length, beamRadius,
-			max + (Entity.Root.First<ProjectileBehaviour>()?.DurabilityBonus ?? 0), damage, cut, out float hx, out float hy, sample);
+			effectiveMax, damage, cut, out float hx, out float hy, sample);
 		terrain.Finish();
 		if (blocked) b = new(hx, hy);
 		float scale = Entity.Root.First<ProjectileBehaviour>()?.DamageScale ?? 1f;

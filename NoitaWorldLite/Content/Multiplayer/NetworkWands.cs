@@ -191,6 +191,7 @@ public static class NetworkWands
 	public static void ReceiveLayout(BinaryReader r)
 	{
 		WandLayout l = WandLayout.Read(r); Protocol.End(r);
+		bool applied = false;
 		foreach (Item item in Main.LocalPlayer.inventory.Append(Main.mouseItem))
 			if (item?.ModItem is NoitaWand wand && wand.NetworkId == l.Wand && l.Revision > wand.NetworkRevision) {
 				if (l.Cards.Length != wand.State.Slots.Length) throw new InvalidDataException("wand slots");
@@ -200,7 +201,10 @@ public static class NetworkWands
 				wand.NetworkRevision = l.Revision;
 				wand.State.MarkDirty();
 				LayoutsApplied++;
+				applied = true;
 			}
+		if (applied)
+			Runtime.OwnerCastRuntime.InvalidateForLayoutChange(l.Wand);
 	}
 
 	/// <summary>Server, at dawn: every player's wands refilled (<see cref="SpellRefresh"/>), each client told its wands' slots.</summary>
@@ -232,9 +236,14 @@ public static class NetworkWands
 		Player player = Main.player[peer.Guard.Sender];
 		if (!player.active) return;
 		Reconcile(player);
-		if (SpellRefresh.Refresh(player, announce: false) > 0)
+		if (SpellRefresh.Refresh(player, announce: false) > 0) {
 			foreach (Item item in player.inventory)
 				if (item.ModItem is NoitaWand wand) Push(peer, wand);
+			// Dawn/pickup charge refills mutate UsesRemaining and mark decks dirty without changing CastLayout.Fingerprint.
+			// Push a fresh checkpoint for the held wand (including carried ZETA wands) so owner prediction stays in sync.
+			if (player.HeldItem.ModItem is NoitaWand held)
+				CastPredictionBridge.Checkpoint(peer, held, required: true);
+		}
 		if (pickup && peer.Guard.Ready)
 			NetworkSession.Send(peer, PacketKind.SpellRefreshPickup, _ => { });
 	}

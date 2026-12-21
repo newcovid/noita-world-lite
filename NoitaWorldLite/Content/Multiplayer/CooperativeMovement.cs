@@ -101,7 +101,7 @@ internal sealed partial class CooperativeMovement : ModSystem
 		orig(player, destination, style, extraInfo);
 		if (Main.netMode != NetmodeID.MultiplayerClient) return;
 		if (style == TeleportationStyleID.RodOfDiscord && extraInfo == Runtime.TeleportProjectileBehaviour.ResetYVelocityMark)
-			player.velocity.Y = 0f;
+			Runtime.TeleportProjectileBehaviour.ApplyYVelocityReset(player);
 		if (player.whoAmI == Main.myPlayer && Pose(player) != before) {
 			ExpectRecoilEpoch(null);
 			SupersedeHookPull(player);
