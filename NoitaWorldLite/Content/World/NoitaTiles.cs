@@ -348,9 +348,9 @@ public sealed class NoitaCloudTile : NoitaTileBase
 }
 
 /// <summary>
-/// A pixel scene's background image where Noita's sky light reaches (the statues with the controls by the mountain's way
-/// in): the image is drawn in its own colours over Terraria's sky, and the sun shines through it as through no wall
-/// (<see cref="NoitaPlacer"/>; out of the sky's reach, the image is drawn over <see cref="NoitaBackdropWall"/>).
+/// A pixel scene's background image where Noita's sky light reaches (the statues with the controls by the
+/// mountain's way in): the image is drawn in its own colours over Terraria's sky, and the sun shines through it as
+/// through no wall (out of the sky's reach, the image is drawn over <see cref="NoitaBackdropWall"/>).
 /// </summary>
 public sealed class NoitaSceneWall : ModWall
 {

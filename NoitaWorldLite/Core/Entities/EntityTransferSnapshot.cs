@@ -6,7 +6,7 @@ using System.Linq;
 namespace NoitaWorld.Core.Entities;
 
 /// <summary>Versioned, bounded entity graph. Positions are relative to the carrier in native pixels; velocity stays
-/// in its native units. Host adapters own private component and physical state (vertical-links.md).</summary>
+/// in its native units. Host adapters own private component and physical state.</summary>
 public sealed class EntityTransferSnapshot
 {
 	public const int Version = 1, MaxBytes = 4 * 1024 * 1024, MaxRoots = 4, MaxEntities = 64, MaxComponents = 256;

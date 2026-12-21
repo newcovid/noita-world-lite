@@ -773,7 +773,7 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 	public override void OnAdded()
 	{
 		_delay = I("delay_frames");
-		// particle emitter pass sets the first deadline as the component is registered.
+		// Particle emitter pass sets the first deadline as the component is registered.
 		if (World is SpellWorld world)
 			_firstPulseAt = (world.HeldShotFrame ?? world.Frame) +
 				world.RollEngineRange(I("emission_interval_min_frames", 5), I("emission_interval_max_frames", 10)) - 1;

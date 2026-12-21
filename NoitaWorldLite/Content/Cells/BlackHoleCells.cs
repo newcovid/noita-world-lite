@@ -8,7 +8,7 @@ using Terraria;
 
 namespace NoitaWorld.Content.Cells;
 
-/// <summary>black hole pass cell rays over the shared body, loose-matter and host-ground occupancy.</summary>
+/// <summary>Black hole pass cell rays over the shared body, loose-matter and host-ground occupancy.</summary>
 internal sealed class BlackHoleCells
 {
 	private CellWorld _world;

@@ -5,7 +5,7 @@ using System.Numerics;
 
 namespace NoitaWorld.Core.Entities;
 
-/// <summary>levitation pass's source control, gravity cancellation and first capture.</summary>
+/// <summary>Levitation pass's source control, gravity cancellation and first capture.</summary>
 public static class LevitationRules
 {
 	/// <summary>a non-player source sways upward, stopping each axis when the next path node is tighter.</summary>

@@ -10,14 +10,14 @@ using Terraria.ModLoader;
 namespace NoitaWorld.Content.Cells;
 
 /// <summary>
-/// Players against Noita's dynamic rigid bodies (D5): Terraria only collides with tiles, so after the player moved this
-/// resolves overlaps with the bodies' boxes. From above the player stands on the body (and is carried by it), from the
-/// side the player is pushed out and pushes the body, from below the head bumps. A multiplayer client's own player does
-/// the same against the bodies as the client shows them (<see cref="EntityReplica.SolidBoxesNear"/>: each fixture's box
-/// where it is drawn this update), carried by how far the body moved since the update before. The bodies are the
-/// server's: it pushes a body a client's player walks against, from where that client puts the player (beside the body,
-/// the client having pushed its player out). As in Noita, only bodies of a material characters stand on count
-/// (<see cref="Carries"/>): the player passes through chains, glass, items and the like.
+/// Players against Noita's dynamic rigid bodies: Terraria only collides with tiles, so after the player moved this
+/// resolves overlaps with the bodies' boxes. From above the player stands on the body (and is carried by it), from
+/// the side the player is pushed out and pushes the body, from below the head bumps. A multiplayer client's own
+/// player does the same against the bodies as the client shows them (<see cref="EntityReplica.SolidBoxesNear"/>:
+/// each fixture's box where it is drawn this update), carried by how far the body moved since the update before.
+/// The bodies are the server's: it pushes a body a client's player walks against, from where that client puts the
+/// player (beside the body, the client having pushed its player out). As in Noita, only bodies of a material
+/// characters stand on count (<see cref="Carries"/>): the player passes through chains, glass, items and the like.
 /// </summary>
 public sealed class BodyContacts : ModPlayer
 {

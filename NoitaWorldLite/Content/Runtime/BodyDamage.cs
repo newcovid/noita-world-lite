@@ -744,7 +744,7 @@ public static class BodyDamage
 		return eaten;
 	}
 
-	/// <summary>cell eater pass deletes occupied grid cells; body shape/lifecycle reads follow on the next physics update.</summary>
+	/// <summary>Cell eater pass deletes occupied grid cells; body shape/lifecycle reads follow on the next physics update.</summary>
 	internal static void Eaten(NoitaComponent eater, System.Func<ushort, bool> accepts)
 	{
 		bool limited = eater.B("limited_materials");

@@ -11,7 +11,7 @@ internal struct JetpackExhaust
 
 	internal void RefreshRainbow(long frame)
 	{
-		// game effect pass sees the emitter's enabled state before the platforming transition.
+		// Game effect pass sees the emitter's enabled state before the platforming transition.
 		if (_enabled) _rainbowUntil = frame + 2;
 	}
 

@@ -182,7 +182,7 @@ public sealed partial class LitePerkMatter
 		PlayerProxy owner = tw.PlayerEntity(player);
 		using var source = TerrainProtection.Enter(owner);
 		if (parts is { Count: > 0 }) {
-			// damage model pass keeps a lightweight body without attaching the custom entity.
+			// Damage model pass keeps a lightweight body without attaching the custom entity.
 			foreach (var part in parts)
 				if (part.First<FallingGround>()?.Body?.GetMass() >= MinimumCorpsePartMass)
 					Arm(part, part.X, part.Y);

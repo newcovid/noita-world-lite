@@ -345,7 +345,7 @@ public sealed class VerletWeaponBehaviour() : NoitaComponent("VerletWeaponCompon
 			return;
 		var pb = chain.Projectile;
 		if (pb?.VerletChain == chain) {
-			// The native pass publishes the preceding solve. projectile pass has already tested its old position.
+			// The native pass publishes the preceding solve. Projectile pass has already tested its old position.
 			(Entity.X, Entity.Y) = (chain.Points[^1].X, chain.Points[^1].Y);
 			DamageWeaponChain(chain, pb);
 			return;

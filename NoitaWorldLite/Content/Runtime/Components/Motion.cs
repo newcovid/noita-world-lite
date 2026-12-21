@@ -408,7 +408,7 @@ public sealed partial class VelocityBehaviour() : NoitaComponent("VelocityCompon
 
 	public override void Update()
 	{
-		// velocity pass feeds script edits back into PhysicsBodyComponent as a delta, preserving acceleration accumulated
+		// Velocity pass feeds script edits back into PhysicsBodyComponent as a delta, preserving acceleration accumulated
 		// by the physics step since mPrevVelocity was read.
 		if (!(_hasNoPhysicsBody && _physicsProbeStateVersion == Entity.ComponentStateVersion)) {
 			if ((Entity.First("PhysicsBodyComponent") ?? Entity.First("PhysicsBody2Component")) is PhysicsBodyBehaviour physics) {
@@ -597,7 +597,7 @@ public sealed class InheritTransformBehaviour() : NoitaComponent("InheritTransfo
 	}
 }
 
-/// <summary>homing pass: apply steering within range before velocity integration.</summary>
+/// <summary>Homing pass: apply steering within range before velocity integration.</summary>
 public sealed class HomingBehaviour() : NoitaComponent("HomingComponent"), IOrdered
 {
 	public int Order => 30;

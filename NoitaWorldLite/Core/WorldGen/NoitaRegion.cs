@@ -14,7 +14,7 @@ public enum GenCell : byte
 	Fixed,
 }
 
-/// <summary>A spawn function call made during generation; the runtime replays it for the entities (D7).</summary>
+/// <summary>A spawn function call made during generation; the runtime replays it for the entities.</summary>
 /// <param name="Size">The w and h the function gets: 10 for a wang map pixel, 1 for a pixel-scene pixel, 512 for init.</param>
 public readonly record struct SpawnCall(string Biome, string Function, int X, int Y, bool OpenPath, int Size = 10,
 	PlacedImage? Site = null, bool FixedEntity = false);

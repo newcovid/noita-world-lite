@@ -79,7 +79,7 @@ public static class LiquidContact
 	}
 }
 
-/// <summary>character platforming pass's entry event and velocity pass's grounded player displacement.</summary>
+/// <summary>Character platforming pass's entry event and velocity pass's grounded player displacement.</summary>
 public struct PlayerLiquidMotion
 {
 	private int _dryFrames;

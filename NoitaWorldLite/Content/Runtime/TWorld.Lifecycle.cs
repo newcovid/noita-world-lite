@@ -75,7 +75,7 @@ public sealed partial class TWorld
 			proxy.UpdateHeldEvilEye(this);
 		}
 		try {
-			// Ordinary components keep their phase snapshot. projectile pass has its own slots and update pass.
+			// Ordinary components keep their phase snapshot. Projectile pass has its own slots and update pass.
 			int n = _live.Count;
 			// CameraBound reads the preceding entity cache, including Body1's load
 			// image origin, before this frame's physical pose is published to Lua.
@@ -87,7 +87,7 @@ public sealed partial class TWorld
 				_phasePreBatchOtherTicks += now - preStart;
 				preStart = now;
 			}
-			// game effect pass publishes this frame's effects before DamageModel's fire and rigid-hit delivery. Refresh
+			// Game effect pass publishes this frame's effects before DamageModel's fire and rigid-hit delivery. Refresh
 			// component-owned one-frame effects before ticking statuses; then damage can pause PhysicsAI before it adds
 			// forces.
 			foreach (PlayerProxy proxy in _players.Values) {

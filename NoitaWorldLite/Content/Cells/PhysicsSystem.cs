@@ -12,7 +12,7 @@ using Terraria.ModLoader.IO;
 namespace NoitaWorld.Content.Cells;
 
 /// <summary>
-/// Rigid bodies (D5): one Box2D world per Terraria world, over the matter layer's solids, stepped before the Noita
+/// Rigid bodies: one Box2D world per Terraria world, over the matter layer's solids, stepped before the Noita
 /// entities update so they read fresh positions. Exists wherever the matter layer does.
 /// </summary>
 public sealed class PhysicsSystem : ModSystem

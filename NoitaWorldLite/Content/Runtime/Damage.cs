@@ -628,7 +628,7 @@ public static class Damage
 		return CreatureHealth.TypeMultiplier(model, nativeType, EffectMultiplier(target, nativeType));
 	}
 
-	// The native pass dispatches the Dragon's melee|bite mask to the default DamageModel branch. game effect pass
+	// The native pass dispatches the Dragon's melee|bite mask to the default DamageModel branch. Game effect pass
 	// still checks the melee bit on the same message.
 	internal static bool IsMeleeBite(NoitaComponent projectile, Blow? blow) => projectile == null && blow is { MeleeBite: true };
 

@@ -310,7 +310,7 @@ public sealed class LaserEmitterBehaviour() : NoitaComponent("LaserEmitterCompon
 
 }
 
-/// <summary>lightning pass trails scan cells, then explode once on contact or the projectile's last live frame.</summary>
+/// <summary>Lightning pass trails scan cells, then explode once on contact or the projectile's last live frame.</summary>
 public sealed class LightningBehaviour() : NoitaComponent("LightningComponent"), IOrdered
 {
 	public int Order => 36; // native lightning pass observes the position/lifetime left by the previous projectile update
@@ -346,7 +346,7 @@ public sealed class LightningBehaviour() : NoitaComponent("LightningComponent"),
 		World.Kill(Entity);
 	}
 
-	/// <summary>arc pass uses the same trace/explosion but does not consume its source entity.</summary>
+	/// <summary>Arc pass uses the same trace/explosion but does not consume its source entity.</summary>
 	public void Link(Vec2 a, Vec2 b)
 	{
 		if (World is SpellWorld w && Trace(w, a, b, out Vec2 hit)) {
@@ -373,7 +373,7 @@ public sealed class LightningBehaviour() : NoitaComponent("LightningComponent"),
 	}
 }
 
-/// <summary>arc pass follows mArcTarget. Material arcs create cells; lightning arcs use LightningComponent's cell trace.</summary>
+/// <summary>Arc pass follows mArcTarget. Material arcs create cells; lightning arcs use LightningComponent's cell trace.</summary>
 public sealed class ArcBehaviour() : NoitaComponent("ArcComponent"), IOrdered
 {
 	public int Order => 37; // native arc pass runs before projectile pass so freshly drawn sand/gunpowder arcs block the same tick's trailing shot

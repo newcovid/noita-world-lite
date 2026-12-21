@@ -60,7 +60,7 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 		_born = World.Frame - age;
 	}
 
-	/// <summary>game effect pass's direct HP increment bypasses damage resistances and damage callbacks.</summary>
+	/// <summary>Game effect pass's direct HP increment bypasses damage resistances and damage callbacks.</summary>
 	internal void Regenerate(double amount)
 	{
 		if (!_dead && amount > 0) {

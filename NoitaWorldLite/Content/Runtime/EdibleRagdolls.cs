@@ -77,7 +77,7 @@ internal static class EdibleRagdolls
 		}
 		if (source is NpcProxy npc && npc.Npc.HasBuff(Terraria.ID.BuffID.Frozen)) fx = Math.Max(fx, 4);
 		if (model.S("ragdoll_filenames_file").Length == 0) fx = 8;
-		// damage model pass promotes NORMAL for projectile/explosion deaths, then applies ragdoll_fx_forced.
+		// Damage model pass promotes NORMAL for projectile/explosion deaths, then applies ragdoll_fx_forced.
 		int chance = int.TryParse(Core.Lua.NoitaApi.MagicNumber(NoitaRuntime.Vfs, "DAMAGE_BLOOD_SPRAY_CHANCE"), out int configured) ? Math.Clamp(configured, 0, 100) : 20;
 		if (fx == 1 && type is "projectile" or "explosion" && world.Random.Next(1, 100) <= chance) fx = 3;
 		int? forced = ParseFx(model.S("ragdoll_fx_forced"));

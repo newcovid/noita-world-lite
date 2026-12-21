@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 namespace NoitaWorld.Core.Entities;
 
-/// <summary>game effect pass clears input, including jump intent, without writing character or body velocity.</summary>
+/// <summary>Game effect pass clears input, including jump intent, without writing character or body velocity.</summary>
 public static class EffectControls
 {
 	private sealed class State

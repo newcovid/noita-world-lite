@@ -4,7 +4,7 @@ using NoitaWorld.Core.Entities;
 
 namespace NoitaWorld.Core.Physics;
 
-/// <summary>character data pass's platforming_type 0 movement, before the collision-trigger and Body1 systems.</summary>
+/// <summary>Character data pass's platforming_type 0 movement, before the collision-trigger and Body1 systems.</summary>
 internal static class CharacterBoxMotion
 {
 	internal readonly record struct Cell(bool Solid, bool Slippery);

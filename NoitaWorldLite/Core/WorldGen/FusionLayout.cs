@@ -5,11 +5,11 @@ using System.Linq;
 namespace NoitaWorld.Core.WorldGen;
 
 /// <summary>
-/// Where Noita goes in a Terraria world (D12). The trunk: the mountain on the surface and, below it, Noita's whole
-/// main path, every layer with a holy mountain after each and the Laboratory at the end, in every world size
-/// (small, medium and large worlds all play the whole way). Where the world is deep enough the layers keep Noita's
-/// own height; where not, each keeps the top of itself, all in the same proportion, and in the shallowest worlds
-/// the holy mountains keep only their temple room. Noita y = 0 (the top of the mines) sits at the surface. Rows and
+/// Where Noita goes in a Terraria world. The trunk: the mountain on the surface and, below it, Noita's whole main
+/// path, every layer with a holy mountain after each and the Laboratory at the end, in every world size (small,
+/// medium and large worlds all play the whole way). Where the world is deep enough the layers keep Noita's own
+/// height; where not, each keeps the top of itself, all in the same proportion, and in the shallowest worlds the
+/// holy mountains keep only their temple room. Noita y = 0 (the top of the mines) sits at the surface. Rows and
 /// columns are Noita biome-map cells (512 Noita pixels, converted by WorldScale).
 /// </summary>
 public sealed class FusionLayout
@@ -68,10 +68,10 @@ public sealed class FusionLayout
 	public readonly List<Block> Blocks = new();
 
 	/// <summary>
-	/// Noita's map under the last holy mountain, rows 40–47 (the lava sea, the western gold, the orb rooms and
-	/// the hell essence room, the blocks' depths), under the layers on the same rows, where the world is deep enough for
+	/// Noita's map under the last holy mountain, rows 40–47 (the lava sea, the western gold, the orb rooms and the
+	/// hell essence room, the blocks' depths), under the layers on the same rows, where the world is deep enough for
 	/// it at Noita's own height (all three sizes); else null. The Laboratory's cells in it are the Laboratory's; the
-	/// Great Work in hell's are hell's sub-world's (WovenRegions.InSubWorld).
+	/// Great Work in hell's are hell's sub-world's.
 	/// </summary>
 	public Band? Deep;
 

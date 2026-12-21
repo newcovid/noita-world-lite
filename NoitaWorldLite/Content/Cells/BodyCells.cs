@@ -1078,7 +1078,7 @@ internal static partial class BodyCells
 		float unitsPerMeterSecond = PhysicsWorld.PxPerMeter / BodyCellRule.PxPerUnit;
 		float linearUnits = linear.Length() * unitsPerMeterSecond;
 		float linearX = linear.X * unitsPerMeterSecond, linearY = linear.Y * unitsPerMeterSecond;
-		// Native bridge telekinesis last-held frame starts at INT_MIN. telekinesis pass writes it while holding; the
+		// Native bridge telekinesis last-held frame starts at INT_MIN. Telekinesis pass writes it while holding; the
 		// native pass records creation frame separately on the bridge. Fresh XML bodies have no birth grace.
 		bool settled = BodyCellRule.EnvironmentForcesAllowed(w.Frame);
 		// the pixel masks' materials, in the order BodyDamage.Pixels gives the masks

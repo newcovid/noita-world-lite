@@ -2,7 +2,7 @@ using System;
 
 namespace NoitaWorld.Core.Entities;
 
-/// <summary>sine wave pass (native): rotate the current velocity by m*sin(freq*lifetime), then increment.</summary>
+/// <summary>Sine wave pass (native): rotate the current velocity by m*sin(freq*lifetime), then increment.</summary>
 public sealed class SineWaveMotion() : NoitaComponent("SineWaveComponent"), IOrdered
 {
 	// Apply the velocity edit before this frame's projectile movement.

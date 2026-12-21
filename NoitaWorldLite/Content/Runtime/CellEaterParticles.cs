@@ -6,7 +6,7 @@ using Terraria;
 
 namespace NoitaWorld.Content.Runtime;
 
-/// <summary>cell eater pass's material-only debris: no cell survives to land or drop.</summary>
+/// <summary>Cell eater pass's material-only debris: no cell survives to land or drop.</summary>
 internal static class CellEaterParticles
 {
 	internal static void Emit(int x, int y, ushort material)

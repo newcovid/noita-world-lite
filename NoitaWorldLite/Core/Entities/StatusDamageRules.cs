@@ -2,7 +2,7 @@ using System;
 
 namespace NoitaWorld.Core.Entities;
 
-/// <summary>game effect pass and DamageModel.</summary>
+/// <summary>Game effect pass and DamageModel.</summary>
 public static class StatusDamageRules
 {
 	internal const string FireFile = "data/entities/misc/effect_on_fire.xml";

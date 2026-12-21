@@ -151,9 +151,9 @@ public sealed class TeleportBehaviour() : NoitaComponent("TeleportComponent")
 	}
 
 	/// <summary>
-	/// A portal file put at (x, y) and resolved without a running world (the generation's walk, <see cref="FusionPath.Portals"/>):
-	/// its hitbox and where it sends a player, both in world px, as <see cref="Send"/> takes them; null when it leads to
-	/// another world or nowhere.
+	/// A portal file put at (x, y) and resolved without a running world (the generation's walk): its hitbox and where
+	/// it sends a player, both in world px, as <see cref="Send"/> takes them; null when it leads to another world or
+	/// nowhere.
 	/// </summary>
 	public static (Rectangle box, Vector2 to)? Resolve(string file, float x, float y)
 	{

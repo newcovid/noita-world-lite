@@ -2,7 +2,7 @@ using System;
 
 namespace NoitaWorld.Core.Entities;
 
-/// <summary>game effect pass.</summary>
+/// <summary>Game effect pass.</summary>
 public static class RecoveryAndBerserk
 {
 	/// <summary>The native pass grants REGENERATION only when healing resistance exceeds its inclusive 15-bit random sample.</summary>

@@ -16,7 +16,7 @@ internal sealed class BloodGovernor
 	internal (int Multiplier, bool Alternate) Read(long frame) =>
 		frame - _lastWrite <= 1 ? (_multiplier, true) : (1, false);
 
-	// game effect pass applies the magic multiplier to the first effect on each owner and doubles for each additional
+	// Game effect pass applies the magic multiplier to the first effect on each owner and doubles for each additional
 	// one. A new frame's writes start from the base value.
 	internal void Publish(int owner, long frame, int firstEffectMultiplier)
 	{

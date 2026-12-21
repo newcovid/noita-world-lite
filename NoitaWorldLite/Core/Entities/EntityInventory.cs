@@ -98,7 +98,7 @@ public partial class EntityWorld
 
 	protected virtual void OnInventoryItemDropped(NoitaEntity item) { }
 
-	/// <summary>item pass's ThrowItem receiver; message coordinates retain the requested throw direction.</summary>
+	/// <summary>Item pass's ThrowItem receiver; message coordinates retain the requested throw direction.</summary>
 	public virtual bool ThrowInventoryItem(NoitaEntity owner, NoitaEntity item, Vector2 origin, Vector2 target)
 	{
 		if (owner is not { Alive: true } || item is not { Alive: true } || item.Root != owner ||

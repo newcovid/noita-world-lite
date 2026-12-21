@@ -8,8 +8,8 @@ Security fixes are provided for the current release line:
 
 | Version | Supported |
 | --- | --- |
-| `0.6.x` (current) | Yes |
-| `< 0.6.0` | No |
+| `0.7.x` (current) | Yes |
+| `< 0.7.0` | No |
 
 ## Reporting a Vulnerability
 

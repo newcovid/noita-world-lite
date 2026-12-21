@@ -20,13 +20,13 @@ using Terraria.ModLoader;
 namespace NoitaWorld.Content.Cells;
 
 /// <summary>
-/// Draws the matter layer over the tiles (D4): one 64×64 core per chunk, with a sampling rim from its neighbors.
-/// A cell takes its material's Noita texture sampled where it was made (CellChunk.Origin: sand looks like Noita's sand
-/// and its grains travel with it), or the material colour. The scene compositor lights the raw colors. The host fallback
-/// interpolates Terraria's tile corner colors, with a bright pass for glowing matter. Emission has its own texture.
-/// A cell left from a crumbled Terraria block (<see cref="CellSkin"/>) takes the block's look (<see cref="TileSkins"/>): its inside, an outline two world pixels wide
-/// on each side open to air, liquid or gas, and its glow if the block glows.
-/// Resting host liquid uses the same pixel material rendering as moving liquid cells.
+/// Draws the matter layer over the tiles: one 64×64 core per chunk, with a sampling rim from its neighbors. A cell
+/// takes its material's Noita texture sampled where it was made (CellChunk.Origin: sand looks like Noita's sand and
+/// its grains travel with it), or the material colour. The scene compositor lights the raw colors. The host
+/// fallback interpolates Terraria's tile corner colors, with a bright pass for glowing matter. Emission has its own
+/// texture. A cell left from a crumbled Terraria block (<see cref="CellSkin"/>) takes the block's look (<see
+/// cref="TileSkins"/>): its inside, an outline two world pixels wide on each side open to air, liquid or gas, and
+/// its glow if the block glows. Resting host liquid uses the same pixel material rendering as moving liquid cells.
 /// </summary>
 public sealed partial class MatterRenderer : ModSystem
 {

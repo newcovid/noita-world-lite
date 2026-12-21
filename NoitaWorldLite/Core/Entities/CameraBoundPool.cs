@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace NoitaWorld.Core.Entities;
 
-/// <summary>camera bound pass: file recreation, separately from retained entities.</summary>
+/// <summary>Camera bound pass: file recreation, separately from retained entities.</summary>
 public sealed class CameraBoundPool
 {
 	public enum Removal { Keep, Kill, Freeze }

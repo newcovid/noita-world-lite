@@ -1302,7 +1302,7 @@ public class NoitaCreature : ModNPC
 		float radius = _worm.F("target_kill_radius", 1), amount = _worm.F("bite_damage", 2) * Balance.NoitaDamageUnit;
 		if (amount <= 0) return;
 		Vector2 impulse = NPC.velocity == Vector2.Zero ? Vector2.Zero : Vector2.Normalize(NPC.velocity) * _worm.F("target_kill_ragdoll_force", 1);
-		// boss dragon pass queries the accepted head before Terraria commits the position.
+		// Boss dragon pass queries the accepted head before Terraria commits the position.
 		foreach (var target in DragonBite.Targets(Proxy, radius, world.WithTag("mortal"), BiteHerd, acceptedHead).ToArray())
 			Damage.Apply(target, amount, Proxy, impulse, false, scaled: true, damageType: "melee",
 				blow: new Damage.Blow(impulse, 1, 1, new(target.X, target.Y)) {

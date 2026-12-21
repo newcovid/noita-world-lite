@@ -6,7 +6,7 @@ using NoitaWorld.Core.Wand;
 namespace NoitaWorld.Core.Entities;
 
 /// <summary>
-/// projectile pass's registration lifetime, trigger dispatch and countdown gates, unit-step wall contact, bounce
+/// Projectile pass's registration lifetime, trigger dispatch and countdown gates, unit-step wall contact, bounce
 /// step, and non-bouncing terrain stop facing.
 /// </summary>
 public static class ProjectileRules

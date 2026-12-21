@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace NoitaWorld.Core.Entities;
 
-/// <summary>projectile pass chooses the first registered hittable box. Numeric Lua handles can be signed
+/// <summary>Projectile pass chooses the first registered hittable box. Numeric Lua handles can be signed
 /// allocations, so the two orders are independent. Only actual hitboxes need this state.</summary>
 internal static class HitboxRegistration
 {

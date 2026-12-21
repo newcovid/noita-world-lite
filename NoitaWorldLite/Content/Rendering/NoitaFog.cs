@@ -191,7 +191,7 @@ internal sealed class NoitaFog(GraphicsDevice device) : IDisposable
 
 	private void ApplyOpacity(Vector2 center, ulong elapsed, int step)
 	{
-		// world state pass adds opacity. This grid stores the inverse visibility for scene composition.
+		// World state pass adds opacity. This grid stores the inverse visibility for scene composition.
 		int cx = (int)MathF.Floor(center.X / FogCell), cy = (int)MathF.Floor(center.Y / FogCell);
 		int size = Math.Abs(step);
 		int opacity = (int)Math.Min(elapsed, (ulong)((byte.MaxValue + size - 1) / size)) * step;

@@ -3,7 +3,7 @@ using NoitaWorld.Core.Entities;
 
 namespace NoitaWorld.Core.Physics;
 
-/// <summary>worm pass head step, in native pixels per update.</summary>
+/// <summary>Worm pass head step, in native pixels per update.</summary>
 internal readonly record struct WormMotion(Vec2 Direction, float Vertical, float Speed)
 {
 	internal WormMotion Advance(Vec2 at, Vec2 goal, float targetSpeed, float turn, float acceleration,

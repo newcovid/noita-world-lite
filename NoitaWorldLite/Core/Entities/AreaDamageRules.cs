@@ -2,7 +2,7 @@ using NoitaWorld.Core.Physics;
 
 namespace NoitaWorld.Core.Entities;
 
-/// <summary>area damage pass and its tagged point query, in Noita units.</summary>
+/// <summary>Area damage pass and its tagged point query, in Noita units.</summary>
 public static class AreaDamageRules
 {
 	// The native divisor uses the global frame, not the component's age. A zero divisor is invalid native input.
