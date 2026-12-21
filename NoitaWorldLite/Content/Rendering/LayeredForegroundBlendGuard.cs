@@ -181,7 +181,7 @@ internal static class LayeredForegroundBlendGuard
 		Instruction currentBlendLoad = null;
 
 		foreach (Instruction op in instructions) {
-			if (op.OpCode == OpCodes.Ldfld && op.Operand is FieldReference field && field.DeclaringType.FullName == deviceType) {
+			if (op.OpCode == OpCodes.Ldfld && op.Operand is FieldReference field && field.DeclaringType?.FullName == deviceType) {
 				if (field.Name == "nextBlend")
 					nextBlendLoads.Add(op);
 				else if (field.Name == "currentBlend" && currentBlendLoad == null)
@@ -203,7 +203,7 @@ internal static class LayeredForegroundBlendGuard
 			return;
 		if (load1.Next?.OpCode != OpCodes.Ldflda ||
 			load1.Next.Operand is not FieldReference stateField ||
-			stateField.DeclaringType.FullName != blendType || stateField.Name != "state")
+			stateField.DeclaringType?.FullName != blendType || stateField.Name != "state")
 			return;
 		if (load1.Next.Next?.OpCode != OpCodes.Call ||
 			load1.Next.Next.Operand is not MethodReference setBlend ||
@@ -211,7 +211,7 @@ internal static class LayeredForegroundBlendGuard
 			return;
 		if (load2.Next?.OpCode != OpCodes.Stfld ||
 			load2.Next.Operand is not FieldReference currentStore ||
-			currentStore.DeclaringType.FullName != deviceType || currentStore.Name != "currentBlend")
+			currentStore.DeclaringType?.FullName != deviceType || currentStore.Name != "currentBlend")
 			return;
 
 		var effective = new VariableDefinition(il.Method.Module.ImportReference(typeof(BlendState)));

@@ -116,7 +116,7 @@ internal sealed class MagicStoragePotionReplication : IDisposable
 	{
 		Instruction call = il.Body.Instructions.Single(instruction =>
 			instruction.OpCode == OpCodes.Callvirt && instruction.Operand is MethodReference method && method.Name == "Enqueue" &&
-			method.DeclaringType.FullName.StartsWith("System.Collections.Generic.Queue", StringComparison.Ordinal));
+			method.DeclaringType?.FullName?.StartsWith("System.Collections.Generic.Queue", StringComparison.Ordinal) == true);
 		var cursor = new ILCursor(il);
 		cursor.Goto(call.Next, MoveType.Before);
 		var done = cursor.MarkLabel();
@@ -146,7 +146,7 @@ internal sealed class MagicStoragePotionReplication : IDisposable
 	{
 		var fields = il.Body.Instructions.Where(instruction => instruction.OpCode == OpCodes.Ldfld &&
 			instruction.Operand is FieldReference field && field.Name == "items" &&
-			field.DeclaringType.FullName == "MagicStorage.Components.TEStorageUnit").ToArray();
+			field.DeclaringType?.FullName == "MagicStorage.Components.TEStorageUnit").ToArray();
 		if (fields.Length != 2) throw new InvalidDataException("Unexpected Magic Storage Unit network view.");
 		var items = new VariableDefinition(il.Method.Module.ImportReference(typeof(List<Item>)));
 		il.Body.Variables.Add(items);

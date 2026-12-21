@@ -89,7 +89,7 @@ public sealed class PotionStorageNearby : ModSystem
 	}
 
 	private static bool Calls(Instruction instruction, Type owner, string name) =>
-		instruction is { Operand: MethodReference method } && method.DeclaringType.FullName == owner.FullName && method.Name == name;
+		instruction is { Operand: MethodReference method } && method.DeclaringType?.FullName == owner.FullName && method.Name == name;
 
 	private static SourceLoop FindLoop(ILContext il, int local, bool voidVault, bool networked)
 	{

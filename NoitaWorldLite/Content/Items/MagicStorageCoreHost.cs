@@ -227,7 +227,7 @@ internal sealed class MagicStorageCoreHost : IDisposable
 	private void PatchTileFrames(ILContext il)
 	{
 		var reads = il.Body.Instructions.Where(instruction => instruction.Operand is MethodReference member &&
-			member.DeclaringType.FullName == "Terraria.Tile" && member.Name is "get_frameX" or "get_frameY" or
+			member.DeclaringType?.FullName == "Terraria.Tile" && member.Name is "get_frameX" or "get_frameY" or
 			"get_TileFrameX" or "get_TileFrameY").ToArray();
 		if (reads.Length == 0)
 			throw new InvalidDataException("The installed tML network writer has no recognizable tile frame reads.");

@@ -66,7 +66,7 @@ public readonly record struct Packet(PacketKind Kind, uint Stream, uint Sequence
 /// </summary>
 public static class Protocol
 {
-	public const byte Version = 222;
+	public const byte Version = 223;
 	public const int MaxPacket = 32 * 1024 - 5, Header = 32, MaxBody = MaxPacket - Header;
 	public const int SequenceOffset = sizeof(byte) + sizeof(byte) + sizeof(uint);
 	private const int CompressedBody = 1 << 15, CompressFrom = 1024;

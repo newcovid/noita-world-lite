@@ -505,7 +505,7 @@ internal sealed class HostTileAlbedo : IDisposable
 			var from = (MethodReference)op.Operand;
 			var to = method.Module.ImportReference(typeof(HostTileAlbedo).GetMethod(name, PrivateStatic));
 			if (!from.HasThis || to.Parameters.Count != from.Parameters.Count + 1 ||
-				to.ReturnType.FullName != from.ReturnType.FullName || to.Parameters[0].ParameterType.FullName != from.DeclaringType.FullName ||
+				to.ReturnType.FullName != from.ReturnType.FullName || to.Parameters[0].ParameterType.FullName != from.DeclaringType?.FullName ||
 				from.Parameters.Where((p, i) => p.ParameterType.FullName != to.Parameters[i + 1].ParameterType.FullName).Any())
 				throw new InvalidOperationException($"Unexpected Terraria draw signature for {from.Name}.");
 			op.OpCode = OpCodes.Call;

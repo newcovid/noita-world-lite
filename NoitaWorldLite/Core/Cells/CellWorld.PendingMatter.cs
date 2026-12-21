@@ -19,11 +19,15 @@ public sealed partial class CellWorld
 
 	private PendingMatter SavePending(LiftedCell cell)
 	{
+		uint verticalSpeedBits = cell.Fall != 0 && CellChunk.ValidExplicitVerticalSpeed(cell.VerticalSpeedBits) ? cell.VerticalSpeedBits : 0;
+		byte sourceFlags = cell.Fall == 0 || !M.KeepsPausedFall(cell.Mat)
+			? (byte)(cell.Flags & ~CellChunk.FallPaused)
+			: cell.Flags;
 		PendingNaturalHeat? heat = cell.NaturalBoxHeat || cell.TerminalBoxHeat || cell.CarriedLiquid || cell.GroundSprite != null
 			? new(cell.Life, unchecked((uint)Frame - cell.Born), cell.Heat, cell.Vx, cell.Rest, cell.Fall,
-				cell.Origin, cell.Stain, cell.Made, cell.Shocked > 0 ? Frame - cell.Shocked : -1, cell.VerticalSpeedBits)
+				cell.Origin, cell.Stain, cell.Made, cell.Shocked > 0 ? Frame - cell.Shocked : -1, verticalSpeedBits)
 			: null;
-		return new(cell.X, cell.Y, cell.Mat, cell.Flags, cell.Fragment, heat, cell.TerminalBoxHeat, cell.BarrelWater, cell.CarriedLiquid,
+		return new(cell.X, cell.Y, cell.Mat, sourceFlags, cell.Fragment, heat, cell.TerminalBoxHeat, cell.BarrelWater, cell.CarriedLiquid,
 			cell.Damage, cell.Damage > 0 ? cell.Stain : 0, cell.Damage > 0 ? (cell.Made != 0 ? cell.Made : MadeColourOf(cell.Mat, cell.Origin)) : 0,
 			cell.EmitterCell ? new(unchecked((uint)Frame - cell.Born), cell.Life, (sbyte)Math.Sign(cell.Vx), cell.Made,
 				cell.PlacementDeadline != long.MaxValue, cell.PlacementDeadline is long.MaxValue or long.MinValue ? null : (int)Math.Clamp(cell.PlacementDeadline - Frame, -1, 60)) : null) {
@@ -62,17 +66,21 @@ public sealed partial class CellWorld
 			throw new System.IO.InvalidDataException("saved carried liquid state");
 		if (cell.Heat is { } heat) {
 			if (!float.IsFinite(heat.Drift)) throw new System.IO.InvalidDataException("saved pending horizontal velocity");
-			if (heat.VerticalSpeedBits != 0 && (heat.Fall == 0 || !CellChunk.ValidExplicitVerticalSpeed(heat.VerticalSpeedBits)))
+			if (heat.VerticalSpeedBits != 0 && !CellChunk.ValidExplicitVerticalSpeed(heat.VerticalSpeedBits))
 				throw new System.IO.InvalidDataException("saved pending vertical velocity");
+			uint verticalSpeedBits = heat.Fall == 0 ? 0u : heat.VerticalSpeedBits;
+			byte sourceFlags = heat.Fall == 0 || !M.KeepsPausedFall(cell.Material)
+				? (byte)(cell.SourceFlags & ~CellChunk.FallPaused)
+				: cell.SourceFlags;
 			if (cell.GroundSprite == null && (!cell.CarriedLiquid || cell.TerminalBoxHeat) && M.Kind[cell.Material] != CellKind.Fire &&
 				((cell.TerminalBoxHeat ? !Rules.Burnable[cell.Material] : cell.Material != Rules.Id("wood_static")) ||
-				(cell.SourceFlags & CellChunk.Burning) == 0))
+				(sourceFlags & CellChunk.Burning) == 0))
 				throw new System.IO.InvalidDataException("saved electrical pending heat material");
 			var lifted = new LiftedCell(x, y, cell.Material, heat.Life, unchecked((uint)Frame - heat.Age),
-				heat.Temperature, heat.Drift, heat.Rest, heat.Fall, heat.Origin, cell.SourceFlags,
+				heat.Temperature, heat.Drift, heat.Rest, heat.Fall, heat.Origin, sourceFlags,
 				heat.Stain, Made: heat.Made, Fragment: cell.Fragment, NaturalBoxHeat: cell.GroundSprite == null && !cell.TerminalBoxHeat && !cell.CarriedLiquid,
 				TerminalBoxHeat: cell.TerminalBoxHeat, BarrelWater: cell.BarrelWater, CarriedLiquid: cell.CarriedLiquid, Damage: cell.Damage, GroundSprite: cell.GroundSprite) {
-				VerticalSpeedBits = heat.VerticalSpeedBits,
+				VerticalSpeedBits = verticalSpeedBits,
 			};
 			if (heat.ShockAge >= 0)
 				_homeless.Add(lifted with { Shocked = Math.Max(1, (int)(Frame - heat.ShockAge)) });

@@ -124,7 +124,7 @@ public sealed class PotionStorageChest : ModSystem
 			step => step.OpCode == OpCodes.Ldelema && step.Operand is TypeReference type && type.FullName == typeof(Item).FullName,
 			step => step.MatchLdsflda(typeof(Main), nameof(Main.mouseItem)),
 			step => step.OpCode == OpCodes.Call && step.Operand is GenericInstanceMethod method &&
-				method.Name == nameof(Utils.Swap) && method.DeclaringType.FullName == typeof(Utils).FullName)) {
+				method.Name == nameof(Utils.Swap) && method.DeclaringType?.FullName == typeof(Utils).FullName)) {
 			NoitaWorldMod.Instance.Logger.Warn("Could not bind the original native chest slot swap.");
 			return;
 		}

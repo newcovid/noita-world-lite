@@ -243,6 +243,8 @@ public static class NetworkWands
 			// Push a fresh checkpoint for the held wand (including carried ZETA wands) so owner prediction stays in sync.
 			if (player.HeldItem.ModItem is NoitaWand held)
 				CastPredictionBridge.Checkpoint(peer, held, required: true);
+			else
+				CastPredictionBridge.InvalidateAnyHeld(peer);
 		}
 		if (pickup && peer.Guard.Ready)
 			NetworkSession.Send(peer, PacketKind.SpellRefreshPickup, _ => { });

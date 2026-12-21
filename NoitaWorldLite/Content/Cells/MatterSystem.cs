@@ -1292,6 +1292,9 @@ public sealed partial class MatterSystem : ModSystem
 		if (saved == null) return;
 		EncodeSaveData(tag, saved);
 	}
+	private static byte SavedFall(CellMaterialTable table, ushort material, byte fall) =>
+		table.Kind[material] == CellKind.Liquid && !table.Slime[material] ? (byte)0 : fall;
+
 	internal static void EncodeSaveData(TagCompound tag, SaveCapture saved)
 	{
 		long started = Stopwatch.GetTimestamp();
@@ -1332,7 +1335,9 @@ public sealed partial class MatterSystem : ModSystem
 				int state = flags[s] & SavedMotionFlags;
 				CellKind kind = savedRules.Table.Kind[material];
 				// A cold-loaded ordinary liquid starts with the constructor's zero fall speed.
-				byte savedFall = kind == CellKind.Liquid && !savedRules.Table.Slime[material] ? (byte)0 : fall[s];
+				byte savedFall = SavedFall(savedRules.Table, material, fall[s]);
+				if (!savedRules.Table.KeepsPausedFall(material) || savedFall == 0)
+					state &= ~CellChunk.FallPaused;
 				// An extinguished, normally burning material must also override its creation state on load.
 				bool startsBurning = savedRules.OnFireByDefault[material] && kind != CellKind.Fire;
 				if (state != 0 || heat[s] != savedRules.TemperatureOfFire[material] || vx[s] != 0 || rest[s] != 0 || savedFall != 0 || startsBurning) {
@@ -1354,9 +1359,13 @@ public sealed partial class MatterSystem : ModSystem
 			if (c.VerticalSpeeds is { } speeds) {
 				var vertical = new List<int>();
 				for (int pixel = 0; pixel < speeds.Length; pixel++) {
-					if (speeds[pixel] == 0 || materials[pixel] == 0 || !savedRules.Table.KeepsPausedFall(materials[pixel])) continue;
+					ushort material = materials[pixel];
+					uint bits = speeds[pixel];
+					if (bits == 0 || material == 0 || !savedRules.Table.KeepsPausedFall(material) ||
+						SavedFall(savedRules.Table, material, fall[pixel]) == 0 || !CellChunk.ValidExplicitVerticalSpeed(bits))
+						continue;
 					vertical.Add(pixel);
-					vertical.Add(unchecked((int)speeds[pixel]));
+					vertical.Add(unchecked((int)bits));
 				}
 				if (vertical.Count > 0) chunk["motionVy"] = vertical.ToArray();
 			}
@@ -1544,7 +1553,7 @@ public sealed partial class MatterSystem : ModSystem
 					GroundSprite = ReadSavedGroundSprite(pending),
 				});
 			}
-		int cells = 0;
+		int cells = 0, discardedVertical = 0;
 		foreach (TagCompound ct in tag.GetList<TagCompound>("matterChunks")) {
 			int cx = ct.GetInt("x"), cy = ct.GetInt("y");
 			byte[] d = ct.GetByteArray("d");
@@ -1558,7 +1567,7 @@ public sealed partial class MatterSystem : ModSystem
 					int x = (cx << CellChunk.Bits) + (i & CellChunk.Mask), y = (cy << CellChunk.Bits) + (i >> CellChunk.Bits);
 					// as saved: the walls of tiles whose Noita pixels and bites load after this system are read again
 					// before the first update (a bitten tile reads as whole until then), and what then overlaps a wall moves out
-					if (World.Set(x, y, m, overwriteSolids: true))
+					if (World.Set(x, y, m, overwriteSolids: true, marks: true, allowTextureHoles: true))
 						cells++;
 				}
 			}
@@ -1583,11 +1592,14 @@ public sealed partial class MatterSystem : ModSystem
 					if (at is < 0 or >= CellChunk.Area || motionChunk.Mat[at] == 0 || (state & 0xFF & ~SavedMotionFlags) != 0 || !float.IsFinite(vx) ||
 						((state & CellChunk.FallPaused) != 0 && !Rules.Table.KeepsPausedFall(motionChunk.Mat[at])))
 						throw new InvalidDataException("saved matter motion cell");
-					motionChunk.Flags[at] = (byte)((motionChunk.Flags[at] & ~SavedMotionFlags) | (state & SavedMotionFlags));
+					byte restoredFall = (byte)(state >> 24);
+					byte restoredFlags = (byte)(state & SavedMotionFlags);
+					if (restoredFall == 0) restoredFlags &= unchecked((byte)~CellChunk.FallPaused);
+					motionChunk.Flags[at] = (byte)((motionChunk.Flags[at] & ~SavedMotionFlags) | restoredFlags);
 					motionChunk.Heat[at] = unchecked((sbyte)(state >> 8));
 					motionChunk.Vx[at] = vx;
 					motionChunk.Rest[at] = (byte)(state >> 16);
-					motionChunk.Fall[at] = (byte)(state >> 24);
+					motionChunk.Fall[at] = restoredFall;
 				}
 			}
 			int[] vertical = ct.GetIntArray("motionVy");
@@ -1598,10 +1610,15 @@ public sealed partial class MatterSystem : ModSystem
 				for (int s = 0; s < vertical.Length; s += 2) {
 					int at = vertical[s];
 					uint bits = unchecked((uint)vertical[s + 1]);
-					if (at <= previous || at >= CellChunk.Area || !Rules.Table.KeepsPausedFall(target.Mat[at]) || target.Fall[at] == 0 ||
+					if (at <= previous || at >= CellChunk.Area || !Rules.Table.KeepsPausedFall(target.Mat[at]) ||
 						!CellChunk.ValidExplicitVerticalSpeed(bits)) throw new InvalidDataException("saved matter vertical motion cell");
-					target.SetVerticalSpeedBits(at, bits);
 					previous = at;
+					// Prior saves could retain an explicit vertical speed after UpdateStuck reset Fall to zero.
+					if (target.Fall[at] == 0) {
+						discardedVertical++;
+						continue;
+					}
+					target.SetVerticalSpeedBits(at, bits);
 				}
 			}
 			if (!ct.ContainsKey("gasCells") || !ct.ContainsKey("gasMoves")) throw new InvalidDataException("saved gas counters");
@@ -1723,6 +1740,8 @@ public sealed partial class MatterSystem : ModSystem
 		World.FactoryRandom = factoryRandom;
 		RestoreSavedWorkerSeeds(tag);
 		SaveRestored?.Invoke(World);
+		if (discardedVertical > 0)
+			Mod.Logger.Warn($"Matter: discarded {discardedVertical} stale vertical speed entries on resting cells.");
 		Mod.Logger.Info($"Matter: loaded {cells} cells in {World.ChunkCount} chunks; " +
 			$"{World.Chunks.Count(c => c.IsCompacted)} compacted, {World.Chunks.Sum(c => (long)c.CompactedBytes)} compressed cell bytes");
 		State.SolidsStale = true;

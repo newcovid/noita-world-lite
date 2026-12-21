@@ -2,6 +2,15 @@
 
 [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.7.1
+
+- Updated to multiplayer protocol `223` (enforces matching client and server builds across updated multiplayer cast prediction, checkpoint invalidation, deferred cast summary flushing, and cell vertical-speed invariants).
+- Matter collisions and rising-mount ceiling clamping: prevented players, rising mounts, and fast projectiles from phasing through Noita pixel-matter ceilings and floors via swept-step and leading-edge projectile cell checks, falling-tile guards, and rising-mount ceiling clamps.
+- Physics spells, telekinesis, and boss impact bounds: fixed summoned physics spells (such as Summon Rock) and telekinesis/thrown bodies hitting Terraria enemies and bosses with caster fallback, broadphase scanning, early-session telekinesis caster checks, and boss single-hit `% MaxHP` caps, shared invincibility frames, and consecutive-hit decay.
+- Mid-air teleport flight and All-Seeing Eye (`X_RAY`) lighting: kept mid-air teleport spells (`TELEPORT_PROJECTILE`, `TELEPORT_PROJECTILE_SHORT`, `TELEPORT_PROJECTILE_STATIC`) from falsely triggering Terraria landing flight-time refills (wings, rocket boots, mounts, extra jumps, or levitation) while still zeroing fall distance and halting downward speed; fixed All-Seeing Eye (`X_RAY`) to uniformly illuminate solid rock, dark caves, minimap tiles, and exploration fog across the full swept radius.
+- Wand switching, dawn refill deck sync, and deferred cast summaries: rebuilt and synced wand decks immediately on pre-cast wand switching, flushed throttled cast summaries once rapid fire settles, and invalidated stale held prediction checkpoints on player death and unheld dawn/pickup charge refills.
+- Tree and bamboo cutting, cell vertical-speed save/load hardening, and third-party `ILHook` safety: enabled digging and boring spells (including delegated/weak tree bores and guarded parallel bore air-pruning) to cleanly cut Terraria trees and bamboo stalks; cleared residual vertical speed on cell unstick, hardened `FallPaused` / vertical-speed invariants and texture-hole restoration across save/load, pending matter, and chunk projection; centralized mod identity constants; and added `DeclaringType` null-guards across all `ILHook` scanners for safer co-loading with third-party mods.
+
 ## 0.7.0
 
 - Updated to multiplayer protocol `222` (adds server-authoritative Holy Mountain Perk Pouch container synchronization and `DPSExtreme` breakdown batches on urgent `DpsCredit` packets).

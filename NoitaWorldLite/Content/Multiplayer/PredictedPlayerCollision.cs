@@ -100,8 +100,8 @@ internal sealed class PredictedPlayerCollision : ModSystem
 		var leave = il.Method.Module.ImportReference(typeof(PredictedPlayerCollision).GetMethod(nameof(Leave), All));
 		foreach (var op in il.Body.Instructions.ToArray()) {
 			if (op.Operand is not MethodReference call ||
-				!(call.DeclaringType.FullName == typeof(Collision).FullName && Routines.Contains(call.Name) ||
-				call.DeclaringType.FullName == typeof(Player).FullName && PlayerRoutines.Contains(call.Name))) continue;
+				!(call.DeclaringType?.FullName == typeof(Collision).FullName && Routines.Contains(call.Name) ||
+				call.DeclaringType?.FullName == typeof(Player).FullName && PlayerRoutines.Contains(call.Name))) continue;
 			cursor.Goto(op, MoveType.AfterLabel);
 			cursor.Emit(OpCodes.Call, enter);
 			cursor.Goto(op, MoveType.After);
@@ -114,7 +114,7 @@ internal sealed class PredictedPlayerCollision : ModSystem
 	private static void PatchReads(ILContext il)
 	{
 		foreach (var op in il.Body.Instructions) {
-			if (op.Operand is not MethodReference call || call.DeclaringType.FullName != typeof(Tile).FullName ||
+			if (op.Operand is not MethodReference call || call.DeclaringType?.FullName != typeof(Tile).FullName ||
 				call.Parameters.Count != 0 || !Getters.TryGetValue(call.Name, out string name)) continue;
 			if (call.ReturnType.IsByReference) {
 				var expected = call.Name switch { "get_type" or "get_TileType" => OpCodes.Ldind_U2, "get_liquid" => OpCodes.Ldind_U1, _ => OpCodes.Ldind_I2 };

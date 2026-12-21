@@ -781,11 +781,11 @@ public sealed partial class CellWorld
 	/// (<see cref="MarkForced"/>): the exchange with the host's liquid, which Noita has no counterpart of.
 	/// A host carrier replaced in place also omits the local wake, while publishing the new material as usual.
 	/// </summary>
-	internal bool Set(int x, int y, ushort mat, bool overwriteSolids, bool marks, bool wake = true, bool inPlace = false)
-		=> SetFromFactory(x, y, mat, ref FactoryRandom, overwriteSolids, marks, wake, inPlace);
+	internal bool Set(int x, int y, ushort mat, bool overwriteSolids, bool marks, bool wake = true, bool inPlace = false, bool allowTextureHoles = false)
+		=> SetFromFactory(x, y, mat, ref FactoryRandom, overwriteSolids, marks, wake, inPlace, allowTextureHoles: allowTextureHoles);
 
 	private bool SetFromFactory(int x, int y, ushort mat, ref uint state, bool overwriteSolids = false, bool marks = true,
-		bool wake = true, bool inPlace = false, CellBirth? prepared = null)
+		bool wake = true, bool inPlace = false, CellBirth? prepared = null, bool allowTextureHoles = false)
 	{
 		_host.MatterChangedAt(x);
 		if (!InBounds(x, y))
@@ -799,7 +799,7 @@ public sealed partial class CellWorld
 		ushort old = c.ReadMaterial(i);
 		// Cell placement marks a removal only when there was a cell to remove.
 		if (old == 0 && mat == 0) return true;
-		bool hole = !inPlace && mat != 0 && Rules != null && !Rules.TextureAllowsCreation(mat, x, y);
+		bool hole = !inPlace && !allowTextureHoles && mat != 0 && Rules != null && !Rules.TextureAllowsCreation(mat, x, y);
 		if (hole) {
 			if (old == 0)
 				return false;
@@ -895,7 +895,7 @@ public sealed partial class CellWorld
 		var motion = LiquidDefinitionMotion(from, to, fall, c.VerticalSpeedBits(i));
 		InitCell(c, i, to, new((uint)Frame, life, 0));
 		c.SetCharge(i, charge);
-		c.Flags[i] = LiquidDefinitionFlags(to, flags);
+		c.Flags[i] = LiquidDefinitionFlags(to, flags, motion.Fall);
 		c.Born[i] = (uint)Frame;
 		c.Life[i] = life;
 		c.Heat[i] = heat;
@@ -913,24 +913,24 @@ public sealed partial class CellWorld
 			RetireGroundSprite(new GroundSpriteAt(cell.X, cell.Y, sprite));
 		return cell with {
 			Mat = to, Born = (uint)Frame, Fall = motion.Fall, VerticalSpeedBits = motion.SpeedBits,
-			Flags = LiquidDefinitionFlags(to, cell.Flags), Origin = (uint)(ushort)cell.X | (uint)(ushort)cell.Y << 16,
+			Flags = LiquidDefinitionFlags(to, cell.Flags, motion.Fall), Origin = (uint)(ushort)cell.X | (uint)(ushort)cell.Y << 16,
 			Damage = 0, Made = 0, Stain = 0, Fragment = default, GroundSprite = null,
 			NaturalBoxHeat = false, TerminalBoxHeat = false,
 			CastSource = CellCastSource.Join(cell.CastSource, CellCastOrigin.Current),
 		};
 	}
 
-	private byte LiquidDefinitionFlags(ushort to, byte previous)
+	private byte LiquidDefinitionFlags(ushort to, byte previous, byte fall)
 	{
-		int carried = CellChunk.Burning | (M.KeepsPausedFall(to) ? CellChunk.FallPaused : 0);
+		int carried = CellChunk.Burning | (fall != 0 && M.KeepsPausedFall(to) ? CellChunk.FallPaused : 0);
 		return (byte)(((previous | CellOrigin.Flags) & CellChunk.EnemyMatter) | (previous & carried));
 	}
 
 	private (byte Fall, uint SpeedBits) LiquidDefinitionMotion(ushort from, ushort to, byte fall, uint oldBits)
 	{
-		float exact = BitConverter.UInt32BitsToSingle(oldBits);
-		float speed = exact > 0 ? exact : M.SpeedFromFall(from, fall);
-		byte rebound = M.ReboundFall(from, to, fall, speed, exact > 0);
+		bool hasExact = CellChunk.ValidExplicitVerticalSpeed(oldBits);
+		float speed = hasExact ? BitConverter.UInt32BitsToSingle(oldBits) : M.SpeedFromFall(from, fall);
+		byte rebound = M.ReboundFall(from, to, fall, speed, hasExact);
 		if (speed > 0 && rebound == 0) rebound = 1;
 		uint bits = speed > 0 && speed != M.SpeedFromFall(to, rebound) ? BitConverter.SingleToUInt32Bits(speed) : 0;
 		return (rebound, bits);
@@ -1851,18 +1851,21 @@ public sealed partial class CellWorld
 				c.SetStain(i, 0);
 			}
 			bool keepsPausedFall = M.KeepsPausedFall(m);
+			bool turns = !keepsPausedFall && (flags[i] & CellChunk.Wandered) != 0;
+			byte appliedFall = turns ? (byte)0 : fall[i];
 			c.Flags[i] = (byte)(flags[i] & (CellChunk.Burning | CellChunk.SeaFlash | CellChunk.Stuck | CellChunk.Loose |
-				(keepsPausedFall ? CellChunk.FallPaused : 0)));
+				(keepsPausedFall && appliedFall != 0 ? CellChunk.FallPaused : 0)));
 			c.Heat[i] = heat[i];
 			if (M.Kind[m] == CellKind.Fire && !cellPhase.IsEmpty)
 				c.Born[i] = unchecked((uint)Frame - (uint)Math.Min(CellFireColors.LastAge, Math.Max(0, (int)Math.Min((uint)CellFireColors.LastAge + 1, cellPhase[i]) - 1) + lateFireAge));
 			if (M.Kind[m] == CellKind.Gas && M.Lifetime[m] > 0 && !cellPhase.IsEmpty)
 				c.Life[i] = (ushort)Math.Min(ushort.MaxValue, cellPhase[i]); // Counts actual moves, never elapsed capture frames.
 			if (M.UsesBirthFrame[m] && !cellPhase.IsEmpty) c.Born[i] = cellPhase[i];
-			bool turns = !keepsPausedFall && (flags[i] & CellChunk.Wandered) != 0;
-			c.Fall[i] = turns ? (byte)0 : fall[i];
-			if (c.VerticalSpeeds != null || !verticalSpeeds.IsEmpty)
-				c.SetVerticalSpeedBits(i, verticalSpeeds.IsEmpty ? 0 : verticalSpeeds[i]);
+			c.Fall[i] = appliedFall;
+			if (c.VerticalSpeeds != null || !verticalSpeeds.IsEmpty) {
+				uint bits = appliedFall != 0 && !verticalSpeeds.IsEmpty && CellChunk.ValidExplicitVerticalSpeed(verticalSpeeds[i]) ? verticalSpeeds[i] : 0;
+				c.SetVerticalSpeedBits(i, bits);
+			}
 			c.Vx[i] = vx[i];
 			c.Rest[i] = (flags[i] & CellChunk.SeaFlash) != 0 ? (byte)(rest[i] & 63) : rest[i];
 			if ((c.Flags[i] & CellChunk.SeaFlash) != 0)

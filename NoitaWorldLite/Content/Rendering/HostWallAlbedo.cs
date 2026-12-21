@@ -129,7 +129,7 @@ internal sealed partial class HostWallAlbedo
 		var outline = il.Method.Module.ImportReference(typeof(HostWallAlbedo).GetMethod(nameof(DrawOutline), PrivateStatic));
 		for (int edge = 0; edge < 4; edge++) {
 			if (!cursor.TryGotoNext(MoveType.After, op => op.OpCode == OpCodes.Ldsfld && op.Operand is FieldReference field &&
-				field.Name == nameof(TextureAssets.WallOutline) && field.DeclaringType.FullName == typeof(TextureAssets).FullName) ||
+				field.Name == nameof(TextureAssets.WallOutline) && field.DeclaringType?.FullName == typeof(TextureAssets).FullName) ||
 				!cursor.TryGotoNext(MoveType.After, IsSpriteDraw) || !Matches((MethodReference)cursor.Prev.Operand, outline))
 				throw new InvalidOperationException("Unexpected Terraria wall outline submission.");
 			cursor.Prev.OpCode = OpCodes.Call;
@@ -141,7 +141,7 @@ internal sealed partial class HostWallAlbedo
 		{
 			var method = il.Method.Module.ImportReference(typeof(HostWallAlbedo).GetMethod(replacement, PrivateStatic));
 			var calls = il.Body.Instructions.Where(op => (op.OpCode == OpCodes.Call || op.OpCode == OpCodes.Callvirt)
-				&& op.Operand is MethodReference call && call.DeclaringType.FullName == owner.FullName && call.Name == name).ToArray();
+				&& op.Operand is MethodReference call && call.DeclaringType?.FullName == owner.FullName && call.Name == name).ToArray();
 			if (calls.Length != expected || calls.Any(op => !Matches((MethodReference)op.Operand, method)))
 				throw new InvalidOperationException($"Unexpected Terraria wall call to {name}.");
 			foreach (var call in calls) {
@@ -189,7 +189,7 @@ internal sealed partial class HostWallAlbedo
 		var parameters = replacement.Parameters;
 		int receiver = call.HasThis ? 1 : 0;
 		if (parameters.Count != call.Parameters.Count + receiver ||
-			(receiver != 0 && parameters[0].ParameterType.FullName != call.DeclaringType.FullName))
+			(receiver != 0 && parameters[0].ParameterType.FullName != call.DeclaringType?.FullName))
 			return false;
 		for (int i = 0; i < call.Parameters.Count; i++)
 			if (call.Parameters[i].ParameterType.FullName != parameters[i + receiver].ParameterType.FullName)

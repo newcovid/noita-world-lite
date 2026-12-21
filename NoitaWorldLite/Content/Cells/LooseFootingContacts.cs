@@ -146,17 +146,20 @@ public static class LooseFootingContacts
 	}
 
 	/// <summary>
-	/// Substeps fast character or mount motion (more than 2 Noita cells per tick, e.g. sprinting mounts or rapid drops)
-	/// against loose matter so high-speed movement cannot tunnel through thin powder crusts or trigger buried-body skips.
-	/// Ordinary slow walking and teleports take the single-step <see cref="Resolve"/> path unchanged.
+	/// Substeps fast character or mount motion (more than 1 Noita cell per tick, e.g. jumping, flying mounts, sprinting
+	/// mounts, or rapid drops) against loose matter so high-speed movement cannot tunnel through thin powder crusts,
+	/// phase upward through ceilings, or trigger buried-body skips. Ordinary slow walking and teleports take the
+	/// single-step <see cref="Resolve"/> path unchanged.
 	/// </summary>
 	public static bool ResolveSwept(CellWorld w, Vector2 prevPos, ref Vector2 pos, ref Vector2 vel, int width, int height,
 		out bool stands, Func<int, int, CellWorld> viewAt = null)
 	{
+		const int c = WorldScale.WorldPixelsPerNoitaPixel;
+		const float stepLimit = c;
 		Vector2 delta = pos - prevPos;
 		if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y) ||
 			delta.LengthSquared() > 128f * 128f ||
-			(MathF.Abs(delta.X) <= 8f && MathF.Abs(delta.Y) <= 8f))
+			(MathF.Abs(delta.X) <= stepLimit && MathF.Abs(delta.Y) <= stepLimit))
 			return Resolve(w, ref pos, ref vel, width, height, out stands, viewAt);
 
 		// Terraria's StepUp/slope climbing can raise pos.Y while vel.Y >= 0; sweep horizontally at the raised height
@@ -164,10 +167,9 @@ public static class LooseFootingContacts
 		bool steppedUp = vel.Y >= 0f && delta.Y < 0f;
 		Vector2 start = steppedUp ? new Vector2(prevPos.X, pos.Y) : prevPos;
 		Vector2 sweepDelta = pos - start;
-		if (MathF.Abs(sweepDelta.X) <= 8f && MathF.Abs(sweepDelta.Y) <= 8f)
+		if (MathF.Abs(sweepDelta.X) <= stepLimit && MathF.Abs(sweepDelta.Y) <= stepLimit)
 			return Resolve(w, ref pos, ref vel, width, height, out stands, viewAt);
 
-		const int c = WorldScale.WorldPixelsPerNoitaPixel;
 		int minX = (int)Math.Floor(MathF.Min(start.X, pos.X) / c);
 		int maxX = (int)Math.Floor((MathF.Max(start.X, pos.X) + width - 1) / c);
 		int minY = (int)Math.Floor(MathF.Min(start.Y, pos.Y) / c);
@@ -177,7 +179,7 @@ public static class LooseFootingContacts
 			return false;
 		}
 
-		int steps = Math.Clamp((int)MathF.Ceiling(MathF.Max(MathF.Abs(sweepDelta.X), MathF.Abs(sweepDelta.Y)) / 8f), 2, 16);
+		int steps = Math.Clamp((int)MathF.Ceiling(MathF.Max(MathF.Abs(sweepDelta.X), MathF.Abs(sweepDelta.Y)) / stepLimit), 2, 32);
 		float stepX = sweepDelta.X / steps, stepY = sweepDelta.Y / steps;
 		Vector2 cur = start;
 		bool blockedX = false, blockedY = false, anyMoved = false;
@@ -284,13 +286,31 @@ public sealed class LooseFootingProjectiles : ModSystem
 	public override void Load()
 	{
 		On_Projectile.HandleMovement += HandleProjectileMovement;
+		On_Projectile.Kill += SuspendDuringKill;
 		On_Collision.TileCollision += CollideProjectileWithMatter;
 	}
 
 	public override void Unload()
 	{
 		On_Projectile.HandleMovement -= HandleProjectileMovement;
+		On_Projectile.Kill -= SuspendDuringKill;
 		On_Collision.TileCollision -= CollideProjectileWithMatter;
+	}
+
+	private static void SuspendDuringKill(On_Projectile.orig_Kill orig, Projectile projectile)
+	{
+		if (!t_active.HasValue) {
+			orig(projectile);
+			return;
+		}
+		Scope? previous = t_active;
+		t_active = null;
+		try {
+			orig(projectile);
+		}
+		finally {
+			t_active = previous;
+		}
 	}
 
 	internal static bool ShouldCollideWithMatter(Projectile projectile) =>
@@ -336,6 +356,12 @@ public sealed class LooseFootingProjectiles : ModSystem
 	{
 		Vector2 allowed = orig(position, velocity, width, height, fallThrough, fall2, gravDir);
 		if (t_active is not { Projectile: { active: true, tileCollide: true } } scope)
+			return allowed;
+		Projectile p = scope.Projectile;
+		float maxDx = MathF.Max(p.width, width) + MathF.Abs(p.velocity.X) + 64f;
+		float maxDy = MathF.Max(p.height, height) + MathF.Abs(p.velocity.Y) + 64f;
+		if (MathF.Abs((position.X + width * 0.5f) - p.Center.X) > maxDx ||
+			MathF.Abs((position.Y + height * 0.5f) - p.Center.Y) > maxDy)
 			return allowed;
 		if (LooseFooting.CollideProjectileBox(scope.World, position.X, position.Y, width, height,
 			allowed.X, allowed.Y, out float outVx, out float outVy, scope.ViewAt))

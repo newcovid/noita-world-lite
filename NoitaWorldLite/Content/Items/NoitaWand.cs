@@ -641,6 +641,8 @@ public sealed class WandPlayer : ModPlayer
 				CastPredictionBridge.InvalidateHeld(heldPeer, previousId);
 		}
 		held?.State.MarkDirty();
+		if (heldId != Guid.Empty && Main.netMode == NetmodeID.Server && NetworkSession.Peers.TryGetValue(Player.whoAmI, out var newPeer))
+			CastPredictionBridge.InvalidateHeld(newPeer, heldId);
 	}
 
 	public override bool PreItemCheck()
@@ -702,7 +704,7 @@ public sealed class WandPlayer : ModPlayer
 	public override void UpdateDead()
 	{
 		HeldAudio.Stop();
-		_lastHeldWandId = Guid.Empty;
+		ObserveHeldWandSwitch(null);
 	}
 
 	private WandRechargeWindow BeforeCharge(NoitaWand held)

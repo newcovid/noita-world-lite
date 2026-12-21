@@ -113,7 +113,7 @@ public sealed class MagicStoragePotionSelection : ModSystem
 
 	private static bool Calls(Instruction instruction, string owner, string name, int count) =>
 		instruction.OpCode == OpCodes.Call && instruction.Operand is MethodReference call &&
-		call.DeclaringType.FullName == owner && call.Name == name && call.Parameters.Count == count;
+		call.DeclaringType?.FullName == owner && call.Name == name && call.Parameters.Count == count;
 
 	private static void PatchDeposit(ILContext il, Func<Item, bool> original, PotionMagicStorageCustody custody)
 	{
@@ -133,7 +133,7 @@ public sealed class MagicStoragePotionSelection : ModSystem
 	private static void PatchShiftDeposit(ILContext il, PotionMagicStorageCustody custody)
 	{
 		Instruction call = il.Body.Instructions.Single(instruction => instruction.OpCode == OpCodes.Callvirt &&
-			instruction.Operand is MethodReference method && method.DeclaringType.FullName == "MagicStorage.Components.TEStorageHeart" &&
+			instruction.Operand is MethodReference method && method.DeclaringType?.FullName == "MagicStorage.Components.TEStorageHeart" &&
 			method.Name == "TryDeposit" && method.Parameters.Count == 1);
 		var cursor = new ILCursor(il);
 		cursor.Goto(call.Next, MoveType.Before);

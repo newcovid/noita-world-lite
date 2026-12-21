@@ -64,7 +64,7 @@ public sealed class CollectionVisualCompatibility : ModSystem
 		// foregrounds use only the low 32 bits in 0.6.6.5. Include Lite's drawn foreground
 		// before the stamp is saved and compared, including when the host tile is already air.
 		var state = context.Instrs.Single(op => op.OpCode == OpCodes.Call && op.Operand is MethodReference method &&
-			method.Name == "GetStateFromWorld" && method.DeclaringType.FullName == "HighFPSSupport.Optimizations.SolidTileOptimization/MotionMap");
+			method.Name == "GetStateFromWorld" && method.DeclaringType?.FullName == "HighFPSSupport.Optimizations.SolidTileOptimization/MotionMap");
 		if (state.Next.OpCode != OpCodes.Dup || !state.Previous.MatchLdloc(out int y) || !state.Previous.Previous.MatchLdloc(out int x))
 			throw new InvalidOperationException("Unexpected High FPS Support solid tile state comparison.");
 		var cursor = new ILCursor(context);
@@ -86,7 +86,7 @@ public sealed class CollectionVisualCompatibility : ModSystem
 	private static void PatchBlackTileOptimization(ILContext context)
 	{
 		var config = context.Instrs.Single(op => op.OpCode == OpCodes.Call &&
-			op.Operand is Mono.Cecil.MethodReference getter && getter.DeclaringType.FullName == "HighFPSSupport.Config" &&
+			op.Operand is Mono.Cecil.MethodReference getter && getter.DeclaringType?.FullName == "HighFPSSupport.Config" &&
 			getter.Name == "get_BlackTileOptimization" && getter.ReturnType.MetadataType == Mono.Cecil.MetadataType.Boolean);
 		var cursor = new ILCursor(context);
 		cursor.Goto(config, MoveType.After);

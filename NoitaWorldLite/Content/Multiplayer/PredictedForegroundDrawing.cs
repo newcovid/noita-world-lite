@@ -39,7 +39,7 @@ internal sealed class PredictedForegroundDrawing : ModSystem
 	{
 		var layer = il.Body.Instructions.First(i => i.Operand is MethodReference m && m.Name == "IsTileDrawLayerSolid");
 		var active = layer.Previous;
-		while (active != null && !(active.Operand is MethodReference m && m.DeclaringType.FullName == typeof(Tile).FullName && m.Name == "active"))
+		while (active != null && !(active.Operand is MethodReference m && m.DeclaringType?.FullName == typeof(Tile).FullName && m.Name == "active"))
 			active = active.Previous;
 		if (active == null) throw new InvalidOperationException("Terraria tile drawing foreground dispatch changed");
 		var cursor = new ILCursor(il);

@@ -452,6 +452,12 @@ internal static class CastPredictionBridge
 			state.Held = Guid.Empty;
 	}
 
+	internal static void InvalidateAnyHeld(NetworkPeer peer)
+	{
+		if (peer != null && Peers.TryGetValue(peer, out var state))
+			state.Held = Guid.Empty;
+	}
+
 	internal static void RequestCheckpoint(Guid wand)
 	{
 		if (!NetworkSession.Ready || wand == Guid.Empty) return;

@@ -98,12 +98,13 @@ public static class LooseFooting
 
 		for (int s = 0; s < steps; s++) {
 			if (!hitX && stepX != 0f) {
+				BoxRange(curX, width, out int prevX0, out int prevX1);
 				float nextX = curX + stepX;
 				BoxRange(nextX, width, out int x0, out int x1);
 				BoxRange(curY, height, out int y0, out int y1);
 				int hitCol = int.MinValue;
 				if (stepX > 0f) {
-					for (int cx = x0; cx <= x1 && hitCol == int.MinValue; cx++)
+					for (int cx = prevX1 + 1; cx <= x1 && hitCol == int.MinValue; cx++)
 						for (int cy = y0; cy <= y1; cy++)
 							if (ProjectileSolid(w, cx, cy, viewAt)) { hitCol = cx; break; }
 					if (hitCol != int.MinValue) {
@@ -113,7 +114,7 @@ public static class LooseFooting
 					else curX = nextX;
 				}
 				else {
-					for (int cx = x1; cx >= x0 && hitCol == int.MinValue; cx--)
+					for (int cx = prevX0 - 1; cx >= x0 && hitCol == int.MinValue; cx--)
 						for (int cy = y0; cy <= y1; cy++)
 							if (ProjectileSolid(w, cx, cy, viewAt)) { hitCol = cx; break; }
 					if (hitCol != int.MinValue) {
@@ -124,12 +125,13 @@ public static class LooseFooting
 				}
 			}
 			if (!hitY && stepY != 0f) {
+				BoxRange(curY, height, out int prevY0, out int prevY1);
 				float nextY = curY + stepY;
 				BoxRange(curX, width, out int x0, out int x1);
 				BoxRange(nextY, height, out int y0, out int y1);
 				int hitRow = int.MinValue;
 				if (stepY > 0f) {
-					for (int cy = y0; cy <= y1 && hitRow == int.MinValue; cy++)
+					for (int cy = prevY1 + 1; cy <= y1 && hitRow == int.MinValue; cy++)
 						for (int cx = x0; cx <= x1; cx++)
 							if (ProjectileSolid(w, cx, cy, viewAt)) { hitRow = cy; break; }
 					if (hitRow != int.MinValue) {
@@ -139,7 +141,7 @@ public static class LooseFooting
 					else curY = nextY;
 				}
 				else {
-					for (int cy = y1; cy >= y0 && hitRow == int.MinValue; cy--)
+					for (int cy = prevY0 - 1; cy >= y0 && hitRow == int.MinValue; cy--)
 						for (int cx = x0; cx <= x1; cx++)
 							if (ProjectileSolid(w, cx, cy, viewAt)) { hitRow = cy; break; }
 					if (hitRow != int.MinValue) {

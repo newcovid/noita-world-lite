@@ -119,9 +119,9 @@ public sealed partial class ReplicationTraffic
 		int patched = 0;
 		foreach (var op in il.Body.Instructions) {
 			if (op.OpCode != OpCodes.Callvirt || op.Operand is not MethodReference call ||
-				call.DeclaringType.FullName != typeof(ISocket).FullName || call.Name != nameof(ISocket.AsyncSend) ||
+				call.DeclaringType?.FullName != typeof(ISocket).FullName || call.Name != nameof(ISocket.AsyncSend) ||
 				op.Previous?.Previous?.Previous?.Operand is not MethodReference callback ||
-				callback.DeclaringType.FullName != typeof(RemoteClient).FullName || callback.Name != nameof(RemoteClient.ServerWriteCallBack)) continue;
+				callback.DeclaringType?.FullName != typeof(RemoteClient).FullName || callback.Name != nameof(RemoteClient.ServerWriteCallBack)) continue;
 			op.OpCode = OpCodes.Call; op.Operand = replacement; patched++;
 		}
 		if (patched == 0) throw new InvalidOperationException("native server socket writes unavailable");

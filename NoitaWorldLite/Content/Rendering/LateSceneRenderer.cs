@@ -70,7 +70,7 @@ internal static class LateSceneRenderer
 	}
 
 	private static bool Calls(Instruction i, string type, string name) =>
-		i?.Operand is MethodReference m && m.DeclaringType.FullName == type && m.Name == name;
+		i?.Operand is MethodReference m && m.DeclaringType?.FullName == type && m.Name == name;
 
 	private static void Insert(ILContext il)
 	{
@@ -81,7 +81,7 @@ internal static class LateSceneRenderer
 			if (i.OpCode == OpCodes.Ldarg_1 && Calls(i.Next, typeof(GraphicsDevice).FullName, "SetRenderTarget"))
 				targets.Add(i);
 			if (i.OpCode == OpCodes.Ldarg_0 && i.Next?.Operand is FieldReference { Name: "OnPostDraw" } field &&
-				field.DeclaringType.FullName == typeof(FilterManager).FullName && i.Next.Next?.OpCode.FlowControl == FlowControl.Cond_Branch)
+				field.DeclaringType?.FullName == typeof(FilterManager).FullName && i.Next.Next?.OpCode.FlowControl == FlowControl.Cond_Branch)
 				events.Add(i);
 		}
 		// MonoMod clones instance methods into static methods with an explicit first self parameter.

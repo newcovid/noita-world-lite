@@ -89,8 +89,8 @@ internal sealed class MagicStoragePotionQueue : IDisposable
 	private void PatchDequeue(ILContext il)
 	{
 		var call = il.Body.Instructions.Single(instruction => instruction.Operand is MethodReference method &&
-			method.Name == "TryDequeue" && method.DeclaringType.FullName.StartsWith(
-				"System.Collections.Concurrent.ConcurrentQueue", StringComparison.Ordinal));
+			method.Name == "TryDequeue" && method.DeclaringType?.FullName?.StartsWith(
+				"System.Collections.Concurrent.ConcurrentQueue", StringComparison.Ordinal) == true);
 		Instruction branch = call.Next;
 		Instruction next = branch.Operand is ILLabel label ? label.Target : branch.Operand as Instruction;
 		if ((branch.OpCode != OpCodes.Brfalse && branch.OpCode != OpCodes.Brfalse_S) || next == null ||
@@ -113,7 +113,7 @@ internal sealed class MagicStoragePotionQueue : IDisposable
 	private void PatchClientBatch(ILContext il)
 	{
 		var nativeDeposit = il.Body.Instructions.Single(instruction => instruction.OpCode == OpCodes.Call &&
-			instruction.Operand is MethodReference method && method.DeclaringType.FullName == "MagicStorage.Components.TEStorageHeart" &&
+			instruction.Operand is MethodReference method && method.DeclaringType?.FullName == "MagicStorage.Components.TEStorageHeart" &&
 			method.Name == "DepositItem" && method.Parameters.Count == 1);
 		var originalListLoads = il.Body.Instructions.Where(instruction => instruction.MatchLdarg(1)).ToArray();
 		if (originalListLoads.Length == 0) throw new InvalidDataException("The native deposit list has no argument loads.");

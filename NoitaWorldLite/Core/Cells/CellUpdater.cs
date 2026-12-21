@@ -1350,9 +1350,10 @@ internal struct CellUpdater
 				int side = (c.Flags[i] & CellChunk.Stuck) != 0 ? Math.Sign(c.Vx[i]) : 0;
 				// The native pass releases a cell and ends this visit. With support it can also drop into an empty cell below.
 				if (!Supports(x + side, side == 0 ? y - 1 : y) || R101() < _m.Sticks[m] && IsVacant(x, y + 1)) {
-					c.Flags[i] = (byte)(c.Flags[i] & ~CellChunk.Stuck | (_m.Static[m] ? CellChunk.Loose : 0));
+					c.Flags[i] = (byte)((c.Flags[i] & ~(CellChunk.Stuck | CellChunk.FallPaused)) | (_m.Static[m] ? CellChunk.Loose : 0));
 					c.Vx[i] = 0;
 					c.Fall[i] = 0;
+					c.SetVerticalSpeedBits(i, 0);
 					c.Rest[i] = 0;
 					Touch(x, y);
 					return;
