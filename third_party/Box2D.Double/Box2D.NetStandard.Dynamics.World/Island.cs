@@ -10,19 +10,19 @@ namespace Box2D.NetStandard.Dynamics.World;
 
 public class Island
 {
-	internal readonly int m_bodyCapacity;
+	internal int m_bodyCapacity;
 
-	internal readonly int m_contactCapacity;
+	internal int m_contactCapacity;
 
-	private readonly Contact[] m_contacts;
+	private Contact[] m_contacts;
 
-	private readonly Joint[] m_joints;
+	private Joint[] m_joints;
 
-	private readonly ContactListener m_listener;
+	private ContactListener m_listener;
 
-	private readonly Position[] m_positions;
+	private Position[] m_positions;
 
-	private readonly Velocity[] m_velocities;
+	private Velocity[] m_velocities;
 
 	internal Body[] m_bodies;
 
@@ -35,6 +35,26 @@ public class Island
 	private readonly ContactImpulse _reportImpulse = new ContactImpulse();
 	internal int JointCapacity => m_joints.Length;
 	internal bool HasListener(ContactListener listener) => ReferenceEquals(m_listener, listener);
+	internal void SetListener(ContactListener listener) => m_listener = listener;
+	internal void EnsureCapacity(int bodyCapacity, int contactCapacity, int jointCapacity)
+	{
+		if (bodyCapacity > m_bodyCapacity)
+		{
+			m_bodyCapacity = bodyCapacity;
+			m_bodies = new Body[bodyCapacity];
+			m_velocities = new Velocity[bodyCapacity];
+			m_positions = new Position[bodyCapacity];
+		}
+		if (contactCapacity > m_contactCapacity)
+		{
+			m_contactCapacity = contactCapacity;
+			m_contacts = new Contact[contactCapacity];
+		}
+		if (jointCapacity > m_joints.Length)
+		{
+			m_joints = new Joint[jointCapacity];
+		}
+	}
 	private ContactSolver Solver(ContactSolverDef def)
 	{
 		if (_solver == null) _solver = new ContactSolver(def);
@@ -97,6 +117,7 @@ public class Island
 		def.step = step;
 		def.contacts = m_contacts;
 		def.count = m_contactCount;
+		def.bodyCount = m_bodyCount;
 		def.positions = m_positions;
 		def.velocities = m_velocities;
 		ContactSolver contactSolver = Solver(def);
@@ -214,17 +235,25 @@ public class Island
 		{
 			contacts = m_contacts,
 			count = m_contactCount,
+			bodyCount = m_bodyCount,
 			step = subStep,
 			positions = m_positions,
 			velocities = m_velocities
 		});
-		for (int j = 0; j < subStep.positionIterations; j++)
-		{
-			if (contactSolver.SolveTOIPositionConstraints(toiIndexA, toiIndexB))
-			{
-				break;
-			}
-		}
+		Body toiBodyA = m_bodies[toiIndexA];
+		Body toiBodyB = m_bodies[toiIndexB];
+		contactSolver.SolveTOIPositionLoop(
+			toiIndexA,
+			toiIndexB,
+			toiBodyA.m_invMass != 0.0 || toiBodyA.m_invI != 0.0,
+			toiBodyB.m_invMass != 0.0 || toiBodyB.m_invI != 0.0,
+			toiBodyA.m_invMass,
+			toiBodyA.m_invI,
+			in toiBodyA.m_sweep.localCenter,
+			toiBodyB.m_invMass,
+			toiBodyB.m_invI,
+			in toiBodyB.m_sweep.localCenter,
+			subStep.positionIterations);
 		m_bodies[toiIndexA].m_sweep.c0 = m_positions[toiIndexA].c;
 		m_bodies[toiIndexA].m_sweep.a0 = m_positions[toiIndexA].a;
 		m_bodies[toiIndexB].m_sweep.c0 = m_positions[toiIndexB].c;
@@ -290,15 +319,16 @@ public class Island
 
 	public void Report(ContactVelocityConstraint[] constraints)
 	{
-		if (m_listener == null)
+		if (m_listener == null || !m_listener.WantsPostSolve)
 		{
 			return;
 		}
+		bool markRetained = !m_listener.TransientManifold;
 		ContactImpulse impulse = _reportImpulse;
 		for (int i = 0; i < m_contactCount; i++)
 		{
 			Contact contact = m_contacts[i];
-			ContactVelocityConstraint contactVelocityConstraint = constraints[i];
+			ref ContactVelocityConstraint contactVelocityConstraint = ref constraints[i];
 			int pointCount = contactVelocityConstraint.pointCount;
 			for (int j = 0; j < pointCount; j++)
 			{
@@ -309,6 +339,10 @@ public class Island
 			{
 				impulse.normalImpulses[j] = 0.0;
 				impulse.tangentImpulses[j] = 0.0;
+			}
+			if (markRetained)
+			{
+				contact.MarkManifoldRetained();
 			}
 			m_listener.PostSolve(in contact, in impulse);
 		}

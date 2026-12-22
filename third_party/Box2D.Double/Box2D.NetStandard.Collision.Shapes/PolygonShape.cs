@@ -298,6 +298,21 @@ public partial class PolygonShape : Shape
 		massData.I += massData.mass * (Vector2d.Dot(massData.center, massData.center) - Vector2d.Dot(zero, zero));
 	}
 
+	public int VertexCount
+	{
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get
+		{
+			return m_count;
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public Vector2d GetVertexPrecise(int index)
+	{
+		return m_vertices[index];
+	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public Vector2d[] GetVerticesPrecise()
 	{

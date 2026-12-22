@@ -162,7 +162,12 @@ public partial class Body
 			BroadPhase broadPhase = m_world.m_contactManager.m_broadPhase;
 			fixture.CreateProxies(broadPhase, in m_xf);
 		}
+		fixture.m_prev = null;
 		fixture.m_next = m_fixtureList;
+		if (m_fixtureList != null)
+		{
+			m_fixtureList.m_prev = fixture;
+		}
 		m_fixtureList = fixture;
 		m_fixtureCount++;
 		fixture.m_body = this;
@@ -192,42 +197,36 @@ public partial class Body
 		{
 			throw new Box2DException("Cannot destroy fixtures in the middle of Step. Has this been spawned from an event such as a ContactListener callback?");
 		}
-		Fixture fixture2 = m_fixtureList;
-		Fixture fixture3 = null;
-		bool flag = false;
-		while (fixture2 != null)
-		{
-			if (fixture2 == fixture)
-			{
-				if (fixture3 == null)
-				{
-					m_fixtureList = fixture.m_next;
-				}
-				else
-				{
-					fixture3.m_next = fixture.m_next;
-				}
-				flag = true;
-				break;
-			}
-			fixture3 = fixture2;
-			fixture2 = fixture2.m_next;
-		}
-		if (!flag)
+		if (fixture.m_body != this)
 		{
 			throw new ArgumentException("Fixture does not belong to this Body.", "fixture");
 		}
-		double density = fixture.m_density;
-		ContactEdge contactEdge = m_contactList;
-		while (contactEdge != null)
+		if (fixture.m_prev != null)
 		{
-			Contact contact = contactEdge.contact;
-			contactEdge = contactEdge.next;
-			Fixture fixtureA = contact.GetFixtureA();
-			Fixture fixtureB = contact.GetFixtureB();
-			if (fixture == fixtureA || fixture == fixtureB)
+			fixture.m_prev.m_next = fixture.m_next;
+		}
+		else
+		{
+			m_fixtureList = fixture.m_next;
+		}
+		if (fixture.m_next != null)
+		{
+			fixture.m_next.m_prev = fixture.m_prev;
+		}
+		double density = fixture.m_density;
+		if (fixture.m_contactCount > 0)
+		{
+			ContactEdge contactEdge = m_contactList;
+			while (contactEdge != null && fixture.m_contactCount > 0)
 			{
-				m_world.m_contactManager.Destroy(contact);
+				Contact contact = contactEdge.contact;
+				contactEdge = contactEdge.next;
+				Fixture fixtureA = contact.GetFixtureA();
+				Fixture fixtureB = contact.GetFixtureB();
+				if (fixture == fixtureA || fixture == fixtureB)
+				{
+					m_world.m_contactManager.Destroy(contact);
+				}
 			}
 		}
 		if (HasFlag(BodyFlags.Enabled))
@@ -236,6 +235,7 @@ public partial class Body
 			fixture.DestroyProxies(broadPhase);
 		}
 		fixture.m_body = null;
+		fixture.m_prev = null;
 		fixture.m_next = null;
 		m_fixtureCount--;
 		if (density > 0f)
@@ -620,12 +620,15 @@ public partial class Body
 		}
 		m_contactList = null;
 		BroadPhase broadPhase = m_world.m_contactManager.m_broadPhase;
+		bool isDynamic = m_type == BodyType.Dynamic;
 		for (Fixture fixture = m_fixtureList; fixture != null; fixture = fixture.m_next)
 		{
 			int proxyCount = fixture.m_proxyCount;
 			for (int i = 0; i < proxyCount; i++)
 			{
-				broadPhase.TouchProxy(fixture.m_proxies[i].proxyId);
+				int proxyId = fixture.m_proxies[i].proxyId;
+				broadPhase.SetDynamic(proxyId, isDynamic);
+				broadPhase.TouchProxy(proxyId);
 			}
 		}
 	}

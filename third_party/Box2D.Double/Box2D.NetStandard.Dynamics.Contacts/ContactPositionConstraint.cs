@@ -1,9 +1,13 @@
+using System.Runtime.CompilerServices;
 using Box2D.NetStandard.Numerics;
 using Box2D.NetStandard.Collision;
 
 namespace Box2D.NetStandard.Dynamics.Contacts;
 
-internal class ContactPositionConstraint
+[InlineArray(2)]
+internal struct ContactLocalPoints { private Vector2d _first; }
+
+internal struct ContactPositionConstraint
 {
 	internal int indexA;
 
@@ -25,7 +29,7 @@ internal class ContactPositionConstraint
 
 	internal Vector2d localPoint;
 
-	internal Vector2d[] localPoints = new Vector2d[2];
+	internal ContactLocalPoints localPoints;
 
 	internal int pointCount;
 

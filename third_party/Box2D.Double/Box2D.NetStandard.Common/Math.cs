@@ -74,35 +74,42 @@ internal static class Math
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static Vector2d MulT(Matrix3x2d A, Vector2d v)
+	internal static Vector2d Transform(in Vector2d a, in Matrix3x2d m)
 	{
-		Matrex.Invert(in A, out var result);
-		return Vector2d.Transform(v, result);
+		return new Vector2d(a.X * m.M11 + a.Y * m.M21 + m.M31, a.X * m.M12 + a.Y * m.M22 + m.M32);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static Matrix3x2d Mul(Matrix3x2d A, Matrix3x2d B)
+	internal static Vector2d MulT(in Matrix3x2d A, in Vector2d v)
+	{
+		Matrex.Invert(in A, out var result);
+		return Transform(in v, in result);
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal static Matrix3x2d Mul(in Matrix3x2d A, in Matrix3x2d B)
 	{
 		return A * B;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static Matrix3x2d MulT(Matrix3x2d A, Matrix3x2d B)
+	internal static Matrix3x2d MulT(in Matrix3x2d A, in Matrix3x2d B)
 	{
 		Matrex.Invert(in A, out var result);
 		return result * B;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static Vector2d Mul(Transform T, Vector2d v)
+	internal static Vector2d Mul(in Transform T, in Vector2d v)
 	{
-		return T.p + Vector2d.Transform(v, T.q);
+		return T.p + Transform(in v, in T.q);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static Vector2d MulT(Transform T, Vector2d v)
+	internal static Vector2d MulT(in Transform T, in Vector2d v)
 	{
-		return MulT(T.q, v - T.p);
+		Vector2d diff = v - T.p;
+		return MulT(in T.q, in diff);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

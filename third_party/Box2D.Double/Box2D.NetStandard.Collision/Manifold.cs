@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Box2D.NetStandard.Numerics;
 
 namespace Box2D.NetStandard.Collision;
@@ -15,6 +16,21 @@ public class Manifold
 	internal ManifoldPoint[] points = new ManifoldPoint[2];
 
 	internal ManifoldType type;
+
+	public int PointCount
+	{
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get
+		{
+			return pointCount;
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public uint GetPointKey(int index)
+	{
+		return points[index].id.key;
+	}
 
 	internal Manifold()
 	{

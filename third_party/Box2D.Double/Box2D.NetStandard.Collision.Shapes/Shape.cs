@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Box2D.NetStandard.Numerics;
 using Box2D.NetStandard.Common;
 
@@ -6,6 +7,15 @@ namespace Box2D.NetStandard.Collision.Shapes;
 public abstract class Shape
 {
 	internal double m_radius;
+
+	public double RadiusPrecise
+	{
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get
+		{
+			return m_radius;
+		}
+	}
 
 	internal abstract byte ContactMatch { get; }
 

@@ -28,6 +28,14 @@ public partial class Fixture
 
 	internal Fixture m_next;
 
+	internal Fixture m_prev;
+
+	internal int m_contactCount;
+
+	internal Vector2d m_localBoundCenter;
+
+	internal double m_localBoundRadius;
+
 	internal FixtureProxy[] m_proxies;
 
 	internal int m_proxyCount;
@@ -131,9 +139,39 @@ public partial class Fixture
 		m_restitution = def.restitution;
 		m_body = body;
 		m_next = null;
+		m_prev = null;
+		m_contactCount = 0;
 		m_filter = def.filter;
 		Sensor = def.isSensor;
 		Shape = def.shape.Clone();
+		if (Shape is PolygonShape poly)
+		{
+			Vector2d center = poly.m_centroid;
+			double maxDistSq = 0.0;
+			int vc = poly.m_count;
+			for (int vi = 0; vi < vc; vi++)
+			{
+				double d2 = Vector2d.DistanceSquared(center, poly.m_vertices[vi]);
+				if (d2 > maxDistSq) maxDistSq = d2;
+			}
+			m_localBoundCenter = center;
+			m_localBoundRadius = System.Math.Sqrt(maxDistSq) + poly.m_radius;
+		}
+		else if (Shape is CircleShape circle)
+		{
+			m_localBoundCenter = circle.m_p;
+			m_localBoundRadius = circle.m_radius;
+		}
+		else if (Shape is EdgeShape edge)
+		{
+			m_localBoundCenter = 0.5 * (edge.m_vertex1 + edge.m_vertex2);
+			m_localBoundRadius = 0.5 * Vector2d.Distance(edge.m_vertex1, edge.m_vertex2) + edge.m_radius;
+		}
+		else
+		{
+			m_localBoundCenter = default;
+			m_localBoundRadius = double.PositiveInfinity;
+		}
 		int childCount = Shape.GetChildCount();
 		m_proxies = new FixtureProxy[childCount];
 		for (int i = 0; i < childCount; i++)
@@ -146,12 +184,13 @@ public partial class Fixture
 
 	internal void CreateProxies(BroadPhase broadPhase, in Transform xf)
 	{
+		bool isDynamic = m_body != null && m_body.m_type == BodyType.Dynamic;
 		m_proxyCount = Shape.GetChildCount();
 		for (int i = 0; i < m_proxyCount; i++)
 		{
 			FixtureProxy fixtureProxy = m_proxies[i];
 			Shape.ComputeAABB(out fixtureProxy.aabb, in xf, i);
-			fixtureProxy.proxyId = broadPhase.CreateProxy(in fixtureProxy.aabb, fixtureProxy);
+			fixtureProxy.proxyId = broadPhase.CreateProxy(in fixtureProxy.aabb, fixtureProxy, isDynamic);
 			fixtureProxy.fixture = this;
 			fixtureProxy.childIndex = i;
 		}

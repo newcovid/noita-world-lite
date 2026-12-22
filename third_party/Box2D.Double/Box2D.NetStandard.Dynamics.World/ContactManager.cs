@@ -75,6 +75,10 @@ internal class ContactManager
 		Body body2 = fixtureB.Body;
 		if (m_contactListener != null && c.Touching)
 		{
+			if (!m_contactListener.TransientManifold)
+			{
+				c.MarkManifoldRetained();
+			}
 			m_contactListener.EndContact(in c);
 		}
 		if (c.m_prev != null)
@@ -114,7 +118,13 @@ internal class ContactManager
 			body2.m_contactList = c.m_nodeB.next;
 		}
 		m_contactPairs.Remove(new ContactPair(fixtureA, c.ChildIndexA, fixtureB, c.ChildIndexB));
+		fixtureA.m_contactCount--;
+		fixtureB.m_contactCount--;
 		m_contactCount--;
+		if (c.m_toiHeapIndex >= 0 && m_world != null)
+		{
+			m_world.RemoveFromToiHeap(c);
+		}
 		c.m_inWorld = false;
 		Contact.Return(c);
 	}
@@ -236,6 +246,8 @@ internal class ContactManager
 				body.m_contactList.prev = contact.m_nodeB;
 			}
 			body.m_contactList = contact.m_nodeB;
+			fixture.m_contactCount++;
+			fixture2.m_contactCount++;
 			m_contactCount++;
 			if (m_world != null && m_world._inSolveToi)
 			{

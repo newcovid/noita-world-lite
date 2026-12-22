@@ -87,7 +87,7 @@ internal class BroadPhase
 			if (m_queryProxyId != -1)
 			{
 				AABB aabb = m_tree.GetFatAABB(m_queryProxyId);
-				m_tree.Query(ref callback, in aabb);
+				m_tree.Query(ref callback, in aabb, dynamicOnly: !m_tree.IsDynamic(m_queryProxyId));
 			}
 		}
 		for (int j = 0; j < m_pairCount; j++)
@@ -113,9 +113,9 @@ internal class BroadPhase
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal void Query<TCallback>(ref TCallback queryCallback, in AABB aabb) where TCallback : struct, IDynamicTreeQueryCallback
+	internal void Query<TCallback>(ref TCallback queryCallback, in AABB aabb, bool dynamicOnly = false) where TCallback : struct, IDynamicTreeQueryCallback
 	{
-		m_tree.Query(ref queryCallback, in aabb);
+		m_tree.Query(ref queryCallback, in aabb, dynamicOnly);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -136,12 +136,20 @@ internal class BroadPhase
 		m_tree.ShiftOrigin(in newOrigin);
 	}
 
-	public int CreateProxy(in AABB aabb, object userData)
+	public int CreateProxy(in AABB aabb, object userData) => CreateProxy(in aabb, userData, isDynamic: true);
+
+	public int CreateProxy(in AABB aabb, object userData, bool isDynamic)
 	{
-		int num = m_tree.CreateProxy(in aabb, userData);
+		int num = m_tree.CreateProxy(in aabb, userData, isDynamic);
 		m_proxyCount++;
 		BufferMove(num);
 		return num;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal void SetDynamic(int proxyId, bool isDynamic)
+	{
+		m_tree.SetDynamic(proxyId, isDynamic);
 	}
 
 	public void DestroyProxy(int proxyId)

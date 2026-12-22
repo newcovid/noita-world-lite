@@ -75,12 +75,14 @@ public partial struct AABB
 		};
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal AABB Enlarged(double amount)
 	{
 		Vector2d vector = new Vector2d(amount);
 		return new AABB(lowerBound - vector, upperBound + vector);
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal bool Intersects(in AABB other)
 	{
 		if (other.lowerBound.Y <= upperBound.Y && other.upperBound.Y >= lowerBound.Y && other.upperBound.X >= lowerBound.X)

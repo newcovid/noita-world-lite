@@ -2,7 +2,7 @@ using Box2D.NetStandard.Numerics;
 
 namespace Box2D.NetStandard.Dynamics.Contacts;
 
-internal class VelocityConstraintPoint
+internal struct VelocityConstraintPoint
 {
 	internal double normalImpulse;
 

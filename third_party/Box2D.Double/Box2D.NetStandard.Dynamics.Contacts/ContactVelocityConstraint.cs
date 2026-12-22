@@ -1,8 +1,12 @@
+using System.Runtime.CompilerServices;
 using Box2D.NetStandard.Numerics;
 
 namespace Box2D.NetStandard.Dynamics.Contacts;
 
-public class ContactVelocityConstraint
+[InlineArray(2)]
+internal struct VelocityConstraintPoints { private VelocityConstraintPoint _first; }
+
+public struct ContactVelocityConstraint
 {
 	internal int contactIndex;
 
@@ -28,7 +32,7 @@ public class ContactVelocityConstraint
 
 	internal int pointCount;
 
-	internal VelocityConstraintPoint[] points = new VelocityConstraintPoint[2];
+	internal VelocityConstraintPoints points;
 
 	internal double restitution;
 

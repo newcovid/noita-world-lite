@@ -335,12 +335,13 @@ public sealed partial class PhysicsWorld
 		{
 			var e = new TerrainEdge(r.ReadInt16(), r.ReadInt16(), r.ReadInt16(), r.ReadInt16(), r.ReadBoolean(), r.ReadBoolean(), r.ReadByte());
 			var f = fixtures[IslandSolver.Count(r, fixtures.Count - 1)];
-			if (f.Body != body || !t.Edges.TryAdd(e, f))
+			if (f.Body != body || !t.Edges.TryAdd(e, f) || !t.EdgesByFixture.TryAdd(f, e))
 				throw new InvalidDataException("rigid terrain edge");
 		}
 
 		if (!_terrain.TryAdd(key, t))
 			throw new InvalidDataException("duplicate rigid worker");
+		_terrainEdgeCount += t.Edges.Count;
 		_terrainKeyByBody[body] = key;
 		if (t.Pending && !t.InPendingQueue) {
 			t.InPendingQueue = true;

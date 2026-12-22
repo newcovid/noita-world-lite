@@ -12,6 +12,8 @@ public abstract class ContactListener
 
 	internal bool TransientManifold { get; }
 
+	public virtual bool WantsPostSolve => true;
+
 	public abstract void BeginContact(in Contact contact);
 
 	public abstract void EndContact(in Contact contact);

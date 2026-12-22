@@ -16,19 +16,25 @@ public static class Matrex
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static Matrix3x2d CreateRotation(double angle)
 	{
+		if (BitConverter.DoubleToInt64Bits(angle) == 0)
+		{
+			return Matrix3x2d.Identity;
+		}
 		double num = System.Math.Cos(angle);
 		double num2 = System.Math.Sin(angle);
-		Matrix3x2d identity = Matrix3x2d.Identity;
-		identity.M11 = num;
-		identity.M12 = num2;
-		identity.M21 = 0f - num2;
-		identity.M22 = num;
-		return identity;
+		return new Matrix3x2d(num, num2, 0f - num2, num, 0.0, 0.0);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static void Invert(in Matrix3x2d matrix, out Matrix3x2d result)
 	{
+		if (matrix.M11 == 1.0 && matrix.M22 == 1.0 &&
+			BitConverter.DoubleToInt64Bits(matrix.M12) == 0 &&
+			BitConverter.DoubleToInt64Bits(matrix.M21) == 0)
+		{
+			result = Matrix3x2d.Identity;
+			return;
+		}
 		double num = matrix.M11 * matrix.M22 - matrix.M21 * matrix.M12;
 		double num2 = 1f / num;
 		result.M11 = matrix.M22 * num2;

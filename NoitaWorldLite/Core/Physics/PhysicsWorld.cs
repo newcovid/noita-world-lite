@@ -117,17 +117,18 @@ public sealed partial class PhysicsWorld
 
 		/// <summary>The chunk's contour segments (cell coordinates inside the chunk) and their quad fixtures.</summary>
 		public readonly Dictionary<TerrainEdge, Fixture> Edges = new();
+		public readonly Dictionary<Fixture, TerrainEdge> EdgesByFixture = new();
 
 		/// <summary>The chunk's terrain values (<see cref="TerrainValue"/>), row-major: the only input its contours read.</summary>
 		public readonly byte[] Values = new byte[CellChunk.Size * CellChunk.Size];
 	}
 
+	private int _terrainEdgeCount;
+	private readonly FixtureDef _edgeFixtureDef = new();
 	private readonly HashSet<TerrainEdge> _edgeScratch = new();
-	private readonly World.QueryCallback _wake = f => {
-		if (f.Body.Type() == BodyType.Dynamic && !f.Body.IsAwake())
-			f.Body.SetAwake(true);
-		return true;
-	};
+	private readonly HashSet<Body> _wakeSleepers = new();
+	private readonly World.QueryCallback _collectSleepers;
+	private readonly World.QueryCallback _wake;
 	private readonly List<TerrainEdge> _goneScratch = new();
 
 	/// <summary>A tile honours a scan request only when more than this many steps passed since its last scan (frame >
@@ -332,7 +333,7 @@ public sealed partial class PhysicsWorld
 	public bool Owns(Body body) => body != null && _ownedBodySet.Contains(body);
 	public int AwakeCount { get; private set; }
 	public int TerrainChunks => _terrain.Count;
-	public int TerrainEdges => _terrain.Values.Sum(t => t.Edges.Count);
+	public int TerrainEdges => _terrainEdgeCount;
 
 	/// <summary>
 	/// Noita's gravity on rigid bodies, px/s²: a falling crate or brimstone goes 2 px/s faster each frame (vanilla
@@ -344,12 +345,24 @@ public sealed partial class PhysicsWorld
 	public PhysicsWorld(CellWorld cells, float gravityPx = Gravity)
 	{
 		_cells = cells;
+		_collectSleepers = f => {
+			if (f.Body.Type() == BodyType.Dynamic && !f.Body.IsAwake())
+				_wakeSleepers.Add(f.Body);
+			return true;
+		};
+		_wake = f => {
+			if (f.Body.Type() == BodyType.Dynamic && !f.Body.IsAwake()) {
+				f.Body.SetAwake(true);
+				_wakeSleepers.Remove(f.Body);
+			}
+			return true;
+		};
 		B2 = new World(new Vector2(0, gravityPx / PxPerMeter));
 		B2.SetContactListener(new Contacts(this));
 	}
 
-	private readonly Dictionary<Body, float> _contactSpeed = new();
-	private readonly Dictionary<Body, float> _previousContactSpeed = new();
+	private Dictionary<Body, float> _contactSpeed = new();
+	private Dictionary<Body, float> _previousContactSpeed = new();
 
 	/// <summary>
 	/// The relative speed (Noita px/s) at a body's last contact in the last step, before the solver acts on it; 0 when it
@@ -378,6 +391,7 @@ public sealed partial class PhysicsWorld
 
 	private sealed class Contacts(PhysicsWorld world) : ContactListener(transientManifold: true)
 	{
+		public override bool WantsPostSolve => world.HasGroundWatchers;
 		public override void BeginContact(in Contact contact) { }
 		public override void EndContact(in Contact contact) { }
 		public override void PostSolve(in Contact contact, in ContactImpulse impulse) => world.RecordGroundContact(contact);
@@ -963,13 +977,11 @@ public sealed partial class PhysicsWorld
 			if (!contact.IsTouching()) continue;
 			Fixture a = contact.GetFixtureA(), b = contact.GetFixtureB();
 			Fixture other = a.Body == body ? b : a;
-			if (_terrainKeyByBody.TryGetValue(other.Body, out long key) && _terrain.TryGetValue(key, out Terrain t)) {
+			if (_terrainKeyByBody.TryGetValue(other.Body, out long key) && _terrain.TryGetValue(key, out Terrain t) &&
+				t.EdgesByFixture.TryGetValue(other, out TerrainEdge e)) {
 				int cx = (int)(key >> 32), cy = (int)key;
-				foreach (var (e, f) in t.Edges) {
-					if (f != other) continue;
-					var hit = new ContactRead(cx, cy, cx * 64 + e.x0, cy * 64 + e.y0, cx * 64 + e.x1, cy * 64 + e.y1, t.Version, _cells.GetChunk(cx, cy)?.SolidVersion);
-					if (!result.Contains(hit)) result.Add(hit);
-				}
+				var hit = new ContactRead(cx, cy, cx * 64 + e.x0, cy * 64 + e.y0, cx * 64 + e.x1, cy * 64 + e.y1, t.Version, _cells.GetChunk(cx, cy)?.SolidVersion);
+				if (!result.Contains(hit)) result.Add(hit);
 			}
 		}
 		return result;
@@ -1028,8 +1040,7 @@ public sealed partial class PhysicsWorld
 		if (_step % 120 == 0)
 			EvictTerrain();
 		long bytes1 = GC.GetAllocatedBytesForCurrentThread(), t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-		_previousContactSpeed.Clear();
-		foreach (var pair in _contactSpeed) _previousContactSpeed.Add(pair.Key, pair.Value);
+		(_previousContactSpeed, _contactSpeed) = (_contactSpeed, _previousContactSpeed);
 		_contactSpeed.Clear();
 		_touches.Clear();
 		_newContacts.Clear();
@@ -1078,6 +1089,7 @@ public sealed partial class PhysicsWorld
 			if (_evictHeld.Contains(k))
 				continue;
 			if (_terrain.Remove(k, out Terrain removed)) {
+				_terrainEdgeCount -= removed.Edges.Count;
 				_terrainKeyByBody.Remove(removed.Body);
 				B2.DestroyBody(removed.Body);
 			}
@@ -1157,9 +1169,11 @@ public sealed partial class PhysicsWorld
 		for (var ce = t.Body.GetContactList(); ce != null; ce = ce.next)
 			if (ce.contact.IsTouching() && ce.other.Type() == BodyType.Dynamic)
 				ce.other.SetAwake(true);
+		_terrainEdgeCount -= t.Edges.Count;
 		foreach (Fixture f in t.Edges.Values)
 			t.Body.DestroyFixture(f);
 		t.Edges.Clear();
+		t.EdgesByFixture.Clear();
 		Array.Clear(t.Values);
 		t.Changed = false;
 	}
@@ -1289,19 +1303,45 @@ public sealed partial class PhysicsWorld
 			if (!_edgeScratch.Contains(e))
 				_goneScratch.Add(e);
 		foreach (var e in _goneScratch) {
-			t.Body.DestroyFixture(t.Edges[e]);
+			Fixture removed = t.Edges[e];
+			t.Body.DestroyFixture(removed);
 			t.Edges.Remove(e);
+			t.EdgesByFixture.Remove(removed);
+			_terrainEdgeCount--;
 		}
 		// Box2D does not wake a body whose ground fixture goes: wake the dynamic ones at each edge that went
-		int ox = c.CX << CellChunk.Bits, oy = c.CY << CellChunk.Bits;
-		foreach (var e in _goneScratch) {
-			var box = new Box2D.NetStandard.Collision.AABB(ToMeters(ox + Math.Min(e.x0, e.x1) - 2, oy + Math.Min(e.y0, e.y1) - 2),
-				ToMeters(ox + Math.Max(e.x0, e.x1) + 2, oy + Math.Max(e.y0, e.y1) + 2));
-			B2.QueryAABB(_wake, box);
+		if (_goneScratch.Count > 0) {
+			int ox = c.CX << CellChunk.Bits, oy = c.CY << CellChunk.Bits;
+			int ux0 = int.MaxValue, uy0 = int.MaxValue, ux1 = int.MinValue, uy1 = int.MinValue;
+			for (int i = 0; i < _goneScratch.Count; i++) {
+				var e = _goneScratch[i];
+				int ex0 = Math.Min(e.x0, e.x1), ex1 = Math.Max(e.x0, e.x1);
+				int ey0 = Math.Min(e.y0, e.y1), ey1 = Math.Max(e.y0, e.y1);
+				if (ex0 < ux0) ux0 = ex0;
+				if (ey0 < uy0) uy0 = ey0;
+				if (ex1 > ux1) ux1 = ex1;
+				if (ey1 > uy1) uy1 = ey1;
+			}
+			_wakeSleepers.Clear();
+			var unionBox = new Box2D.NetStandard.Collision.AABB(ToMeters(ox + ux0 - 2, oy + uy0 - 2), ToMeters(ox + ux1 + 2, oy + uy1 + 2));
+			B2.QueryDynamicAABB(_collectSleepers, unionBox);
+			if (_wakeSleepers.Count > 0) {
+				for (int i = 0; i < _goneScratch.Count && _wakeSleepers.Count > 0; i++) {
+					var e = _goneScratch[i];
+					var box = new Box2D.NetStandard.Collision.AABB(ToMeters(ox + Math.Min(e.x0, e.x1) - 2, oy + Math.Min(e.y0, e.y1) - 2),
+						ToMeters(ox + Math.Max(e.x0, e.x1) + 2, oy + Math.Max(e.y0, e.y1) + 2));
+					B2.QueryDynamicAABB(_wake, box);
+				}
+				_wakeSleepers.Clear();
+			}
 		}
 		foreach (var e in _edgeScratch)
-			if (!t.Edges.ContainsKey(e))
-				t.Edges[e] = AddEdge(t.Body, e, Surface(t.Material[e.sand ? 2 : 1]));
+			if (!t.Edges.ContainsKey(e)) {
+				Fixture added = AddEdge(t.Body, e, Surface(t.Material[e.sand ? 2 : 1]));
+				t.Edges[e] = added;
+				t.EdgesByFixture[added] = e;
+				_terrainEdgeCount++;
+			}
 	}
 
 	/// <summary>A segment shorter than this (cells) gets the thin quad.</summary>
@@ -1459,6 +1499,8 @@ public sealed partial class PhysicsWorld
 	/// <summary>Static ground's segments (value 1): every segment of every ring, its quad inside the ground.</summary>
 	private void CollectGround(byte[] values, HashSet<TerrainEdge> edges)
 	{
+		if (values.AsSpan().IndexOf((byte)1) < 0)
+			return;
 		TraceRings(values, 1);
 		foreach (var ring in _rings)
 			for (int k = 0; k < ring.Count; k++) {
@@ -1481,9 +1523,11 @@ public sealed partial class PhysicsWorld
 	/// </summary>
 	private bool CollectSand(byte[] values, int ox, int oy, HashSet<TerrainEdge> edges)
 	{
+		if (values.AsSpan().IndexOf((byte)2) < 0)
+			return false;
 		TraceRings(values, 2);
 		if (_rings.Count == 0)
-			return Array.IndexOf(values, (byte)2) >= 0;
+			return true;
 		var one = _sandOne;
 		var polygon = _sandPolygon;
 		for (int rIdx = 0; rIdx < _rings.Count; rIdx++) {
@@ -1558,7 +1602,7 @@ public sealed partial class PhysicsWorld
 			(float)((float)(gy + y - WorldScale.HalfPhysicsViewHeightD) / (float)NativeRateY - nativeY));
 	}
 
-	private static Fixture AddEdge(Body body, TerrainEdge edge, (float friction, float restitution) surface)
+	private Fixture AddEdge(Body body, TerrainEdge edge, (float friction, float restitution) surface)
 	{
 		float lx = edge.x1 - edge.x0, ly = edge.y1 - edge.y0, len = MathF.Sqrt(lx * lx + ly * ly);
 		float thick = (edge.seam != 0 ? SeamQuadThickness : edge.thin ? ThinQuadThickness : QuadThickness) / len;
@@ -1572,11 +1616,19 @@ public sealed partial class PhysicsWorld
 		Box2D.NetStandard.Numerics.Vector2d RoundedAdd(Box2D.NetStandard.Numerics.Vector2d p) => new((float)(p.X + normal.X), (float)(p.Y + normal.Y));
 		Span<Box2D.NetStandard.Numerics.Vector2d> quad = [a, b, RoundedAdd(b), RoundedAdd(a)];
 		shape.Set((ReadOnlySpan<Box2D.NetStandard.Numerics.Vector2d>)quad);
-		var def = new FixtureDef { shape = shape, friction = surface.friction, restitution = surface.restitution };
+		FixtureDef def = _edgeFixtureDef;
+		def.shape = shape;
+		def.friction = surface.friction;
+		def.restitution = surface.restitution;
 		// ground 1/ffff, resting sand 4/ffdf (does not meet sand-traversing category 32).
-		def.filter.categoryBits = edge.sand ? (ushort)4 : (ushort)1;
-		def.filter.maskBits = edge.sand ? (ushort)0xffdf : ushort.MaxValue;
-		return body.CreateFixture(def);
+		def.filter = new Filter {
+			categoryBits = edge.sand ? (ushort)4 : (ushort)1,
+			maskBits = edge.sand ? (ushort)0xffdf : ushort.MaxValue
+		};
+		Fixture fixture = body.CreateFixture(def);
+		def.shape = null;
+		def.filter = null;
+		return fixture;
 	}
 
 }

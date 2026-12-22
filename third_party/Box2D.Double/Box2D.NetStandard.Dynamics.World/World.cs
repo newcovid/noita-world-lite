@@ -18,22 +18,37 @@ namespace Box2D.NetStandard.Dynamics.World;
 
 public partial class World
 {
+	private struct ToiHeapEntry
+	{
+		internal double Toi;
+		internal long ListOrder;
+		internal Contact Contact;
+	}
+
+	private static readonly Comparison<Contact> CompareContactOrder = static (a, b) => a.m_listOrder.CompareTo(b.m_listOrder);
 	private Island _solveIsland, _toiIsland;
 	private Body[] _solveStack;
 	private readonly Body[] _toiQueue = new Body[2];
-	private readonly List<Contact> _toiCandidates = new List<Contact>(128);
-	private int _toiEpoch;
+	private readonly List<Contact> _toiDirty = new List<Contact>(128);
+	private ToiHeapEntry[] _toiHeap = new ToiHeapEntry[64];
+	private int _toiHeapCount;
+	private int _toiDirtyEpoch;
+	private bool _toiDirtySorted;
 	internal bool _inSolveToi;
 	private Island SolverIsland(ref Island cached, int bodies, int contacts, int joints)
 	{
-		if (cached == null || !cached.HasListener(m_contactManager.m_contactListener)) {
+		if (cached == null) {
 			cached = new Island(bodies, contacts, joints, m_contactManager.m_contactListener);
-		} else if (cached.m_bodyCapacity < bodies || cached.m_contactCapacity < contacts || cached.JointCapacity < joints) {
-			cached = new Island(
-				IslandCapacity(bodies, cached.m_bodyCapacity),
-				IslandCapacity(contacts, cached.m_contactCapacity),
-				IslandCapacity(joints, cached.JointCapacity),
-				m_contactManager.m_contactListener);
+		} else {
+			if (!cached.HasListener(m_contactManager.m_contactListener)) {
+				cached.SetListener(m_contactManager.m_contactListener);
+			}
+			if (cached.m_bodyCapacity < bodies || cached.m_contactCapacity < contacts || cached.JointCapacity < joints) {
+				cached.EnsureCapacity(
+					IslandCapacity(bodies, cached.m_bodyCapacity),
+					IslandCapacity(contacts, cached.m_contactCapacity),
+					IslandCapacity(joints, cached.JointCapacity));
+			}
 		}
 		cached.Clear();
 		return cached;
@@ -259,6 +274,9 @@ public partial class World
 			fixture = fixture.m_next;
 			m_destructionListener?.SayGoodbye(fixture2);
 			fixture2.DestroyProxies(m_contactManager.m_broadPhase);
+			fixture2.m_body = null;
+			fixture2.m_prev = null;
+			fixture2.m_next = null;
 			b.m_fixtureList = fixture;
 			b.m_fixtureCount--;
 		}
@@ -534,25 +552,239 @@ public partial class World
 		return toiA || toiB;
 	}
 
-	private void InsertToiCandidateSorted(Contact c)
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool LessThan(in ToiHeapEntry a, in ToiHeapEntry b)
 	{
-		c.m_toiEpoch = _toiEpoch;
-		long order = c.m_listOrder;
-		int lo = 0;
-		int hi = _toiCandidates.Count;
-		while (lo < hi)
+		return a.Toi < b.Toi || (a.Toi == b.Toi && a.ListOrder < b.ListOrder);
+	}
+
+	private void SiftUpToiHeap(int i, ToiHeapEntry entry)
+	{
+		while (i > 0)
 		{
-			int mid = (lo + hi) >>> 1;
-			if (_toiCandidates[mid].m_listOrder < order)
+			int parent = (i - 1) >> 1;
+			if (!LessThan(in entry, in _toiHeap[parent]))
 			{
-				lo = mid + 1;
+				break;
+			}
+			ToiHeapEntry p = _toiHeap[parent];
+			_toiHeap[i] = p;
+			p.Contact.m_toiHeapIndex = i;
+			i = parent;
+		}
+		_toiHeap[i] = entry;
+		entry.Contact.m_toiHeapIndex = i;
+	}
+
+	private void SiftDownToiHeap(int i, ToiHeapEntry entry, int count)
+	{
+		int half = count >> 1;
+		while (i < half)
+		{
+			int left = (i << 1) + 1;
+			int right = left + 1;
+			int smallest = (right < count && LessThan(in _toiHeap[right], in _toiHeap[left])) ? right : left;
+			if (!LessThan(in _toiHeap[smallest], in entry))
+			{
+				break;
+			}
+			ToiHeapEntry child = _toiHeap[smallest];
+			_toiHeap[i] = child;
+			child.Contact.m_toiHeapIndex = i;
+			i = smallest;
+		}
+		_toiHeap[i] = entry;
+		entry.Contact.m_toiHeapIndex = i;
+	}
+
+	private void PushOrUpdateToiHeap(double toi, long listOrder, Contact contact)
+	{
+		int idx = contact.m_toiHeapIndex;
+		ToiHeapEntry entry = new ToiHeapEntry
+		{
+			Toi = toi,
+			ListOrder = listOrder,
+			Contact = contact
+		};
+		if (idx >= 0)
+		{
+			ToiHeapEntry old = _toiHeap[idx];
+			if (LessThan(in entry, in old))
+			{
+				SiftUpToiHeap(idx, entry);
 			}
 			else
 			{
-				hi = mid;
+				SiftDownToiHeap(idx, entry, _toiHeapCount);
+			}
+			return;
+		}
+		int i = _toiHeapCount;
+		if (i == _toiHeap.Length)
+		{
+			Array.Resize(ref _toiHeap, _toiHeap.Length * 2);
+		}
+		_toiHeapCount = i + 1;
+		SiftUpToiHeap(i, entry);
+	}
+
+	internal void RemoveFromToiHeap(Contact contact)
+	{
+		int idx = contact.m_toiHeapIndex;
+		if (idx < 0)
+		{
+			return;
+		}
+		contact.m_toiHeapIndex = -1;
+		int last = --_toiHeapCount;
+		if (idx == last)
+		{
+			_toiHeap[last] = default;
+			return;
+		}
+		ToiHeapEntry item = _toiHeap[last];
+		_toiHeap[last] = default;
+		if (idx > 0 && LessThan(in item, in _toiHeap[(idx - 1) >> 1]))
+		{
+			SiftUpToiHeap(idx, item);
+		}
+		else
+		{
+			SiftDownToiHeap(idx, item, last);
+		}
+	}
+
+	private ToiHeapEntry PopToiHeap()
+	{
+		ToiHeapEntry min = _toiHeap[0];
+		min.Contact.m_toiHeapIndex = -1;
+		int last = --_toiHeapCount;
+		if (last > 0)
+		{
+			ToiHeapEntry item = _toiHeap[last];
+			_toiHeap[last] = default;
+			SiftDownToiHeap(0, item, last);
+		}
+		else
+		{
+			_toiHeap[0] = default;
+		}
+		return min;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool ComputeSweptBoundAABB(ref ToiSweepCache cache, in Vector2d localCenter, double localRadius, out AABB aabb)
+	{
+		if (!double.IsFinite(localRadius))
+		{
+			aabb = default;
+			return false;
+		}
+		ref readonly Sweep sweep = ref cache.NormSweep;
+		double lx = localCenter.X - sweep.localCenter.X;
+		double ly = localCenter.Y - sweep.localCenter.Y;
+		double p0x, p0y, p1x, p1y, bulge;
+		if (lx == 0.0 && ly == 0.0)
+		{
+			p0x = sweep.c0.X;
+			p0y = sweep.c0.Y;
+			p1x = sweep.c.X;
+			p1y = sweep.c.Y;
+			bulge = 0.0;
+		}
+		else
+		{
+			double da = sweep.a - sweep.a0;
+			double c0 = cache.Xf0.q.M11;
+			double s0 = cache.Xf0.q.M12;
+			double rx0 = c0 * lx - s0 * ly;
+			double ry0 = s0 * lx + c0 * ly;
+			p0x = sweep.c0.X + rx0;
+			p0y = sweep.c0.Y + ry0;
+			if (da == 0.0)
+			{
+				p1x = sweep.c.X + rx0;
+				p1y = sweep.c.Y + ry0;
+				bulge = 0.0;
+			}
+			else
+			{
+				cache.EnsureXf1();
+				double c1 = cache.Xf1.q.M11;
+				double s1 = cache.Xf1.q.M12;
+				p1x = sweep.c.X + c1 * lx - s1 * ly;
+				p1y = sweep.c.Y + s1 * lx + c1 * ly;
+				double ada = System.Math.Abs(da);
+				double factor = ada < 4.0 ? 0.125 * da * da : 2.0;
+				bulge = System.Math.Sqrt(lx * lx + ly * ly) * factor;
 			}
 		}
-		_toiCandidates.Insert(lo, c);
+		double pad = localRadius + bulge + 0.007;
+		aabb.lowerBound = new Vector2d((p0x < p1x ? p0x : p1x) - pad, (p0y < p1y ? p0y : p1y) - pad);
+		aabb.upperBound = new Vector2d((p0x > p1x ? p0x : p1x) + pad, (p0y > p1y ? p0y : p1y) + pad);
+		return true;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool AabbMayOverlap(in AABB a, in AABB b)
+	{
+		if (a.upperBound.X < b.lowerBound.X || a.lowerBound.X > b.upperBound.X ||
+			a.upperBound.Y < b.lowerBound.Y || a.lowerBound.Y > b.upperBound.Y)
+		{
+			return false;
+		}
+		return true;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int BumpToiDirtyEpoch()
+	{
+		int epoch = ++_toiDirtyEpoch;
+		if (epoch == 0)
+		{
+			for (Contact contact = m_contactManager.m_contactList; contact != null; contact = contact.m_next)
+			{
+				contact.m_toiDirtyEpoch = 0;
+			}
+			epoch = (_toiDirtyEpoch = 1);
+		}
+		return epoch;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private void EnqueueToiDirty(Contact c)
+	{
+		if (c.m_inWorld && c.m_toiDirtyEpoch != _toiDirtyEpoch && IsToiCandidate(c))
+		{
+			c.m_toiDirtyEpoch = _toiDirtyEpoch;
+			_toiDirty.Add(c);
+			_toiDirtySorted = false;
+		}
+	}
+
+	private void SortToiDirty()
+	{
+		int count = _toiDirty.Count;
+		if (count <= 32)
+		{
+			for (int i = 1; i < count; i++)
+			{
+				Contact key = _toiDirty[i];
+				long keyOrder = key.m_listOrder;
+				int j = i - 1;
+				while (j >= 0 && _toiDirty[j].m_listOrder > keyOrder)
+				{
+					_toiDirty[j + 1] = _toiDirty[j];
+					j--;
+				}
+				_toiDirty[j + 1] = key;
+			}
+		}
+		else
+		{
+			_toiDirty.Sort(CompareContactOrder);
+		}
+		_toiDirtySorted = true;
 	}
 
 	internal void OnBodyAwakenedInToi(Body body)
@@ -560,34 +792,24 @@ public partial class World
 		for (ContactEdge edge = body.m_contactList; edge != null; edge = edge.next)
 		{
 			Contact c = edge.contact;
-			if (c.m_inWorld && c.m_toiEpoch != _toiEpoch && IsToiCandidate(c))
+			if ((c.m_flags & CollisionFlags.Toi) != CollisionFlags.Toi || (c.m_toi < 1f && c.m_toiHeapIndex < 0))
 			{
-				InsertToiCandidateSorted(c);
+				EnqueueToiDirty(c);
 			}
 		}
 	}
 
 	internal void OnContactAddedInToi(Contact c)
 	{
-		if (c.m_inWorld && c.m_toiEpoch != _toiEpoch && IsToiCandidate(c))
-		{
-			InsertToiCandidateSorted(c);
-		}
+		EnqueueToiDirty(c);
 	}
 
 	private void SolveTOI(in TimeStep step)
 	{
 		Island island = SolverIsland(ref _toiIsland, 64, 32, 0);
-		_toiCandidates.Clear();
-		int epoch = ++_toiEpoch;
-		if (epoch == 0)
-		{
-			for (Contact contact = m_contactManager.m_contactList; contact != null; contact = contact.m_next)
-			{
-				contact.m_toiEpoch = 0;
-			}
-			epoch = (_toiEpoch = 1);
-		}
+		_toiDirty.Clear();
+		_toiHeapCount = 0;
+		int dirtyEpoch = BumpToiDirtyEpoch();
 		if (m_stepComplete)
 		{
 			for (Body body = m_bodyList; body != null; body = body.m_next)
@@ -602,10 +824,11 @@ public partial class World
 				contact.m_toi = 1f;
 				if (IsToiCandidate(contact))
 				{
-					contact.m_toiEpoch = epoch;
-					_toiCandidates.Add(contact);
+					contact.m_toiDirtyEpoch = dirtyEpoch;
+					_toiDirty.Add(contact);
 				}
 			}
+			_toiDirtySorted = true;
 		}
 		else
 		{
@@ -618,38 +841,61 @@ public partial class World
 				for (ContactEdge edge = body.m_contactList; edge != null; edge = edge.next)
 				{
 					Contact contact = edge.contact;
-					if (contact.m_inWorld && contact.m_toiEpoch != epoch && IsToiCandidate(contact))
+					if (contact.m_inWorld && contact.m_toiDirtyEpoch != dirtyEpoch && IsToiCandidate(contact))
 					{
-						contact.m_toiEpoch = epoch;
-						_toiCandidates.Add(contact);
+						contact.m_toiDirtyEpoch = dirtyEpoch;
+						if ((contact.m_flags & CollisionFlags.Toi) == CollisionFlags.Toi)
+						{
+							if (contact.Enabled && contact.m_toiCount <= 8 && contact.m_toi < 1f)
+							{
+								PushOrUpdateToiHeap(contact.m_toi, contact.m_listOrder, contact);
+							}
+						}
+						else
+						{
+							_toiDirty.Add(contact);
+						}
 					}
 				}
 			}
-			_toiCandidates.Sort(static (a, b) => a.m_listOrder.CompareTo(b.m_listOrder));
+			_toiDirtySorted = false;
 		}
-		TOIInput input = default(TOIInput);
+		BumpToiDirtyEpoch();
+		DistanceProxy proxyA = default;
+		DistanceProxy proxyB = default;
 		TimeStep subStep = default(TimeStep);
 		_inSolveToi = true;
 		try
 		{
 			while (true)
 			{
-				Contact contact2 = null;
-				double num = 1f;
-				for (int cIdx = 0; cIdx < _toiCandidates.Count; cIdx++)
+				int dirtyCount = _toiDirty.Count;
+				if (dirtyCount > 0)
 				{
-					Contact contact3 = _toiCandidates[cIdx];
-					if (!contact3.m_inWorld || !contact3.Enabled || contact3.m_toiCount > 8)
+					if (!_toiDirtySorted && dirtyCount > 1)
 					{
-						continue;
+						SortToiDirty();
 					}
-					double num2 = 1f;
-					if ((contact3.m_flags & CollisionFlags.Toi) == CollisionFlags.Toi)
+					ToiSweepCache cacheDyn = default;
+					ToiSweepCache cacheOther = default;
+					Fixture cachedFix = null;
+					AABB cachedFixAabb = default;
+					bool cachedFixValid = false;
+					for (int cIdx = 0; cIdx < dirtyCount; cIdx++)
 					{
-						num2 = contact3.m_toi;
-					}
-					else
-					{
+						Contact contact3 = _toiDirty[cIdx];
+						if (!contact3.m_inWorld || !contact3.Enabled || contact3.m_toiCount > 8)
+						{
+							continue;
+						}
+						if ((contact3.m_flags & CollisionFlags.Toi) == CollisionFlags.Toi)
+						{
+							if (contact3.m_toi < 1f)
+							{
+								PushOrUpdateToiHeap(contact3.m_toi, contact3.m_listOrder, contact3);
+							}
+							continue;
+						}
 						Fixture fixtureA = contact3.FixtureA;
 						Fixture fixtureB = contact3.FixtureB;
 						if (fixtureA.IsSensor() || fixtureB.IsSensor())
@@ -679,22 +925,95 @@ public partial class World
 						{
 							body3.m_sweep.Advance(alpha);
 						}
-						input.proxyA = default(DistanceProxy);
-						input.proxyA.Set(fixtureA.Shape, contact3.ChildIndexA);
-						input.proxyB = default(DistanceProxy);
-						input.proxyB.Set(fixtureB.Shape, contact3.ChildIndexB);
-						input.sweepA = body2.m_sweep;
-						input.sweepB = body3.m_sweep;
-						input.tMax = 1f;
-						TOI.TimeOfImpact(out var output, in input);
-						num2 = (contact3.m_toi = ((output.state != TOIOutputState.Touching) ? 1f : System.Math.Min(alpha + (1f - alpha) * output.t, 1f)));
+						double num2;
+						if (body2.m_type == BodyType.Static && double.IsFinite(fixtureA.m_localBoundRadius) && (uint)contact3.ChildIndexA < (uint)fixtureA.m_proxyCount)
+						{
+							if (cacheDyn.Prepare(body3)) cachedFix = null;
+							if (cachedFix != fixtureB)
+							{
+								cachedFix = fixtureB;
+								cachedFixValid = ComputeSweptBoundAABB(ref cacheDyn, in fixtureB.m_localBoundCenter, fixtureB.m_localBoundRadius, out cachedFixAabb);
+							}
+							if (cachedFixValid && !AabbMayOverlap(in cachedFixAabb, in fixtureA.m_proxies[contact3.ChildIndexA].aabb))
+							{
+								num2 = 1f;
+							}
+							else
+							{
+								cacheOther.Prepare(body2);
+								proxyA.Set(fixtureA.Shape, contact3.ChildIndexA);
+								proxyB.Set(fixtureB.Shape, contact3.ChildIndexB);
+								TOI.TimeOfImpactCached(out var output, in proxyA, ref cacheOther, in proxyB, ref cacheDyn, 1f);
+								num2 = ((output.state != TOIOutputState.Touching) ? 1f : System.Math.Min(alpha + (1f - alpha) * output.t, 1f));
+							}
+						}
+						else if (body3.m_type == BodyType.Static && double.IsFinite(fixtureB.m_localBoundRadius) && (uint)contact3.ChildIndexB < (uint)fixtureB.m_proxyCount)
+						{
+							if (cacheDyn.Prepare(body2)) cachedFix = null;
+							if (cachedFix != fixtureA)
+							{
+								cachedFix = fixtureA;
+								cachedFixValid = ComputeSweptBoundAABB(ref cacheDyn, in fixtureA.m_localBoundCenter, fixtureA.m_localBoundRadius, out cachedFixAabb);
+							}
+							if (cachedFixValid && !AabbMayOverlap(in cachedFixAabb, in fixtureB.m_proxies[contact3.ChildIndexB].aabb))
+							{
+								num2 = 1f;
+							}
+							else
+							{
+								cacheOther.Prepare(body3);
+								proxyA.Set(fixtureA.Shape, contact3.ChildIndexA);
+								proxyB.Set(fixtureB.Shape, contact3.ChildIndexB);
+								TOI.TimeOfImpactCached(out var output, in proxyA, ref cacheDyn, in proxyB, ref cacheOther, 1f);
+								num2 = ((output.state != TOIOutputState.Touching) ? 1f : System.Math.Min(alpha + (1f - alpha) * output.t, 1f));
+							}
+						}
+						else
+						{
+							if (cacheDyn.Prepare(body2)) cachedFix = null;
+							cacheOther.Prepare(body3);
+							if (ComputeSweptBoundAABB(ref cacheDyn, in fixtureA.m_localBoundCenter, fixtureA.m_localBoundRadius, out AABB boxA) &&
+								ComputeSweptBoundAABB(ref cacheOther, in fixtureB.m_localBoundCenter, fixtureB.m_localBoundRadius, out AABB boxB) &&
+								!AabbMayOverlap(in boxA, in boxB))
+							{
+								num2 = 1f;
+							}
+							else
+							{
+								proxyA.Set(fixtureA.Shape, contact3.ChildIndexA);
+								proxyB.Set(fixtureB.Shape, contact3.ChildIndexB);
+								TOI.TimeOfImpactCached(out var output, in proxyA, ref cacheDyn, in proxyB, ref cacheOther, 1f);
+								num2 = ((output.state != TOIOutputState.Touching) ? 1f : System.Math.Min(alpha + (1f - alpha) * output.t, 1f));
+							}
+						}
+						contact3.m_toi = num2;
 						contact3.m_flags |= CollisionFlags.Toi;
+						if (num2 < 1f)
+						{
+							PushOrUpdateToiHeap(num2, contact3.m_listOrder, contact3);
+						}
+						else if (contact3.m_toiHeapIndex >= 0)
+						{
+							RemoveFromToiHeap(contact3);
+						}
 					}
-					if (num2 < num)
+					_toiDirty.Clear();
+					_toiDirtySorted = true;
+					BumpToiDirtyEpoch();
+				}
+				Contact contact2 = null;
+				double num = 1f;
+				while (_toiHeapCount > 0)
+				{
+					ToiHeapEntry entry = PopToiHeap();
+					Contact c = entry.Contact;
+					if (!c.m_inWorld || !c.Enabled || c.m_toiCount > 8 || (c.m_flags & CollisionFlags.Toi) != CollisionFlags.Toi)
 					{
-						contact2 = contact3;
-						num = num2;
+						continue;
 					}
+					contact2 = c;
+					num = entry.Toi;
+					break;
 				}
 				if (contact2 == null || 1f < num)
 				{
@@ -805,7 +1124,16 @@ public partial class World
 						body7.SynchronizeFixtures();
 						for (ContactEdge contactEdge2 = body7.m_contactList; contactEdge2 != null; contactEdge2 = contactEdge2.next)
 						{
-							contactEdge2.contact.m_flags &= ~(CollisionFlags.Island | CollisionFlags.Toi);
+							Contact c = contactEdge2.contact;
+							c.m_flags &= ~(CollisionFlags.Island | CollisionFlags.Toi);
+							if (c.m_toiHeapIndex >= 0)
+							{
+								RemoveFromToiHeap(c);
+							}
+							if (c.m_inWorld && c.Enabled && c.m_toiCount <= 8)
+							{
+								EnqueueToiDirty(c);
+							}
 						}
 					}
 				}
@@ -820,7 +1148,16 @@ public partial class World
 		finally
 		{
 			_inSolveToi = false;
-			_toiCandidates.Clear();
+			_toiDirty.Clear();
+			if (_toiHeapCount > 0)
+			{
+				for (int hi = 0; hi < _toiHeapCount; hi++)
+				{
+					_toiHeap[hi].Contact.m_toiHeapIndex = -1;
+					_toiHeap[hi] = default;
+				}
+				_toiHeapCount = 0;
+			}
 			_toiQueue[0] = null;
 			_toiQueue[1] = null;
 		}
@@ -914,6 +1251,16 @@ public partial class World
 			Callback = callback
 		};
 		m_contactManager.m_broadPhase.Query(ref query, in aabb);
+	}
+
+	public void QueryDynamicAABB(QueryCallback callback, in AABB aabb)
+	{
+		UserQueryCallback query = new UserQueryCallback
+		{
+			BroadPhase = m_contactManager.m_broadPhase,
+			Callback = callback
+		};
+		m_contactManager.m_broadPhase.Query(ref query, in aabb, dynamicOnly: true);
 	}
 
 	public int QueryAABB(out Fixture[] fixtures, in AABB aabb, int maxFixtures = 256)

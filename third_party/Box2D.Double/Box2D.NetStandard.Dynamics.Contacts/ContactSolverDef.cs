@@ -10,6 +10,8 @@ internal struct ContactSolverDef
 
 	internal int count;
 
+	internal int bodyCount;
+
 	internal Position[] positions;
 
 	internal Velocity[] velocities;

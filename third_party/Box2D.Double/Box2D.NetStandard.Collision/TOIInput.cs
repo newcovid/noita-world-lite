@@ -13,4 +13,13 @@ internal struct TOIInput
 	internal DistanceProxy proxyB;
 
 	internal double tMax;
+
+	internal TOIInput(in Sweep sweepA, in Sweep sweepB, in DistanceProxy proxyA, in DistanceProxy proxyB, double tMax)
+	{
+		this.sweepA = sweepA;
+		this.sweepB = sweepB;
+		this.proxyA = proxyA;
+		this.proxyB = proxyB;
+		this.tMax = tMax;
+	}
 }

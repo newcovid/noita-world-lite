@@ -30,6 +30,8 @@ internal sealed class DynamicTree
 
 		public bool Moved;
 
+		public bool HasDynamic;
+
 		public bool IsLeaf
 		{
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -160,7 +162,7 @@ internal sealed class DynamicTree
 
 	private static int GrowthFunc(int x)
 	{
-		return x + 256;
+		return x * 2;
 	}
 
 	public DynamicTree()
@@ -196,6 +198,7 @@ internal sealed class DynamicTree
 		reference.Child1 = -1;
 		reference.Child2 = -1;
 		reference.Height = 0;
+		reference.HasDynamic = false;
 		_nodeCount++;
 		proxy = freeNodes;
 		return ref reference;
@@ -232,21 +235,53 @@ internal sealed class DynamicTree
 		ref Node reference = ref _nodes[proxy];
 		reference.Parent = _freeNodes;
 		reference.Height = -1;
+		reference.HasDynamic = false;
 		reference.UserData = null;
 		_freeNodes = proxy;
 		_nodeCount--;
 	}
 
-	public int CreateProxy(in AABB aabb, object userData)
+	public int CreateProxy(in AABB aabb, object userData) => CreateProxy(in aabb, userData, isDynamic: true);
+
+	public int CreateProxy(in AABB aabb, object userData, bool isDynamic)
 	{
 		int proxy;
 		ref Node reference = ref AllocateNode(out proxy);
 		reference.Aabb = aabb.Enlarged(1f / 32f);
 		reference.Height = 0;
 		reference.Moved = true;
+		reference.HasDynamic = isDynamic;
 		reference.UserData = userData;
 		InsertLeaf(proxy);
 		return proxy;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public bool IsDynamic(int proxy)
+	{
+		return _nodes[proxy].HasDynamic;
+	}
+
+	public void SetDynamic(int proxy, bool isDynamic)
+	{
+		ref Node leaf = ref _nodes[proxy];
+		if (leaf.HasDynamic == isDynamic)
+		{
+			return;
+		}
+		leaf.HasDynamic = isDynamic;
+		int p = leaf.Parent;
+		while (p != -1)
+		{
+			ref Node node = ref _nodes[p];
+			bool hasDynamic = _nodes[node.Child1].HasDynamic || _nodes[node.Child2].HasDynamic;
+			if (node.HasDynamic == hasDynamic)
+			{
+				break;
+			}
+			node.HasDynamic = hasDynamic;
+			p = node.Parent;
+		}
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -402,6 +437,7 @@ internal sealed class DynamicTree
 		reference2.Aabb = AABB.Combine(in aabb, in reference3.Aabb);
 		reference2.Height = 1 + reference3.Height;
 		ref Node reference4 = ref _nodes[leaf];
+		reference2.HasDynamic = reference3.HasDynamic || reference4.HasDynamic;
 		if (num7 != -1)
 		{
 			ref Node reference5 = ref _nodes[num7];
@@ -453,6 +489,7 @@ internal sealed class DynamicTree
 			ref Node reference3 = ref _nodes[child2];
 			reference.Height = System.Math.Max(reference2.Height, reference3.Height) + 1;
 			reference.Aabb = AABB.Combine(in reference2.Aabb, in reference3.Aabb);
+			reference.HasDynamic = reference2.HasDynamic || reference3.HasDynamic;
 			index = reference.Parent;
 		}
 	}
@@ -504,6 +541,8 @@ internal sealed class DynamicTree
 				reference3.Aabb = AABB.Combine(in reference.Aabb, in reference4.Aabb);
 				reference.Height = System.Math.Max(reference2.Height, reference5.Height) + 1;
 				reference3.Height = System.Math.Max(reference.Height, reference4.Height) + 1;
+				reference.HasDynamic = reference2.HasDynamic || reference5.HasDynamic;
+				reference3.HasDynamic = reference.HasDynamic || reference4.HasDynamic;
 			}
 			else
 			{
@@ -514,6 +553,8 @@ internal sealed class DynamicTree
 				reference3.Aabb = AABB.Combine(in reference.Aabb, in reference5.Aabb);
 				reference.Height = System.Math.Max(reference2.Height, reference4.Height) + 1;
 				reference3.Height = System.Math.Max(reference.Height, reference5.Height) + 1;
+				reference.HasDynamic = reference2.HasDynamic || reference4.HasDynamic;
+				reference3.HasDynamic = reference.HasDynamic || reference5.HasDynamic;
 			}
 			return child2;
 		}
@@ -551,6 +592,8 @@ internal sealed class DynamicTree
 				reference2.Aabb = AABB.Combine(in reference.Aabb, in reference7.Aabb);
 				reference.Height = System.Math.Max(reference3.Height, reference8.Height) + 1;
 				reference2.Height = System.Math.Max(reference.Height, reference7.Height) + 1;
+				reference.HasDynamic = reference3.HasDynamic || reference8.HasDynamic;
+				reference2.HasDynamic = reference.HasDynamic || reference7.HasDynamic;
 			}
 			else
 			{
@@ -561,6 +604,8 @@ internal sealed class DynamicTree
 				reference2.Aabb = AABB.Combine(in reference.Aabb, in reference8.Aabb);
 				reference.Height = System.Math.Max(reference3.Height, reference7.Height) + 1;
 				reference2.Height = System.Math.Max(reference.Height, reference8.Height) + 1;
+				reference.HasDynamic = reference3.HasDynamic || reference7.HasDynamic;
+				reference2.HasDynamic = reference.HasDynamic || reference8.HasDynamic;
 			}
 			return child;
 		}
@@ -635,6 +680,7 @@ internal sealed class DynamicTree
 			reference2.Child2 = num7;
 			reference2.Height = System.Math.Max(reference3.Height, reference4.Height) + 1;
 			reference2.Aabb = AABB.Combine(in reference3.Aabb, in reference4.Aabb);
+			reference2.HasDynamic = reference3.HasDynamic || reference4.HasDynamic;
 			reference2.Parent = -1;
 			reference3.Parent = proxy;
 			reference4.Parent = proxy;
@@ -655,8 +701,12 @@ internal sealed class DynamicTree
 		}
 	}
 
-	internal void Query<TCallback>(ref TCallback queryCallback, in AABB aabb) where TCallback : struct, IDynamicTreeQueryCallback
+	internal void Query<TCallback>(ref TCallback queryCallback, in AABB aabb, bool dynamicOnly = false) where TCallback : struct, IDynamicTreeQueryCallback
 	{
+		if (_root == -1 || (dynamicOnly && !_nodes[_root].HasDynamic))
+		{
+			return;
+		}
 		Span<int> stackSpace = stackalloc int[256];
 		GrowableStack<int> growableStack = new GrowableStack<int>(stackSpace);
 		try
@@ -670,7 +720,7 @@ internal sealed class DynamicTree
 					continue;
 				}
 				ref Node node = ref _nodes[num];
-				if (!node.Aabb.Intersects(in aabb))
+				if ((dynamicOnly && !node.HasDynamic) || !node.Aabb.Intersects(in aabb))
 				{
 					continue;
 				}

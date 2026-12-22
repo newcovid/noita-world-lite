@@ -9,16 +9,19 @@ namespace Box2D.NetStandard.Collision;
 internal class PolygonAndPolygonCollider : Collider<PolygonShape, PolygonShape>
 {
 	internal override void Collide(Manifold manifold, in PolygonShape polyA, in Transform xfA, in PolygonShape polyB, in Transform xfB)
+		=> CollideStatic(manifold, in polyA, in xfA, in polyB, in xfB);
+
+	internal static void CollideStatic(Manifold manifold, in PolygonShape polyA, in Transform xfA, in PolygonShape polyB, in Transform xfB)
 	{
 		double num = polyA.m_radius + polyB.m_radius;
 		int edgeIndex;
-		double num2 = FindMaxSeparation(out edgeIndex, in polyA, in xfA, in polyB, in xfB);
+		double num2 = FindMaxSeparation(out edgeIndex, in polyA, in xfA, in polyB, in xfB, num);
 		if (num2 > num)
 		{
 			return;
 		}
 		int edgeIndex2;
-		double num3 = FindMaxSeparation(out edgeIndex2, in polyB, in xfB, in polyA, in xfA);
+		double num3 = FindMaxSeparation(out edgeIndex2, in polyB, in xfB, in polyA, in xfA, num);
 		if (num3 > num)
 		{
 			return;
@@ -97,7 +100,7 @@ internal class PolygonAndPolygonCollider : Collider<PolygonShape, PolygonShape>
 		manifold.pointCount = num8;
 	}
 
-	private static double FindMaxSeparation(out int edgeIndex, in PolygonShape poly1, in Transform xf1, in PolygonShape poly2, in Transform xf2)
+	private static double FindMaxSeparation(out int edgeIndex, in PolygonShape poly1, in Transform xf1, in PolygonShape poly2, in Transform xf2, double totalRadius)
 	{
 		int count = poly1.m_count;
 		int count2 = poly2.m_count;
@@ -118,12 +121,21 @@ internal class PolygonAndPolygonCollider : Collider<PolygonShape, PolygonShape>
 				if (num4 < num3)
 				{
 					num3 = num4;
+					if (num3 <= num2)
+					{
+						break;
+					}
 				}
 			}
 			if (num3 > num2)
 			{
 				num2 = num3;
 				num = i;
+				if (num2 > totalRadius)
+				{
+					edgeIndex = num;
+					return num2;
+				}
 			}
 		}
 		edgeIndex = num;

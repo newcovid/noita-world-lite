@@ -21,6 +21,13 @@ public struct Sweep
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void GetTransform(out Transform xf, in double beta)
 	{
+		if (c0 == c && a0 == a && BitConverter.DoubleToInt64Bits(a0) == 0 &&
+			BitConverter.DoubleToInt64Bits(localCenter.X) == 0 && BitConverter.DoubleToInt64Bits(localCenter.Y) == 0)
+		{
+			xf.p = c0;
+			xf.q = Matrix3x2d.Identity;
+			return;
+		}
 		xf.p = c0 + beta * (c - c0);
 		double angle = a0 + beta * (a - a0);
 		xf.q = Matrex.CreateRotation(angle);
@@ -37,6 +44,10 @@ public struct Sweep
 
 	public void Normalize()
 	{
+		if (BitConverter.DoubleToInt64Bits(a0) == 0 && BitConverter.DoubleToInt64Bits(a) == 0)
+		{
+			return;
+		}
 		double num = System.Math.PI * 2f * System.Math.Floor(a0 / (System.Math.PI * 2f));
 		a0 -= num;
 		a -= num;

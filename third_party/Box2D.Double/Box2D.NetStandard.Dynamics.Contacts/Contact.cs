@@ -54,7 +54,9 @@ public abstract class Contact
 
 	internal long m_listOrder;
 
-	internal int m_toiEpoch;
+	internal int m_toiDirtyEpoch;
+
+	internal int m_toiHeapIndex = -1;
 
 	internal bool m_inWorld;
 
@@ -76,7 +78,7 @@ public abstract class Contact
 
 	internal Manifold m_manifold = new Manifold();
 	private Manifold _spareManifold;
-	private bool _currentManifoldIsTransient;
+	private bool _currentManifoldRetained;
 
 	internal Contact m_next;
 
@@ -91,6 +93,15 @@ public abstract class Contact
 	internal int m_toiCount;
 
 	internal Manifold Manifold
+	{
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get
+		{
+			return m_manifold;
+		}
+	}
+
+	public Manifold CurrentManifold
 	{
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		get
@@ -223,7 +234,7 @@ public abstract class Contact
 		m_fixtureB = fB;
 		m_indexA = indexA;
 		m_indexB = indexB;
-		if (_currentManifoldIsTransient || m_manifold.pointCount == 0)
+		if (!_currentManifoldRetained)
 		{
 			m_manifold.Reset();
 		}
@@ -231,8 +242,8 @@ public abstract class Contact
 		{
 			m_manifold = new Manifold();
 			_spareManifold = null;
+			_currentManifoldRetained = false;
 		}
-		_currentManifoldIsTransient = false;
 		m_prev = null;
 		m_next = null;
 		m_nodeA.contact = null;
@@ -245,12 +256,20 @@ public abstract class Contact
 		m_nodeB.next = null;
 		m_toiCount = 0;
 		m_toi = 0.0;
-		m_toiEpoch = 0;
 		m_listOrder = 0;
+		m_toiDirtyEpoch = 0;
+		m_toiHeapIndex = -1;
 		m_inWorld = false;
 		m_frictionPrecise = Settings.MixFriction(m_fixtureA.m_frictionPrecise, m_fixtureB.m_frictionPrecise);
 		m_restitution = Settings.MixRestitution(m_fixtureA.RestitutionPrecise, m_fixtureB.RestitutionPrecise);
 		m_tangentSpeed = 0f;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal void MarkManifoldRetained()
+	{
+		_currentManifoldRetained = true;
+		_spareManifold = null;
 	}
 
 	internal void Reset(Fixture fA, int indexA, Fixture fB, int indexB)
@@ -305,7 +324,8 @@ public abstract class Contact
 			return;
 		}
 		c.m_inWorld = false;
-		c.m_toiEpoch = 0;
+		c.m_toiDirtyEpoch = 0;
+		c.m_toiHeapIndex = -1;
 		c.m_fixtureA = null;
 		c.m_fixtureB = null;
 		c.m_prev = null;
@@ -340,8 +360,40 @@ public abstract class Contact
 		Body body2 = m_fixtureB.Body;
 		Shape shape = m_fixtureA.Shape;
 		Shape shape2 = m_fixtureB.Shape;
-		worldManifold = new WorldManifold();
+		worldManifold = default;
 		worldManifold.Initialize(m_manifold, body.GetTransform(), shape.m_radius, body2.GetTransform(), shape2.m_radius);
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public bool TryGetWorldManifoldPoint0(out Vector2d point)
+	{
+		Body body = m_fixtureA.Body;
+		Body body2 = m_fixtureB.Body;
+		Shape shape = m_fixtureA.Shape;
+		Shape shape2 = m_fixtureB.Shape;
+		return WorldManifold.TryComputePoint0(m_manifold, in body.m_xf, shape.m_radius, in body2.m_xf, shape2.m_radius, out point);
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public int GetWorldManifoldData(out Vector2d normal, out Vector2d point0, out double separation0, out Vector2d point1, out double separation1)
+	{
+		int count = m_manifold.pointCount;
+		if (count == 0)
+		{
+			normal = default;
+			point0 = default;
+			separation0 = 0.0;
+			point1 = default;
+			separation1 = 0.0;
+			return 0;
+		}
+		GetWorldManifold(out WorldManifold wm);
+		normal = wm.normal;
+		point0 = wm.points[0];
+		separation0 = wm.separations[0];
+		point1 = wm.points[1];
+		separation1 = wm.separations[1];
+		return count;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -480,11 +532,56 @@ public abstract class Contact
 		};
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool BoundsMayOverlap(Fixture fixtureA, Body bodyA, int indexA, in Transform xfA, Fixture fixtureB, Body bodyB, int indexB, in Transform xfB)
+	{
+		double rA = fixtureA.m_localBoundRadius;
+		double rB = fixtureB.m_localBoundRadius;
+		if (!double.IsFinite(rA) || !double.IsFinite(rB))
+		{
+			return true;
+		}
+		if (bodyA.m_type == BodyType.Static && (uint)indexA < (uint)fixtureA.m_proxyCount)
+		{
+			ref readonly AABB boxA = ref fixtureA.m_proxies[indexA].aabb;
+			Vector2d cB = Box2D.NetStandard.Common.Math.Mul(xfB, fixtureB.m_localBoundCenter);
+			double pad = rB + 1e-6;
+			if (cB.X + pad < boxA.lowerBound.X || cB.X - pad > boxA.upperBound.X ||
+				cB.Y + pad < boxA.lowerBound.Y || cB.Y - pad > boxA.upperBound.Y)
+			{
+				return false;
+			}
+			return true;
+		}
+		if (bodyB.m_type == BodyType.Static && (uint)indexB < (uint)fixtureB.m_proxyCount)
+		{
+			ref readonly AABB boxB = ref fixtureB.m_proxies[indexB].aabb;
+			Vector2d cA = Box2D.NetStandard.Common.Math.Mul(xfA, fixtureA.m_localBoundCenter);
+			double pad = rA + 1e-6;
+			if (cA.X + pad < boxB.lowerBound.X || cA.X - pad > boxB.upperBound.X ||
+				cA.Y + pad < boxB.lowerBound.Y || cA.Y - pad > boxB.upperBound.Y)
+			{
+				return false;
+			}
+			return true;
+		}
+		Vector2d pA = Box2D.NetStandard.Common.Math.Mul(xfA, fixtureA.m_localBoundCenter);
+		Vector2d pB = Box2D.NetStandard.Common.Math.Mul(xfB, fixtureB.m_localBoundCenter);
+		double rSum = rA + rB + 1e-6;
+		double dx = pB.X - pA.X;
+		double dy = pB.Y - pA.Y;
+		if (dx * dx + dy * dy > rSum * rSum)
+		{
+			return false;
+		}
+		return true;
+	}
+
 	public void Update(ContactListener listener)
 	{
 		Manifold oldManifold = m_manifold;
-		bool transientManifold = listener?.TransientManifold == true;
-		if (!transientManifold)
+		bool canReuseManifold = listener == null || listener.TransientManifold;
+		if (!canReuseManifold)
 			_spareManifold = null;
 		m_flags |= CollisionFlags.Enabled;
 		bool flag = (m_flags & CollisionFlags.Touching) != 0;
@@ -501,7 +598,34 @@ public abstract class Contact
 			Shape shapeA = m_fixtureA.Shape;
 			Shape shapeB = m_fixtureB.Shape;
 			flag4 = TestOverlap(in shapeA, m_indexA, in shapeB, m_indexB, in xfA, in xfB);
-			m_manifold.pointCount = 0;
+			if (_currentManifoldRetained)
+			{
+				m_manifold = new Manifold();
+				_spareManifold = null;
+			}
+			else
+			{
+				m_manifold.Reset();
+			}
+		}
+		else if (!BoundsMayOverlap(m_fixtureA, body, m_indexA, in xfA, m_fixtureB, body2, m_indexB, in xfB))
+		{
+			if (!flag && canReuseManifold && !_currentManifoldRetained && m_manifold.pointCount == 0)
+			{
+				m_manifold.Reset();
+				m_flags &= ~CollisionFlags.Touching;
+				return;
+			}
+			Manifold next = _spareManifold ?? new Manifold();
+			next.Reset();
+			m_manifold = next;
+			_spareManifold = canReuseManifold && !_currentManifoldRetained ? oldManifold : null;
+			flag4 = false;
+			if (flag)
+			{
+				body.SetAwake(flag: true);
+				body2.SetAwake(flag: true);
+			}
 		}
 		else
 		{
@@ -510,7 +634,7 @@ public abstract class Contact
 			Evaluate(next, in xfA, in xfB);
 			m_manifold = next;
 			// A listener using the default storage contract can retain either manifold.
-			_spareManifold = transientManifold && _currentManifoldIsTransient ? oldManifold : null;
+			_spareManifold = canReuseManifold && !_currentManifoldRetained ? oldManifold : null;
 			flag4 = m_manifold.pointCount > 0;
 			for (int i = 0; i < m_manifold.pointCount; i++)
 			{
@@ -543,7 +667,7 @@ public abstract class Contact
 		{
 			m_flags &= ~CollisionFlags.Touching;
 		}
-		_currentManifoldIsTransient = transientManifold;
+		_currentManifoldRetained = !canReuseManifold;
 		if (listener != null)
 		{
 			if (flag4 && !flag)
@@ -576,28 +700,37 @@ public abstract class Contact
 
 	internal static void Distance(out DistanceOutput output, ref SimplexCache cache, in DistanceInput input)
 	{
+		Matrex.Invert(in input.transformA.q, out Matrix3x2d invQA);
+		Matrex.Invert(in input.transformB.q, out Matrix3x2d invQB);
+		DistanceWithInv(out output, ref cache, in input.proxyA, in input.transformA, in invQA, in input.proxyB, in input.transformB, in invQB, input.useRadii);
+	}
+
+	internal static void DistanceWithInv(
+		out DistanceOutput output,
+		ref SimplexCache cache,
+		in DistanceProxy proxyA,
+		in Transform transformA,
+		in Matrix3x2d invQA,
+		in DistanceProxy proxyB,
+		in Transform transformB,
+		in Matrix3x2d invQB,
+		bool useRadii)
+	{
 		output = default(DistanceOutput);
-		DistanceProxy proxyA = input.proxyA;
-		DistanceProxy proxyB = input.proxyB;
-		Transform transformA = input.transformA;
-		Transform transformB = input.transformB;
-		Simplex simplex = new Simplex();
+		Simplex simplex = default;
 		simplex.ReadCache(in cache, in proxyA, in transformA, in proxyB, in transformB);
 		Span<SimplexVertex> v = simplex.m_v;
-		Span<int> array = stackalloc int[3];
-		Span<int> array2 = stackalloc int[3];
-		array.Clear(); array2.Clear();
+		int sA0 = 0, sA1 = 0, sA2 = 0;
+		int sB0 = 0, sB1 = 0, sB2 = 0;
 		int num = 0;
 		int num2 = 0;
 		while (num2 < 20)
 		{
 			num = simplex.m_count;
-			for (int i = 0; i < num; i++)
-			{
-				array[i] = v[i].indexA;
-				array2[i] = v[i].indexB;
-			}
-			switch (simplex.m_count)
+			if (num > 0) { sA0 = v[0].indexA; sB0 = v[0].indexB; }
+			if (num > 1) { sA1 = v[1].indexA; sB1 = v[1].indexB; }
+			if (num > 2) { sA2 = v[2].indexA; sB2 = v[2].indexB; }
+			switch (num)
 			{
 			case 2:
 				simplex.Solve2();
@@ -616,22 +749,22 @@ public abstract class Contact
 				break;
 			}
 			ref SimplexVertex reference = ref v[simplex.m_count];
-			reference.indexA = proxyA.GetSupport(Box2D.NetStandard.Common.Math.MulT(transformA.q, -searchDirection));
-			reference.wA = Box2D.NetStandard.Common.Math.Mul(transformA, proxyA.GetVertex(reference.indexA));
-			reference.indexB = proxyB.GetSupport(Box2D.NetStandard.Common.Math.MulT(transformB.q, searchDirection));
-			reference.wB = Box2D.NetStandard.Common.Math.Mul(transformB, proxyB.GetVertex(reference.indexB));
+			Vector2d negDir = -searchDirection;
+			Vector2d dirA = Box2D.NetStandard.Common.Math.Transform(in negDir, in invQA);
+			reference.indexA = proxyA.GetSupport(in dirA);
+			Vector2d vertA = proxyA.GetVertex(reference.indexA);
+			reference.wA = Box2D.NetStandard.Common.Math.Mul(in transformA, in vertA);
+			Vector2d dirB = Box2D.NetStandard.Common.Math.Transform(in searchDirection, in invQB);
+			reference.indexB = proxyB.GetSupport(in dirB);
+			Vector2d vertB = proxyB.GetVertex(reference.indexB);
+			reference.wB = Box2D.NetStandard.Common.Math.Mul(in transformB, in vertB);
 			reference.w = reference.wB - reference.wA;
 			num2++;
-			bool flag = false;
-			for (int j = 0; j < num; j++)
-			{
-				if (reference.indexA == array[j] && reference.indexB == array2[j])
-				{
-					flag = true;
-					break;
-				}
-			}
-			if (flag)
+			int idxA = reference.indexA;
+			int idxB = reference.indexB;
+			if ((num > 0 && idxA == sA0 && idxB == sB0) ||
+				(num > 1 && idxA == sA1 && idxB == sB1) ||
+				(num > 2 && idxA == sA2 && idxB == sB2))
 			{
 				break;
 			}
@@ -641,7 +774,7 @@ public abstract class Contact
 		output.distance = Vector2d.Distance(output.pointA, output.pointB);
 		output.iterations = num2;
 		simplex.WriteCache(ref cache);
-		if (input.useRadii)
+		if (useRadii)
 		{
 			double radius = proxyA._radius;
 			double radius2 = proxyB._radius;

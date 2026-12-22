@@ -23,7 +23,7 @@ public sealed partial class PhysicsWorld
 		}
 	}
 
-	private sealed record SolvedGround(Contact Contact, Fixture Own, Fixture Ground, Terrain Terrain, int Version, long Chunk,
+	private readonly record struct SolvedGround(Contact Contact, Fixture Own, Fixture Ground, Terrain Terrain, int Version, long Chunk,
 		int SolidVersion, Vector2d Position, float Angle, GroundContact Surface);
 	private sealed class TrackedGround
 	{
@@ -32,6 +32,7 @@ public sealed partial class PhysicsWorld
 	}
 	private readonly Dictionary<Body, TrackedGround> _groundTracked = new();
 	private readonly List<Body> _groundStale = new();
+	internal bool HasGroundWatchers => _groundTracked.Count > 0;
 
 	/// <summary>Track one opted-in body's actual post-solve ground contacts; no other body records a patch.</summary>
 	internal void WatchGroundContacts(Body body)
@@ -114,20 +115,17 @@ public sealed partial class PhysicsWorld
 		if (!_terrain.TryGetValue(key, out var terrain) || terrain.Body != ground.Body ||
 			_cells.GetChunk(cx, cy) is not { } chunk)
 			return;
-		foreach (var (edge, fixture) in terrain.Edges) {
-			if (fixture != ground || edge.sand || edge.seam != 0)
-				continue;
-			Vector2d start = ground.Body.GetWorldPointPrecise(TerrainVertex(ground.Body.GetPositionPrecise(), edge.x0, edge.y0));
-			Vector2d end = ground.Body.GetWorldPointPrecise(TerrainVertex(ground.Body.GetPositionPrecise(), edge.x1, edge.y1));
-			int dx = Math.Sign(edge.x1 - edge.x0), dy = Math.Sign(edge.y1 - edge.y0);
-			if (!BodyContact.GroundPatch(contact, own, ground, start, end, -dy, dx, out var patch))
-				return;
-			var surface = new GroundContact(cx * N + edge.x0, cy * N + edge.y0, cx * N + edge.x1, cy * N + edge.y1,
-				patch.Min, patch.Max, patch.Skin);
-			tracked.Solved.Add(new(contact, own, ground, terrain, terrain.Version, key, chunk.SolidVersion,
-				body.GetPositionPrecise(), body.GetAngle(), surface));
+		if (!terrain.EdgesByFixture.TryGetValue(ground, out var edge) || edge.sand || edge.seam != 0)
 			return;
-		}
+		Vector2d start = ground.Body.GetWorldPointPrecise(TerrainVertex(ground.Body.GetPositionPrecise(), edge.x0, edge.y0));
+		Vector2d end = ground.Body.GetWorldPointPrecise(TerrainVertex(ground.Body.GetPositionPrecise(), edge.x1, edge.y1));
+		int dx = Math.Sign(edge.x1 - edge.x0), dy = Math.Sign(edge.y1 - edge.y0);
+		if (!BodyContact.GroundPatch(contact, own, ground, start, end, -dy, dx, out var patch))
+			return;
+		var surface = new GroundContact(cx * N + edge.x0, cy * N + edge.y0, cx * N + edge.x1, cy * N + edge.y1,
+			patch.Min, patch.Max, patch.Skin);
+		tracked.Solved.Add(new(contact, own, ground, terrain, terrain.Version, key, chunk.SolidVersion,
+			body.GetPositionPrecise(), body.GetAngle(), surface));
 	}
 
 	internal IEnumerable<GroundContact> SolvedGroundContacts(Body body)

@@ -9,8 +9,8 @@ The SHA-256 manifest of all tracked source files and upstream baselines is store
 ## Technical Highlights
 
 - **Double-precision physics core**: Rigid-body solving uses `double` vectors, matrices, and scalars while preserving revolute joint sign fixes, `max(low, min(value, high))` clamping for negative max torque, per-point contact solving with two-point manifolds, and mass distribution around the polygon vertex average. `FloatCompatibility.cs` preserves `float` readback compatibility for the host while the core operates through `*Precise` APIs; coordinate scaling, material density, and joint bridging live in `NoitaWorldLite/Core/Physics`.
-- **Low-allocation island and contact scratchpads**: Collision distance simplex vertices and indices use inline/stack storage; each physics world reuses normal and TOI islands plus contact-solver working arrays (resetting active constraints in construction order before each step, TOI capacity `64/32`, `6/2` solver iterations).
-- **Broadphase contact indexing & stack clipping**: Broadphase queries look up existing contacts by fixture and child-shape index while preserving original linked-list traversal for solving and listener callbacks; polygon-polygon and edge-polygon contact clipping reuse two stack-allocated vertex buffers without altering manifold points, contact IDs, or solver inputs.
+- **Low-allocation island, manifold, and TOI solver paths**: `WorldManifold`, contact position/velocity constraints, and distance simplex vertices/indices use zero-allocation inline/struct layouts; `Contact` reuses transient manifolds across pool cycles with conservative bounding-overlap rejection; `SolveTOI` uses an indexed min-heap, cached per-body sweep/inverse-rotation transforms, conservative swept-AABB pre-rejection, and a single-mover scalar position loop with bit-identical double results (reusing normal and TOI islands, TOI capacity `64/32`, `6/2` solver iterations).
+- **Broadphase dynamic pruning, contact indexing & stack clipping**: Broadphase tracks per-subtree dynamic occupancy to skip static-static pair queries and looks up existing contacts by fixture and child-shape index while preserving original linked-list traversal for solving and listener callbacks; polygon-polygon and edge-polygon contact clipping reuse two stack-allocated vertex buffers without altering manifold points, contact IDs, or solver inputs.
 
 ## Reproducible Build & Verification
 
@@ -21,4 +21,4 @@ The SHA-256 manifest of all tracked source files and upstream baselines is store
 python -I tools/build_box2d.py --check
 ```
 
-Omitting `--check` updates `NoitaWorldLite/lib/Box2D.NetStandard.dll` in place, or pass `--out` to write to a separate path for comparison. The deterministic SHA-256 of the distributed DLL is `827c9f7674024734e479ee2b64597da721133b7dc6d07c111c9fd80f641747f8`.
+Omitting `--check` updates `NoitaWorldLite/lib/Box2D.NetStandard.dll` in place, or pass `--out` to write to a separate path for comparison. The deterministic SHA-256 of the distributed DLL is `cc1ac2aca55949e63c8388d82f9f1539ad50520c3159fe517beb5c05877dc818`.
