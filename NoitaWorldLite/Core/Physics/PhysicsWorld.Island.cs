@@ -247,6 +247,7 @@ public sealed partial class PhysicsWorld
 				_nextBodyIdentity = Math.Max(_nextBodyIdentity, id);
 				_ownedBodies.Add(b);
 				_ownedBodySet.Add(b);
+				BodySetVersion++;
 				if (b.Type() == BodyType.Dynamic)
 					_dynamic.Add(b);
 				if (r.ReadBoolean())

@@ -866,7 +866,9 @@ public sealed class Particles
 			}
 		}
 	}
-	private (int X0, int Y0, int X1, int Y1)[] _bodyBoxCache;
+	private Core.Physics.IntBoxSpatialIndex _clientBodyBoxIndex;
+	private bool _hasReusableClientBodyBoxes;
+	private Core.Physics.IntBoxSpatialIndex _reusableClientBodyBoxes;
 	[ThreadStatic]
 	private static TileMaskSlot[] _tlsTileMaskCache;
 	[ThreadStatic]
@@ -972,8 +974,7 @@ public sealed class Particles
 		ReadTileMaskAndLiquidCached(cache, pass, tileX, tileY, client, out _);
 
 	private struct WorldCellLookup(ParticleUpdateBounds bounds, CellWorld world, bool client, bool hasBodies,
-		(int X0, int Y0, int X1, int Y1)[] bodyBoxes, int bodyBoxCount, int bodyMinX, int bodyMinY, int bodyMaxX, int bodyMaxY,
-		TileMaskSlot[] tileCache, int tilePass, bool parallelReadOnly = false)
+		Core.Physics.IntBoxSpatialIndex bodyBoxes, TileMaskSlot[] tileCache, int tilePass, bool parallelReadOnly = false)
 		: Core.Cells.CosmeticParticleMotion.IParticleCorridorLookup
 	{
 		private readonly ParticleUpdateBounds _bounds = bounds;
@@ -983,9 +984,7 @@ public sealed class Particles
 		private readonly bool _hasSolids = world?.Solids != null;
 		private readonly bool _hostSolidsCovered = world == null || world.Solids == null || world.Solids is Cells.TileSolids;
 		private readonly bool _parallelReadOnly = parallelReadOnly;
-		private readonly (int X0, int Y0, int X1, int Y1)[] _bodyBoxes = bodyBoxes;
-		private readonly int _bodyBoxCount = bodyBoxCount;
-		private readonly int _bodyMinX = bodyMinX, _bodyMinY = bodyMinY, _bodyMaxX = bodyMaxX, _bodyMaxY = bodyMaxY;
+		private readonly Core.Physics.IntBoxSpatialIndex _bodyBoxes = bodyBoxes;
 		private readonly TileMaskSlot[] _tileCache = tileCache;
 		private readonly int _tilePass = tilePass;
 		private int _lastChunkX = int.MinValue, _lastChunkY = int.MinValue;
@@ -1019,15 +1018,8 @@ public sealed class Particles
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private bool OverlapsBodyBox(int minX, int minY, int maxX, int maxY)
-		{
-			for (int i = 0; i < _bodyBoxCount; i++) {
-				ref readonly var b = ref _bodyBoxes[i];
-				if (b.X1 >= minX && b.X0 <= maxX && b.Y1 >= minY && b.Y0 <= maxY)
-					return true;
-			}
-			return false;
-		}
+		private bool OverlapsBodyBox(int minX, int minY, int maxX, int maxY) =>
+			_bodyBoxes != null && _bodyBoxes.Overlaps(minX, minY, maxX, maxY);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public bool IsEmptyCorridor(int minX, int minY, int maxX, int maxY)
@@ -1035,8 +1027,7 @@ public sealed class Particles
 			if (!_bounds.Contains(minX, minY) || !_bounds.Contains(maxX, maxY))
 				return false;
 			if (_hasBodies) {
-				if (_bodyBoxCount > 0 && maxX >= _bodyMinX && minX <= _bodyMaxX && maxY >= _bodyMinY && minY <= _bodyMaxY &&
-					OverlapsBodyBox(minX, minY, maxX, maxY))
+				if (OverlapsBodyBox(minX, minY, maxX, maxY))
 					return false;
 				if (_client) {
 					if ((maxX - minX + 1) * (maxY - minY + 1) > 64)
@@ -1170,7 +1161,9 @@ public sealed class Particles
 					}
 				}
 			}
-			if (_hasBodies && (_client ? EntityReplica.HasParticleBodyCell(x, y) : Cells.BodyCells.TryCell(x, y, out _, out _)))
+			if (_hasBodies && (_client
+				? EntityReplica.HasParticleBodyCell(x, y)
+				: _bodyBoxes != null && _bodyBoxes.Contains(x, y) && Cells.BodyCells.TryCell(x, y, out _, out _)))
 				return 3;
 			if (tx != _lastTileX || ty != _lastTileY) {
 				_lastTileX = tx;
@@ -1214,7 +1207,13 @@ public sealed class Particles
 	public void Update()
 	{
 		ulong frame = Main.GameUpdateCount;
+		_hasReusableClientBodyBoxes = false;
+		_reusableClientBodyBoxes = null;
 		UpdateAuthoredSlots();
+		bool builtClientBodyBoxes = _hasReusableClientBodyBoxes;
+		Core.Physics.IntBoxSpatialIndex reusedClientBodyBoxes = _reusableClientBodyBoxes;
+		_hasReusableClientBodyBoxes = false;
+		_reusableClientBodyBoxes = null;
 		if (!_cadence.TryBeginUpdate(frame, focused: Main.dedServ || Main.hasFocus)) return;
 		if (Fire.Count == 0 && _nativeSlots == _count) return;
 		bool simulating = TerrainPrediction.Simulating;
@@ -1254,17 +1253,16 @@ public sealed class Particles
 					EntityReplica.PrepareParticleBodyCells((uint)frame);
 				CellWorld world = client ? Multiplayer.ClientMatter.World : Cells.MatterSystem.World;
 				bool hasBodies = client || Cells.BodyCells.HasCells;
-				int bodyBoxCount = 0, bodyMinX = 0, bodyMinY = 0, bodyMaxX = -1, bodyMaxY = -1;
+				Core.Physics.IntBoxSpatialIndex bodyBoxes = null;
 				if (!client && hasBodies)
-					bodyBoxCount = Cells.BodyCells.CopyWorldBounds(ref _bodyBoxCache, out bodyMinX, out bodyMinY, out bodyMaxX, out bodyMaxY);
-				else if (client && EntityReplica.Visible > 0)
-					bodyBoxCount = CopyClientBodyBounds(ref _bodyBoxCache, out bodyMinX, out bodyMinY, out bodyMaxX, out bodyMaxY);
+					bodyBoxes = Cells.BodyCells.GetBodyBoxIndex();
+				else if (client)
+					bodyBoxes = builtClientBodyBoxes ? reusedClientBodyBoxes : (EntityReplica.Visible > 0 ? BuildClientBodyBoxIndex() : null);
 				bool canInlineTileRead = !client && world == null && !hasBodies;
 				if (_count - _nativeSlots >= 8192) {
 					int n = _count;
 					int chunks = (n + 2047) >> 11;
 					bool mixed = _nativeSlots != 0;
-					var bodyBoxes = _bodyBoxCache;
 					int dispatchPass = NextParallelPassId();
 					PrepareParallelChunkLists(chunks, out List<int>[] deadChunks, out List<int>[] serialChunks);
 					P[] particles = _p;
@@ -1278,7 +1276,7 @@ public sealed class Particles
 						var tCache = GetThreadTileMaskCache(dispatchPass);
 						var aCache = GetThreadAirflowCache(dispatchPass);
 						var lookup = canInlineTileRead ? default : new WorldCellLookup(bounds, world, client, hasBodies,
-							bodyBoxes, bodyBoxCount, bodyMinX, bodyMinY, bodyMaxX, bodyMaxY, tCache, dispatchPass, parallelReadOnly: true);
+							bodyBoxes, tCache, dispatchPass, parallelReadOnly: true);
 						int airQX = int.MinValue, airQY = int.MinValue, airScaleBits = 0;
 						float airVx = 0f, airVy = 0f;
 						int lastTileX = int.MinValue, lastTileY = int.MinValue;
@@ -1313,7 +1311,7 @@ public sealed class Particles
 							serialTileCache = NextTileMaskPass();
 							serialTilePass = _tileMaskPass;
 							serialLookup = new WorldCellLookup(bounds, world, client, hasBodies,
-								_bodyBoxCache, bodyBoxCount, bodyMinX, bodyMinY, bodyMaxX, bodyMaxY, serialTileCache, serialTilePass);
+								bodyBoxes, serialTileCache, serialTilePass);
 							hasSerialLookup = true;
 							extraDead = _serialExtraDead ??= new List<int>(64);
 							extraDead.Clear();
@@ -1330,7 +1328,7 @@ public sealed class Particles
 				var tileCache = NextTileMaskPass();
 				int tilePass = _tileMaskPass;
 				var cellLookup = new WorldCellLookup(bounds, world, client, hasBodies,
-					_bodyBoxCache, bodyBoxCount, bodyMinX, bodyMinY, bodyMaxX, bodyMaxY, tileCache, tilePass);
+					bodyBoxes, tileCache, tilePass);
 				if (_nativeSlots == 0) {
 					for (int i = 0; i < _count; i++)
 						if (!StepParticle(ref _p[i], airTime, bounds, ref cellLookup, canInlineTileRead, tileCache, tilePass, airflowCache, airflowPass)) RemoveAt(i--);
@@ -1680,34 +1678,30 @@ public sealed class Particles
 
 	private static float ContactRandom(float min, float max) => min + Main.rand.NextFloat() * (max - min);
 
-	private static int CopyClientBodyBounds(ref (int X0, int Y0, int X1, int Y1)[] buffer, out int minX, out int minY, out int maxX, out int maxY)
+	private Core.Physics.IntBoxSpatialIndex BuildClientBodyBoxIndex()
 	{
-		minX = minY = 0;
-		maxX = maxY = -1;
 		if (EntityReplica.Visible == 0)
-			return 0;
+			return null;
 		var boxes = EntityReplica.SolidBoxesNear(new Rectangle(int.MinValue / 2, int.MinValue / 2, int.MaxValue, int.MaxValue));
 		int count = boxes.Count;
 		if (count == 0)
-			return 0;
-		if (buffer == null || buffer.Length < count)
-			Array.Resize(ref buffer, Math.Max(count, 8));
+			return null;
+		var index = _clientBodyBoxIndex ??= new Core.Physics.IntBoxSpatialIndex();
+		index.BeginBuild(count);
 		const float invPx = 1f / NoitaScale.Px;
-		int ux0 = int.MaxValue, uy0 = int.MaxValue, ux1 = int.MinValue, uy1 = int.MinValue;
+		const double limit = 500_000_000.0;
 		for (int i = 0; i < count; i++) {
 			var (wx0, wy0, wx1, wy1, _) = boxes[i];
-			int x0 = (int)MathF.Floor(wx0 * invPx) - 1;
-			int y0 = (int)MathF.Floor(wy0 * invPx) - 1;
-			int x1 = (int)MathF.Floor(wx1 * invPx) + 1;
-			int y1 = (int)MathF.Floor(wy1 * invPx) + 1;
-			buffer[i] = (x0, y0, x1, y1);
-			if (x0 < ux0) ux0 = x0;
-			if (y0 < uy0) uy0 = y0;
-			if (x1 > ux1) ux1 = x1;
-			if (y1 > uy1) uy1 = y1;
+			if (!float.IsFinite(wx0) || !float.IsFinite(wy0) || !float.IsFinite(wx1) || !float.IsFinite(wy1))
+				continue;
+			int x0 = (int)Math.Clamp(Math.Floor((double)wx0 * invPx), -limit, limit) - 1;
+			int y0 = (int)Math.Clamp(Math.Floor((double)wy0 * invPx), -limit, limit) - 1;
+			int x1 = (int)Math.Clamp(Math.Floor((double)wx1 * invPx), -limit, limit) + 1;
+			int y1 = (int)Math.Clamp(Math.Floor((double)wy1 * invPx), -limit, limit) + 1;
+			index.Add(x0, y0, x1, y1);
 		}
-		minX = ux0; minY = uy0; maxX = ux1; maxY = uy1;
-		return count;
+		index.EndBuild();
+		return index.Count == 0 ? null : index;
 	}
 
 	internal void UpdateAuthoredSlots()
@@ -1738,16 +1732,18 @@ public sealed class Particles
 				EntityReplica.PrepareParticleBodyCells(Main.GameUpdateCount);
 			CellWorld world = client ? Multiplayer.ClientMatter.World : Cells.MatterSystem.World;
 			bool hasBodies = client || Cells.BodyCells.HasCells;
-			int bodyBoxCount = 0, bodyMinX = 0, bodyMinY = 0, bodyMaxX = -1, bodyMaxY = -1;
+			Core.Physics.IntBoxSpatialIndex bodyBoxes = null;
 			if (!client && hasBodies)
-				bodyBoxCount = Cells.BodyCells.CopyWorldBounds(ref _bodyBoxCache, out bodyMinX, out bodyMinY, out bodyMaxX, out bodyMaxY);
-			else if (client && EntityReplica.Visible > 0)
-				bodyBoxCount = CopyClientBodyBounds(ref _bodyBoxCache, out bodyMinX, out bodyMinY, out bodyMaxX, out bodyMaxY);
+				bodyBoxes = Cells.BodyCells.GetBodyBoxIndex();
+			else if (client) {
+				bodyBoxes = EntityReplica.Visible > 0 ? BuildClientBodyBoxIndex() : null;
+				_hasReusableClientBodyBoxes = true;
+				_reusableClientBodyBoxes = bodyBoxes;
+			}
 			if (_nativeSlots >= 8192) {
 				int n = _count;
 				int chunks = (n + 2047) >> 11;
 				bool allNative = _nativeSlots == n;
-				var bodyBoxes = _bodyBoxCache;
 				int dispatchPass = NextParallelPassId();
 				PrepareParallelChunkLists(chunks, out List<int>[] deadChunks, out List<int>[] serialChunks);
 				P[] particles = _p;
@@ -1761,7 +1757,7 @@ public sealed class Particles
 					var tCache = GetThreadTileMaskCache(dispatchPass);
 					var aCache = GetThreadAirflowCache(dispatchPass);
 					var lookup = new WorldCellLookup(bounds, world, client, hasBodies,
-						bodyBoxes, bodyBoxCount, bodyMinX, bodyMinY, bodyMaxX, bodyMaxY, tCache, dispatchPass, parallelReadOnly: true);
+						bodyBoxes, tCache, dispatchPass, parallelReadOnly: true);
 					int airQX = int.MinValue, airQY = int.MinValue, airScaleBits = 0;
 					float airVx = 0f, airVy = 0f;
 					ref P pBase = ref MemoryMarshal.GetArrayDataReference(particles);
@@ -1792,7 +1788,7 @@ public sealed class Particles
 					if (!hasSerialLookup) {
 						serialTileCache = NextTileMaskPass();
 						serialLookup = new WorldCellLookup(bounds, world, client, hasBodies,
-							_bodyBoxCache, bodyBoxCount, bodyMinX, bodyMinY, bodyMaxX, bodyMaxY, serialTileCache, _tileMaskPass);
+							bodyBoxes, serialTileCache, _tileMaskPass);
 						hasSerialLookup = true;
 						extraDead = _serialExtraDead ??= new List<int>(64);
 						extraDead.Clear();
@@ -1808,7 +1804,7 @@ public sealed class Particles
 			}
 			var tileCache = NextTileMaskPass();
 			var cellLookup = new WorldCellLookup(bounds, world, client, hasBodies,
-				_bodyBoxCache, bodyBoxCount, bodyMinX, bodyMinY, bodyMaxX, bodyMaxY, tileCache, _tileMaskPass);
+				bodyBoxes, tileCache, _tileMaskPass);
 			for (int i = 0; i < _count; i++) {
 				ref P p = ref _p[i];
 				if (!p.NativeSlot) continue;
@@ -2822,6 +2818,9 @@ public sealed class Particles
 		_batchCacheCellCount = -1;
 		_cadence.Reset();
 		_nativeSlotWorld = null;
+		_clientBodyBoxIndex?.Clear();
+		_hasReusableClientBodyBoxes = false;
+		_reusableClientBodyBoxes = null;
 		Fire.Clear();
 		FireForward.Clear();
 	}

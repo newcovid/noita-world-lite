@@ -139,6 +139,7 @@ internal static partial class BodyCells
 	private static readonly HashSet<CoordKey> SurfaceEffectTiles = new();
 	private static bool _hasCorpseCells;
 	private static bool _gridDirty = true;
+	private static bool _boundsDirty = true;
 	private static bool _gridFullRebuild = true;
 	private static bool _gridRefreshAfterCellRemoval;
 	private static readonly HashSet<Body> DirtyGridBodies = new();
@@ -149,6 +150,7 @@ internal static partial class BodyCells
 	private static void MarkBodyGridDirty(Body body, Placed placed)
 	{
 		_gridDirty = true;
+		_boundsDirty = true;
 		if (!_gridFullRebuild && body != null && placed != null) {
 			DirtyGridBodies.Add(body);
 			for (int i = 0; i < placed.ActiveGridTiles.Count; i++)
@@ -160,6 +162,7 @@ internal static partial class BodyCells
 	private static void RetireFromGrid(Body body, Placed removed)
 	{
 		_gridDirty = true;
+		_boundsDirty = true;
 		if (removed != null) {
 			DirtyGridBodies.Remove(body);
 			if (!_gridFullRebuild) {
@@ -226,11 +229,13 @@ internal static partial class BodyCells
 		DirtyGridBodies.Clear();
 		DirtyGridTiles.Clear();
 		BirthMarks.Clear();
-		_bodyBoxCount = 0;
-		_unionX0 = _unionY0 = 0;
-		_unionX1 = _unionY1 = -1;
+		BodyBoxIndexes[0].Clear();
+		BodyBoxIndexes[1].Clear();
+		_activeBodyBoxIndex = 0;
+		Volatile.Write(ref _publishedBodyBoxIndex, IntBoxSpatialIndex.Empty);
 		_gridRefreshAfterCellRemoval = false;
 		_gridDirty = true;
+		_boundsDirty = true;
 		_gridFullRebuild = true;
 		InvalidateColors();
 		ResetWalls();
@@ -288,7 +293,7 @@ internal static partial class BodyCells
 			RetireFromGrid(body, removed);
 		}
 		else {
-			_gridDirty = true; _gridFullRebuild = true; InvalidateColors();
+			_gridDirty = true; _boundsDirty = true; _gridFullRebuild = true; InvalidateColors();
 		}
 	}
 
@@ -318,6 +323,7 @@ internal static partial class BodyCells
 		RecheckColorInputs();
 		if (_gridRefreshAfterCellRemoval) {
 			_gridDirty = true;
+			_boundsDirty = true;
 			_gridRefreshAfterCellRemoval = false;
 		}
 		ResetWalls();
@@ -331,7 +337,7 @@ internal static partial class BodyCells
 				Bodies.Clear();
 				DirtyGridBodies.Clear();
 				DirtyGridTiles.Clear();
-				_gridDirty = true; _gridFullRebuild = true; InvalidateColors();
+				_gridDirty = true; _boundsDirty = true; _gridFullRebuild = true; InvalidateColors();
 			}
 			return;
 		}
@@ -533,76 +539,64 @@ internal static partial class BodyCells
 
 	internal static bool HasCells { get { RefreshGrid(); return Grid.HasCells; } }
 	private static readonly object GridSync = new();
-	private static int _unionX0, _unionY0, _unionX1, _unionY1 = -1;
-	private static (int X0, int Y0, int X1, int Y1)[] _bodyBoxCache = Array.Empty<(int, int, int, int)>();
-	private static int _bodyBoxCount;
+	private static readonly IntBoxSpatialIndex[] BodyBoxIndexes = [new(), new()];
+	private static int _activeBodyBoxIndex;
+	private static IntBoxSpatialIndex _publishedBodyBoxIndex = IntBoxSpatialIndex.Empty;
+
+	private static void EnsureBoundsFresh()
+	{
+		if (!Volatile.Read(ref _gridDirty) && !Volatile.Read(ref _boundsDirty))
+			return;
+		lock (GridSync) {
+			if (_gridDirty)
+				RefreshGridCore();
+			if (_boundsDirty)
+				RefreshBodyBoundsCache();
+		}
+	}
+
+	internal static IntBoxSpatialIndex GetBodyBoxIndex()
+	{
+		EnsureBoundsFresh();
+		return Volatile.Read(ref _publishedBodyBoxIndex);
+	}
 
 	internal static bool AnyInBoxFast(int x0, int y0, int x1, int y1)
 	{
-		if (Volatile.Read(ref _gridDirty))
-			RefreshGrid();
-		int count = Volatile.Read(ref _bodyBoxCount);
-		if (count == 0 || x1 < _unionX0 || x0 > _unionX1 || y1 < _unionY0 || y0 > _unionY1)
-			return false;
-		for (int i = 0; i < count; i++) {
-			ref readonly var b = ref _bodyBoxCache[i];
-			if (b.X1 >= x0 && b.X0 <= x1 && b.Y1 >= y0 && b.Y0 <= y1)
-				return true;
-		}
-		return false;
+		EnsureBoundsFresh();
+		return Volatile.Read(ref _publishedBodyBoxIndex).Overlaps(x0, y0, x1, y1);
 	}
 
 	internal static int CopyWorldBounds(ref (int X0, int Y0, int X1, int Y1)[] buffer, out int minX, out int minY, out int maxX, out int maxY)
 	{
-		RefreshGrid();
-		int count = _bodyBoxCount;
-		minX = _unionX0; minY = _unionY0; maxX = _unionX1; maxY = _unionY1;
-		if (count == 0)
-			return 0;
-		if (buffer == null || buffer.Length < count)
-			Array.Resize(ref buffer, count);
-		Array.Copy(_bodyBoxCache, 0, buffer, 0, count);
-		return count;
+		EnsureBoundsFresh();
+		return Volatile.Read(ref _publishedBodyBoxIndex).CopyBoxes(ref buffer, out minX, out minY, out maxX, out maxY);
 	}
 
 	private static void RefreshBodyBoundsCache()
 	{
-		_bodyBoxCount = 0;
 		if (Bodies.Count == 0) {
-			_unionX0 = _unionY0 = 0;
-			_unionX1 = _unionY1 = -1;
+			Volatile.Write(ref _publishedBodyBoxIndex, IntBoxSpatialIndex.Empty);
+			Volatile.Write(ref _boundsDirty, false);
 			return;
 		}
-		if (_bodyBoxCache.Length < Bodies.Count)
-			_bodyBoxCache = new (int, int, int, int)[Math.Max(Bodies.Count, 8)];
-		int ux0 = int.MaxValue, uy0 = int.MaxValue, ux1 = int.MinValue, uy1 = int.MinValue;
+		int nextSlot = _activeBodyBoxIndex ^ 1;
+		IntBoxSpatialIndex next = BodyBoxIndexes[nextSlot];
+		next.BeginBuild(Bodies.Count);
 		foreach (Placed placed in Bodies.Values) {
 			if (!placed.HasWorldBounds || placed.Pixels.Count == 0)
 				continue;
-			int x0 = placed.WorldX0, y0 = placed.WorldY0, x1 = placed.WorldX1, y1 = placed.WorldY1;
-			_bodyBoxCache[_bodyBoxCount++] = (x0, y0, x1, y1);
-			if (x0 < ux0) ux0 = x0;
-			if (y0 < uy0) uy0 = y0;
-			if (x1 > ux1) ux1 = x1;
-			if (y1 > uy1) uy1 = y1;
+			next.Add(placed.WorldX0, placed.WorldY0, placed.WorldX1, placed.WorldY1);
 		}
-		if (_bodyBoxCount == 0) {
-			_unionX0 = _unionY0 = 0;
-			_unionX1 = _unionY1 = -1;
-			return;
-		}
-		_unionX0 = ux0; _unionY0 = uy0; _unionX1 = ux1; _unionY1 = uy1;
+		next.EndBuild();
+		_activeBodyBoxIndex = nextSlot;
+		Volatile.Write(ref _publishedBodyBoxIndex, next.Count == 0 ? IntBoxSpatialIndex.Empty : next);
+		Volatile.Write(ref _boundsDirty, false);
 	}
 	internal static bool AnyInBox(int x0, int y0, int x1, int y1)
 	{
-		RefreshGrid();
-		if (!Grid.HasCells) return false;
-		foreach (Placed placed in Bodies.Values) {
-			if (placed.HasWorldBounds && placed.Pixels.Count > 0 &&
-				placed.WorldX1 >= x0 && placed.WorldX0 <= x1 && placed.WorldY1 >= y0 && placed.WorldY0 <= y1)
-				return true;
-		}
-		return false;
+		EnsureBoundsFresh();
+		return Grid.HasCells && Volatile.Read(ref _publishedBodyBoxIndex).Overlaps(x0, y0, x1, y1);
 	}
 	internal static bool HasCorpseCells { get { RefreshGrid(); return _hasCorpseCells; } }
 	internal static (ulong Mask, ushort UniformMaterial) TileCoverage(int x, int y)
@@ -703,7 +697,8 @@ internal static partial class BodyCells
 			return;
 		}
 		if (DirtyGridBodies.Count == 0 && DirtyGridTiles.Count == 0) {
-			if (Bodies.Count > 0 && _bodyBoxCount == 0) RefreshBodyBoundsCache();
+			if (_boundsDirty || (Bodies.Count > 0 && Volatile.Read(ref _publishedBodyBoxIndex).Count == 0))
+				RefreshBodyBoundsCache();
 			Volatile.Write(ref _gridDirty, false);
 			return;
 		}
@@ -878,6 +873,8 @@ internal static partial class BodyCells
 			_hasCorpseCells |= placed.IsCorpse;
 		}
 		Bodies.Add(body, placed);
+		if (placed.HasWorldBounds)
+			Volatile.Write(ref _boundsDirty, true);
 		InvalidateColorsForBody(body, placed);
 	}
 

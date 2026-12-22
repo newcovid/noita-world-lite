@@ -249,7 +249,7 @@ internal static partial class BodyCells
 			MarkBodyGridDirty(body, placed);
 		}
 		else {
-			_gridDirty = true; _gridFullRebuild = true; InvalidateColors();
+			_gridDirty = true; _boundsDirty = true; _gridFullRebuild = true; InvalidateColors();
 		}
 	}
 

@@ -811,11 +811,18 @@ public abstract partial class SpellWorld : EntityWorld
 	private protected void UpdateCrackWalkers()
 	{
 		// The native pass visits material cracks before SpriteStains, including registrations born later in the same pass.
-		for (int i = 0; i < _crackWalkers.Count; i++) {
-			var walker = _crackWalkers[i];
-			if (!walker.Enabled || !IsRegistered(walker) || !CanUpdateSlottedComponent(walker.Entity)) continue;
-			UpdatedEntity = walker.Entity;
-			UpdateComponent(walker, walker.Entity);
+		if (_crackWalkers.Count == 0) return;
+		CrackTarget.BeginPass();
+		try {
+			for (int i = 0; i < _crackWalkers.Count; i++) {
+				var walker = _crackWalkers[i];
+				if (!walker.Enabled || !IsRegistered(walker) || !CanUpdateSlottedComponent(walker.Entity)) continue;
+				UpdatedEntity = walker.Entity;
+				UpdateComponent(walker, walker.Entity);
+			}
+		}
+		finally {
+			CrackTarget.EndPass();
 		}
 		_crackWalkers.RemoveAll(walker => !IsRegistered(walker));
 	}

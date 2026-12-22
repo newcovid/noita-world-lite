@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Box2D.NetStandard.Dynamics.Bodies;
 using Microsoft.Xna.Framework;
 using NoitaWorld.Content.Cells;
@@ -38,9 +37,26 @@ public static class Cracks
 	private static bool Crackable(string material)
 	{
 		ushort m = Matter.Id(material);
-		return m != 0 && MatterSystem.Rules is { } rules && rules.Crackable[m];
+		return m != 0 && MatterSystem.Rules is { } rules && IsCrackableId(rules.Crackable, m);
 	}
-	private static bool Crackable(ushort material) => material != 0 && MatterSystem.Rules is { } rules && rules.Crackable[material];
+	private static bool Crackable(ushort material) =>
+		material != 0 && MatterSystem.Rules is { } rules && IsCrackableId(rules.Crackable, material);
+	private static bool IsCrackableId(bool[] crackable, ushort material) =>
+		material != 0 && material < crackable.Length && crackable[material];
+	private static bool IsCrackableMaterial(bool[] crackable, string material) =>
+		IsCrackableId(crackable, Matter.Id(material));
+
+	private static bool HasCrackableShapeBridgeMaterial(NoitaEntity e, Body body)
+	{
+		if (BodyRig.Of(e) != null) {
+			foreach (PhysicsImageShapeBehaviour s in e.ComponentsOf<PhysicsImageShapeBehaviour>())
+				if (s.Body == body && s.Mask != null && Crackable(s.BridgeMaterial))
+					return true;
+			return false;
+		}
+		return e.First<PhysicsBodyBehaviour>() is { Body: { } b, ImageShape: { Mask: not null } shape } &&
+			b == body && Crackable(shape.BridgeMaterial);
+	}
 
 	/// <summary>
 	/// After a physics step: each new contact of a dynamic crackable body whose own point velocity was over 5 of
@@ -66,7 +82,7 @@ public static class Cracks
 		if (speed <= 5) return;
 		bool eligible = OwnerBodies.Current?.HasCrackMaterial(body) == true ||
 			(e.First<FallingGround>() is { } loose && loose.Body == body ? Crackable(loose.Material) :
-			BodyDamage.Shapes(e, body).Any(s => Crackable(s.shape.BridgeMaterial)));
+			HasCrackableShapeBridgeMaterial(e, body));
 		if (!eligible) return;
 		var cause = CastBodyContacts.Next(physics, body);
 		if (world.IsPrivateCast && !cause.HasValue) return;
@@ -88,48 +104,255 @@ public static class Cracks
 	/// <summary>The cells a walker cracks this frame: body pixels near it, then the matter's.</summary>
 	internal sealed class Target : ICrackTarget
 	{
-		private readonly List<(NoitaEntity e, Body body)> _near = new();
+		private const float CoordLimit = 4_000_000f;
+
+		private readonly struct BodyShape(PhysicsImageShapeBehaviour shape, Vector2 pivot)
+		{
+			public readonly PhysicsImageShapeBehaviour Shape = shape;
+			public readonly Vector2 Pivot = pivot;
+		}
+
+		private readonly struct Candidate(
+			NoitaEntity entity, Body body, FallingGround loose,
+			PhysicsImageShapeBehaviour singleShape, Vector2 singleShapePivot,
+			int extraShapeStart, int extraShapeCount,
+			float posX, float posY, float reach)
+		{
+			public readonly NoitaEntity Entity = entity;
+			public readonly Body Body = body;
+			public readonly FallingGround Loose = loose;
+			public readonly PhysicsImageShapeBehaviour SingleShape = singleShape;
+			public readonly Vector2 SingleShapePivot = singleShapePivot;
+			public readonly int ExtraShapeStart = extraShapeStart;
+			public readonly int ExtraShapeCount = extraShapeCount;
+			public readonly float PosX = posX;
+			public readonly float PosY = posY;
+			public readonly float Reach = reach;
+		}
+
+		private readonly List<Candidate> _candidates = new();
+		private readonly List<BodyShape> _extraShapes = new();
+		private readonly IntBoxSpatialIndex _bodyIndex = new(cellShift: 6);
+		private readonly List<int> _queryHits = new();
+		private readonly List<int> _near = new();
 		private readonly HashSet<PhysicsImageShapeBehaviour> _changed = new();
 		private readonly HashSet<FallingGround> _changedLoose = new();
 
-		/// <summary>Gathers the bodies whose images may reach within 16 px of the walker this frame.</summary>
+		private PhysicsWorld _indexWorld;
+		private int _indexBodySetVersion = -1;
+		private bool _inPass;
+		private bool _indexValid;
+		private bool _hasExtremeCoords;
+		private float _queryX, _queryY;
+		private bool _hasQuery;
+		private bool _nearPopulated;
+
+		internal void BeginPass()
+		{
+			_inPass = true;
+			InvalidateBodyIndex();
+		}
+
+		internal void EndPass()
+		{
+			_inPass = false;
+			InvalidateBodyIndex();
+			_hasQuery = false;
+			_nearPopulated = false;
+			_near.Clear();
+			_queryHits.Clear();
+			_candidates.Clear();
+			_extraShapes.Clear();
+			_bodyIndex.Clear();
+		}
+
+		private void InvalidateBodyIndex()
+		{
+			_indexValid = false;
+			_indexWorld = null;
+			_indexBodySetVersion = -1;
+			_hasExtremeCoords = false;
+		}
+
+		private static bool MayBeCrackable(bool[] crackable, PhysicsImageShapeBehaviour shape)
+		{
+			if (shape.PixelMaterials != null)
+				return true;
+			return IsCrackableMaterial(crackable, shape.S("material"));
+		}
+
+		/// <summary>Records the walker's position so nearby crackable bodies are gathered lazily when a step inspects bodies.</summary>
 		public void Around(float x, float y)
 		{
+			_queryX = x;
+			_queryY = y;
+			_hasQuery = true;
+			_nearPopulated = false;
 			_near.Clear();
-			if (PhysicsSystem.World is not { OwnedBodies.Count: > 0 } pw)
+			if (!_inPass)
+				InvalidateBodyIndex();
+		}
+
+		private void EnsureBodyIndex(PhysicsWorld pw)
+		{
+			var owned = pw.OwnedBodies;
+			int version = pw.BodySetVersion;
+			if (_indexValid && ReferenceEquals(_indexWorld, pw) && _indexBodySetVersion == version)
 				return;
-			foreach (Body body in pw.OwnedBodies) {
+			_candidates.Clear();
+			_extraShapes.Clear();
+			_bodyIndex.BeginBuild();
+			_indexWorld = pw;
+			_indexBodySetVersion = version;
+			_hasExtremeCoords = false;
+			_indexValid = true;
+			var rules = MatterSystem.Rules;
+			if (rules == null || owned.Count == 0) {
+				_bodyIndex.EndBuild();
+				return;
+			}
+			bool[] crackable = rules.Crackable;
+			float pxPerMeter = PhysicsWorld.PxPerMeter;
+			for (int i = 0; i < owned.Count; i++) {
+				Body body = owned[i];
 				if (body.UserData is not NoitaEntity { Alive: true } e || e.Host != null)
 					continue;
-				System.Numerics.Vector2 p = body.GetPosition() * PhysicsWorld.PxPerMeter;
-				float reach = 16;
-				if (e.First<FallingGround>() is { } loose && loose.Body == body)
-					reach += loose.Mask.GetLength(0) + loose.Mask.GetLength(1) + MathF.Abs(loose.Pivot.X) + MathF.Abs(loose.Pivot.Y);
-				foreach (var (_, mask, _, _) in BodyDamage.Shapes(e, body))
+				float reach = 16f;
+				FallingGround crackableLoose = null;
+				if (e.First<FallingGround>() is { } loose && loose.Body == body && loose.Mask is { } looseMask) {
+					reach += looseMask.GetLength(0) + looseMask.GetLength(1) + MathF.Abs(loose.Pivot.X) + MathF.Abs(loose.Pivot.Y);
+					if (loose.PixelMaterials != null || IsCrackableMaterial(crackable, loose.Material))
+						crackableLoose = loose;
+				}
+				PhysicsImageShapeBehaviour singleShape = null;
+				Vector2 singlePivot = default;
+				int extraStart = _extraShapes.Count;
+				int extraCount = 0;
+				if (BodyRig.Of(e) != null) {
+					foreach (PhysicsImageShapeBehaviour s in e.ComponentsOf<PhysicsImageShapeBehaviour>()) {
+						if (s.Body != body || s.Mask is not { } mask)
+							continue;
+						reach = Math.Max(reach, mask.GetLength(0) + mask.GetLength(1) + 16);
+						if (!MayBeCrackable(crackable, s))
+							continue;
+						if (singleShape == null) {
+							singleShape = s;
+							singlePivot = s.Pivot;
+						}
+						else {
+							_extraShapes.Add(new BodyShape(s, s.Pivot));
+							extraCount++;
+						}
+					}
+				}
+				else if (e.First<PhysicsBodyBehaviour>() is { Body: { } b, ImageShape: { Mask: { } mask } shape } pb && b == body) {
 					reach = Math.Max(reach, mask.GetLength(0) + mask.GetLength(1) + 16);
-				if (MathF.Abs(p.X - x) <= reach && MathF.Abs(p.Y - y) <= reach)
-					_near.Add((e, body));
+					if (MayBeCrackable(crackable, shape)) {
+						singleShape = shape;
+						singlePivot = pb.ImagePivot;
+					}
+				}
+				if (crackableLoose == null && singleShape == null)
+					continue;
+				System.Numerics.Vector2 p = body.GetPosition() * pxPerMeter;
+				if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(reach)) {
+					if (extraCount > 0)
+						_extraShapes.RemoveRange(extraStart, extraCount);
+					continue;
+				}
+				_candidates.Add(new Candidate(e, body, crackableLoose, singleShape, singlePivot, extraStart, extraCount, p.X, p.Y, reach));
+				if (MathF.Abs(p.X) + reach > CoordLimit || MathF.Abs(p.Y) + reach > CoordLimit) {
+					_hasExtremeCoords = true;
+					_bodyIndex.Add(0, 0, 0, 0);
+				}
+				else {
+					int x0 = (int)Math.Floor((double)p.X - reach) - 1;
+					int y0 = (int)Math.Floor((double)p.Y - reach) - 1;
+					int x1 = (int)Math.Ceiling((double)p.X + reach) + 1;
+					int y1 = (int)Math.Ceiling((double)p.Y + reach) + 1;
+					_bodyIndex.Add(x0, y0, x1, y1);
+				}
+			}
+			_bodyIndex.EndBuild();
+		}
+
+		private void EnsureNear()
+		{
+			if (_nearPopulated)
+				return;
+			_nearPopulated = true;
+			_near.Clear();
+			if (!_hasQuery || !float.IsFinite(_queryX) || !float.IsFinite(_queryY))
+				return;
+			if (PhysicsSystem.World is not { OwnedBodies.Count: > 0 } pw)
+				return;
+			EnsureBodyIndex(pw);
+			int count = _candidates.Count;
+			if (count == 0)
+				return;
+			if (_hasExtremeCoords || MathF.Abs(_queryX) > CoordLimit || MathF.Abs(_queryY) > CoordLimit) {
+				for (int i = 0; i < count; i++) {
+					Candidate c = _candidates[i];
+					if (MathF.Abs(c.PosX - _queryX) <= c.Reach && MathF.Abs(c.PosY - _queryY) <= c.Reach)
+						_near.Add(i);
+				}
+				return;
+			}
+			int qx = (int)MathF.Floor(_queryX);
+			int qy = (int)MathF.Floor(_queryY);
+			_bodyIndex.CollectContaining(qx, qy, _queryHits);
+			for (int i = 0; i < _queryHits.Count; i++) {
+				int idx = _queryHits[i];
+				Candidate c = _candidates[idx];
+				if (MathF.Abs(c.PosX - _queryX) <= c.Reach && MathF.Abs(c.PosY - _queryY) <= c.Reach)
+					_near.Add(idx);
 			}
 		}
 
 		private bool Find(int x, int y, out NoitaEntity entity, out Body hit, out PhysicsImageShapeBehaviour shape, out FallingGround loose, out int ix, out int iy)
 		{
-			var centre = new System.Numerics.Vector2(x + 0.5f, y + 0.5f) / PhysicsWorld.PxPerMeter;
-			foreach (var (e, body) in _near) {
-				if (e.First<FallingGround>() is { } part && part.Body == body) {
-					System.Numerics.Vector2 local = body.GetLocalPoint(centre) * PhysicsWorld.PxPerMeter;
+			EnsureNear();
+			int nearCount = _near.Count;
+			if (nearCount == 0 || MatterSystem.Rules is not { } rules) {
+				(entity, hit, shape, loose, ix, iy) = (null, null, null, null, 0, 0);
+				return false;
+			}
+			bool[] crackable = rules.Crackable;
+			float pxPerMeter = PhysicsWorld.PxPerMeter;
+			var centre = new System.Numerics.Vector2(x + 0.5f, y + 0.5f) / pxPerMeter;
+			for (int ni = 0; ni < nearCount; ni++) {
+				Candidate c = _candidates[_near[ni]];
+				Body body = c.Body;
+				System.Numerics.Vector2 local = body.GetLocalPoint(centre) * pxPerMeter;
+				if (c.Loose is { } part && part.Mask is { } lMask) {
 					int px = (int)MathF.Floor(local.X + part.Pivot.X), py = (int)MathF.Floor(local.Y + part.Pivot.Y);
-					if ((uint)px < (uint)part.Mask.GetLength(0) && (uint)py < (uint)part.Mask.GetLength(1) && part.Mask[px, py] && Crackable(part.MaterialAt(px, py))) {
-						(entity, hit, shape, loose, ix, iy) = (e, body, null, part, px, py);
+					if ((uint)px < (uint)lMask.GetLength(0) && (uint)py < (uint)lMask.GetLength(1) && lMask[px, py] &&
+						IsCrackableId(crackable, part.MaterialAt(px, py))) {
+						(entity, hit, shape, loose, ix, iy) = (c.Entity, body, null, part, px, py);
 						return true;
 					}
 				}
-				foreach (var (s, mask, pivot, material) in BodyDamage.Shapes(e, body)) {
-					System.Numerics.Vector2 local = body.GetLocalPoint(centre) * PhysicsWorld.PxPerMeter;
-					int px = (int)MathF.Floor(local.X + pivot.X), py = (int)MathF.Floor(local.Y + pivot.Y);
-					if ((uint)px < (uint)mask.GetLength(0) && (uint)py < (uint)mask.GetLength(1) && mask[px, py] && Crackable(s.MaterialAt(px, py))) {
-						(entity, hit, shape, loose, ix, iy) = (e, body, s, null, px, py);
-						return true;
+				if (c.SingleShape is { } firstShape) {
+					bool[,] mask = firstShape.Mask;
+					if (mask != null) {
+						int px = (int)MathF.Floor(local.X + c.SingleShapePivot.X), py = (int)MathF.Floor(local.Y + c.SingleShapePivot.Y);
+						if ((uint)px < (uint)mask.GetLength(0) && (uint)py < (uint)mask.GetLength(1) && mask[px, py] &&
+							IsCrackableId(crackable, firstShape.MaterialAt(px, py))) {
+							(entity, hit, shape, loose, ix, iy) = (c.Entity, body, firstShape, null, px, py);
+							return true;
+						}
+					}
+					int extraEnd = c.ExtraShapeStart + c.ExtraShapeCount;
+					for (int si = c.ExtraShapeStart; si < extraEnd; si++) {
+						BodyShape bs = _extraShapes[si];
+						bool[,] emask = bs.Shape.Mask;
+						if (emask == null) continue;
+						int px = (int)MathF.Floor(local.X + bs.Pivot.X), py = (int)MathF.Floor(local.Y + bs.Pivot.Y);
+						if ((uint)px < (uint)emask.GetLength(0) && (uint)py < (uint)emask.GetLength(1) && emask[px, py] &&
+							IsCrackableId(crackable, bs.Shape.MaterialAt(px, py))) {
+							(entity, hit, shape, loose, ix, iy) = (c.Entity, body, bs.Shape, null, px, py);
+							return true;
+						}
 					}
 				}
 			}
@@ -161,21 +384,34 @@ public static class Cracks
 
 		public void Break(int x, int y)
 		{
-			if (OwnerBodies.Current?.BreakCrackedAt(x, y) == true) return;
-			if (Find(x, y, out NoitaEntity e, out Body body, out _, out _, out _, out _))
+			if (OwnerBodies.Current?.BreakCrackedAt(x, y) == true) {
+				InvalidateBodyIndex();
+				_nearPopulated = false;
+				_near.Clear();
+				return;
+			}
+			if (Find(x, y, out NoitaEntity e, out Body body, out _, out _, out _, out _)) {
+				InvalidateBodyIndex();
+				_nearPopulated = false;
+				_near.Clear();
 				BodyDamage.CrackOff(e, body);
+			}
 		}
 
 		/// <summary>The bodies' pictures with this frame's cracks.</summary>
 		public void Show()
 		{
-			foreach (PhysicsImageShapeBehaviour s in _changed)
-				if (s.Entity?.Alive == true)
-					s.Redraw();
-			_changed.Clear();
-			foreach (FallingGround part in _changedLoose)
-				if (part.Entity?.Alive == true) part.Redraw();
-			_changedLoose.Clear();
+			if (_changed.Count != 0) {
+				foreach (PhysicsImageShapeBehaviour s in _changed)
+					if (s.Entity?.Alive == true)
+						s.Redraw();
+				_changed.Clear();
+			}
+			if (_changedLoose.Count != 0) {
+				foreach (FallingGround part in _changedLoose)
+					if (part.Entity?.Alive == true) part.Redraw();
+				_changedLoose.Clear();
+			}
 		}
 	}
 

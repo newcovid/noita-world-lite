@@ -121,10 +121,19 @@ internal static partial class BodyCells
 			return true;
 		}
 		MaterializedPixels += BodyMaterialization.Transfer(pixels, target, body.GetAnglePrecise() != 0, Read, Create);
-		if (piece?.Body == body) runtime.Unload(entity);
-		else DestroyGridBody(PhysicsSystem.World, body, entity);
-		if (Bodies.Remove(body, out var removed)) RemoveBodyFire(removed);
-		_gridDirty = true; InvalidateColors();
+		if (piece?.Body == body) {
+			runtime.Unload(entity);
+			if (Bodies.Remove(body, out var removed)) {
+				RemoveBodyFire(removed);
+				RetireFromGrid(body, removed);
+			}
+			else {
+				_gridDirty = true; _boundsDirty = true; _gridFullRebuild = true; InvalidateColors();
+			}
+		}
+		else {
+			DestroyGridBody(PhysicsSystem.World, body, entity);
+		}
 		return true;
 	}
 }

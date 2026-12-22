@@ -151,26 +151,27 @@ public static class BodyDamage
 		return true;
 	}
 
-	private static (float MinX, float MinY, float MaxX, float MaxY)[] _ownedBodyBoxes = Array.Empty<(float, float, float, float)>();
-	private static int _ownedBodyBoxCount, _ownedBodySnapshotCount;
+	private const float OwnedBodyBoxCoordLimit = 4_000_000f;
+	private static readonly IntBoxSpatialIndex OwnedBodyBoxIndex = new(cellShift: 5);
+	private static int _ownedBodySnapshotVersion = -1;
 	private static long _ownedBodyBoxFrame = long.MinValue;
 	private static PhysicsWorld _ownedBodyBoxWorld;
-	private static float _ownedUnionMinX, _ownedUnionMinY, _ownedUnionMaxX, _ownedUnionMaxY;
+	private static bool _ownedBodyBoxHasExtreme;
 
 	internal static void PrepareOwnedBodyBounds(long frame)
 	{
 		var pw = Cells.PhysicsSystem.World;
 		_ownedBodyBoxWorld = pw;
 		_ownedBodyBoxFrame = frame;
-		_ownedBodyBoxCount = 0;
+		_ownedBodyBoxHasExtreme = false;
 		if (pw == null || pw.OwnedBodies.Count == 0) {
-			_ownedBodySnapshotCount = 0;
+			_ownedBodySnapshotVersion = pw?.BodySetVersion ?? -1;
+			OwnedBodyBoxIndex.Clear();
 			return;
 		}
 		var owned = pw.OwnedBodies;
-		_ownedBodySnapshotCount = owned.Count;
-		float uMinX = float.PositiveInfinity, uMinY = float.PositiveInfinity;
-		float uMaxX = float.NegativeInfinity, uMaxY = float.NegativeInfinity;
+		_ownedBodySnapshotVersion = pw.BodySetVersion;
+		OwnedBodyBoxIndex.BeginBuild(owned.Count);
 		float pxPerM = PhysicsWorld.PxPerMeter;
 		for (int i = 0; i < owned.Count; i++) {
 			Body b = owned[i];
@@ -192,16 +193,18 @@ public static class BodyDamage
 			}
 			if (!any) continue;
 			minX -= 1f; minY -= 1f; maxX += 1f; maxY += 1f;
-			if (_ownedBodyBoxCount == _ownedBodyBoxes.Length)
-				Array.Resize(ref _ownedBodyBoxes, Math.Max(4, _ownedBodyBoxes.Length * 2));
-			_ownedBodyBoxes[_ownedBodyBoxCount++] = (minX, minY, maxX, maxY);
-			if (minX < uMinX) uMinX = minX;
-			if (minY < uMinY) uMinY = minY;
-			if (maxX > uMaxX) uMaxX = maxX;
-			if (maxY > uMaxY) uMaxY = maxY;
+			if (!float.IsFinite(minX) || !float.IsFinite(minY) || !float.IsFinite(maxX) || !float.IsFinite(maxY) ||
+				MathF.Abs(minX) > OwnedBodyBoxCoordLimit || MathF.Abs(minY) > OwnedBodyBoxCoordLimit ||
+				MathF.Abs(maxX) > OwnedBodyBoxCoordLimit || MathF.Abs(maxY) > OwnedBodyBoxCoordLimit) {
+				_ownedBodyBoxHasExtreme = true;
+				OwnedBodyBoxIndex.Clear();
+				return;
+			}
+			OwnedBodyBoxIndex.Add(
+				(int)Math.Floor((double)minX), (int)Math.Floor((double)minY),
+				(int)Math.Ceiling((double)maxX), (int)Math.Ceiling((double)maxY));
 		}
-		_ownedUnionMinX = uMinX; _ownedUnionMinY = uMinY;
-		_ownedUnionMaxX = uMaxX; _ownedUnionMaxY = uMaxY;
+		OwnedBodyBoxIndex.EndBuild();
 	}
 
 	internal static bool AnyOwnedBodyInBoxFast(long frame, Vector2 fromWorld, Vector2 toWorld)
@@ -209,24 +212,22 @@ public static class BodyDamage
 		var pw = Cells.PhysicsSystem.World;
 		if (pw == null || pw.OwnedBodies.Count == 0)
 			return false;
-		if (OwnerBodies.Current != null || !ReferenceEquals(_ownedBodyBoxWorld, pw) ||
-			_ownedBodyBoxFrame != frame || _ownedBodySnapshotCount != pw.OwnedBodies.Count)
+		if (OwnerBodies.Current != null || _ownedBodyBoxHasExtreme || !ReferenceEquals(_ownedBodyBoxWorld, pw) ||
+			_ownedBodyBoxFrame != frame || _ownedBodySnapshotVersion != pw.BodySetVersion)
 			return true;
-		int count = _ownedBodyBoxCount;
-		if (count == 0)
+		if (OwnedBodyBoxIndex.Count == 0)
 			return false;
 		float minX = MathF.Min(fromWorld.X, toWorld.X) / NoitaScale.Px;
 		float maxX = MathF.Max(fromWorld.X, toWorld.X) / NoitaScale.Px;
 		float minY = MathF.Min(fromWorld.Y, toWorld.Y) / NoitaScale.Px;
 		float maxY = MathF.Max(fromWorld.Y, toWorld.Y) / NoitaScale.Px;
-		if (maxX < _ownedUnionMinX || minX > _ownedUnionMaxX || maxY < _ownedUnionMinY || minY > _ownedUnionMaxY)
-			return false;
-		for (int i = 0; i < count; i++) {
-			ref readonly var b = ref _ownedBodyBoxes[i];
-			if (maxX >= b.MinX && minX <= b.MaxX && maxY >= b.MinY && minY <= b.MaxY)
-				return true;
-		}
-		return false;
+		if (!float.IsFinite(minX) || !float.IsFinite(minY) || !float.IsFinite(maxX) || !float.IsFinite(maxY) ||
+			MathF.Abs(minX) > OwnedBodyBoxCoordLimit || MathF.Abs(minY) > OwnedBodyBoxCoordLimit ||
+			MathF.Abs(maxX) > OwnedBodyBoxCoordLimit || MathF.Abs(maxY) > OwnedBodyBoxCoordLimit)
+			return true;
+		return OwnedBodyBoxIndex.Overlaps(
+			(int)Math.Floor((double)minX), (int)Math.Floor((double)minY),
+			(int)Math.Ceiling((double)maxX), (int)Math.Ceiling((double)maxY));
 	}
 
 	/// <summary>The first rigid body a shot meets between two world points: where (world px), the surface normal, the body.</summary>
