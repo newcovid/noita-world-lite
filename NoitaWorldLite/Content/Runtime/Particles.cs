@@ -1218,7 +1218,10 @@ public sealed class Particles
 		if (!_cadence.TryBeginUpdate(frame, focused: Main.dedServ || Main.hasFocus)) return;
 		if (Fire.Count == 0 && _nativeSlots == _count) return;
 		bool simulating = TerrainPrediction.Simulating;
-		if (Fire.Count > 0) {
+		bool steppedFire = Fire.Count > 0;
+		if (steppedFire) {
+			if (!simulating && Main.netMode == Terraria.ID.NetmodeID.MultiplayerClient)
+				EntityReplica.PrepareParticleBodyCells((uint)frame);
 			Func<int, int, bool> stopsFire = simulating
 				? (_ownerSamples ??= new()).Begin().StopsFire
 				: (_worldSamples ??= new()).Begin().StopsFire;
@@ -1234,7 +1237,7 @@ public sealed class Particles
 			var airflowCache = NextAirflowPass();
 			int airflowPass = _airflowPass;
 			if (simulating) {
-				var read = (Fire.Count > 0 ? _ownerSamples : (_ownerSamples ??= new()).Begin()).Read;
+				var read = (steppedFire ? _ownerSamples : (_ownerSamples ??= new()).Begin()).Read;
 				var cellLookup = new DelegateCellLookup(read);
 				if (_nativeSlots == 0) {
 					for (int i = 0; i < _count; i++)
@@ -1257,7 +1260,7 @@ public sealed class Particles
 				else if (client && EntityReplica.Visible > 0)
 					bodyBoxCount = CopyClientBodyBounds(ref _bodyBoxCache, out bodyMinX, out bodyMinY, out bodyMaxX, out bodyMaxY);
 				bool canInlineTileRead = !client && world == null && !hasBodies;
-				if (Fire.Count == 0 && _count - _nativeSlots >= 8192) {
+				if (_count - _nativeSlots >= 8192) {
 					int n = _count;
 					int chunks = (n + 2047) >> 11;
 					bool mixed = _nativeSlots != 0;
@@ -1399,7 +1402,7 @@ public sealed class Particles
 		float lastCellX = p.LastCell.X * invPx, lastCellY = p.LastCell.Y * invPx;
 		float dx = tx - lastCellX, dy = ty - lastCellY;
 		float distSq = dx * dx + dy * dy;
-		if (distSq < 0.249f) {
+		if (distSq < 0.25f) {
 			p.Life = nextLife;
 			p.Alpha = nextAlpha;
 			if (p.DrawLong) p.Previous = p.Pos;
@@ -1412,10 +1415,10 @@ public sealed class Particles
 			MathF.Abs(posX - lastCellX) <= 1.5f &&
 			MathF.Abs(posY - lastCellY) <= 1.5f) {
 			int px0 = (int)posX, py0 = (int)posY;
-			int minX = (px0 < txi ? px0 : txi) - 1;
-			int maxX = (px0 > txi ? px0 : txi) + 1;
-			int minY = (py0 < tyi ? py0 : tyi) - 1;
-			int maxY = (py0 > tyi ? py0 : tyi) + 1;
+			int minX = (px0 < txi ? px0 : txi) - 2;
+			int maxX = (px0 > txi ? px0 : txi) + 2;
+			int minY = (py0 < tyi ? py0 : tyi) - 2;
+			int maxY = (py0 > tyi ? py0 : tyi) + 2;
 			bool clear;
 			if (canInlineTileRead) {
 				if (bounds.Contains(minX, minY) && bounds.Contains(maxX, maxY)) {
@@ -1516,7 +1519,7 @@ public sealed class Particles
 				return true;
 			}
 			float dx = tx - p.LastCell.X * invPx, dy = ty - p.LastCell.Y * invPx;
-			if (dx * dx + dy * dy < 0.249f) {
+			if (dx * dx + dy * dy < 0.25f) {
 				p.Pos = target;
 				return true;
 			}
@@ -1581,10 +1584,10 @@ public sealed class Particles
 			MathF.Abs(posY - lastCellY) <= 1.5f) {
 			int px0 = (int)posX, py0 = (int)posY;
 			int tx0i = (int)tx, ty0i = (int)ty;
-			int minX = (px0 < tx0i ? px0 : tx0i) - 1;
-			int maxX = (px0 > tx0i ? px0 : tx0i) + 1;
-			int minY = (py0 < ty0i ? py0 : ty0i) - 1;
-			int maxY = (py0 > ty0i ? py0 : ty0i) + 1;
+			int minX = (px0 < tx0i ? px0 : tx0i) - 2;
+			int maxX = (px0 > tx0i ? px0 : tx0i) + 2;
+			int minY = (py0 < ty0i ? py0 : ty0i) - 2;
+			int maxY = (py0 > ty0i ? py0 : ty0i) + 2;
 			if (bounds.Contains(minX, minY) && bounds.Contains(maxX, maxY)) {
 				int tileX0 = minX >> WorldScale.TileBits, tileY0 = minY >> WorldScale.TileBits;
 				int tileX1 = maxX >> WorldScale.TileBits, tileY1 = maxY >> WorldScale.TileBits;
