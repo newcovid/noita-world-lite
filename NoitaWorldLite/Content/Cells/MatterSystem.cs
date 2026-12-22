@@ -293,6 +293,7 @@ public sealed partial class MatterSystem : ModSystem
 			TrackGrainSound = Main.netMode == NetmodeID.SinglePlayer,
 			TrackLiquidFlowSound = Main.netMode == NetmodeID.SinglePlayer,
 			TrackFireSound = Main.netMode == NetmodeID.SinglePlayer,
+			IsDedicatedServer = Main.dedServ,
 		};
 		Runtime.ProjectileGroundSprites.Bind(World, static () => TWorld.Instance);
 		// a walker's first step sounds Noita's materials/electric_spark there; a server sends it to its clients with the

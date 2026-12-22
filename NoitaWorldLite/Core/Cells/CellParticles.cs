@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using NoitaWorld.Core.Entities;
 
 namespace NoitaWorld.Core.Cells;
@@ -127,6 +129,7 @@ public sealed class CellParticles
 	/// <summary>Number of slots per native pool, shared by decorative and cell-carrying particles.</summary>
 	public int Max { get; set; } = NativePoolLimit;
 	internal Func<GridParticleAppearance, int> CosmeticCount { get; set; }
+	internal int LiveCountInPool(GridParticleAppearance appearance) => _poolCounts[GridParticleGlow.PoolIndex(appearance)];
 	internal int CountInPool(GridParticleAppearance appearance) => _poolCounts[GridParticleGlow.PoolIndex(appearance)] + _w.PendingShards(appearance);
 	internal bool HasCapacity(GridParticleAppearance appearance) =>
 		CountInPool(appearance) + (CosmeticCount?.Invoke(appearance) ?? 0) < Max;
@@ -384,42 +387,753 @@ public sealed class CellParticles
 		return _w.InBounds((int)x, (int)y) && (region == null || region((int)x >> CellChunk.Bits, (int)y >> CellChunk.Bits));
 	}
 
+	private const int ParallelThreshold = 2048;
+	private const int ParallelChunkSize = 1024;
+	// Strictly below the highest float32 d2 < 0.25f whose MathF.Sqrt(d2) + 0.5f rounds to 1.0f -> n = 1.
+	private const float SubHalfStepSqLimit = 0.2499999f;
+	private const byte ParallelStepOk = 0;
+	private const byte ParallelStepEnded = 1;
+	private const byte ParallelStepSerial = 2;
+
+	private readonly record struct HitboxCandidate(int Index, float X, float Y);
+
+	private List<int>[] _parallelSerialChunks = Array.Empty<List<int>>();
+	private List<HitboxCandidate>[] _parallelHitboxChunks = Array.Empty<List<HitboxCandidate>>();
+	private List<int>[] _parallelEndedPos0 = Array.Empty<List<int>>();
+	private List<int>[] _parallelEndedPos1 = Array.Empty<List<int>>();
+	private List<int>[] _parallelEndedPos2 = Array.Empty<List<int>>();
+	private int[] _parallelPoolCounts = Array.Empty<int>();
+	private int[] _parallelChunkPoolOffsets = Array.Empty<int>();
+	private byte[] _parallelEndedMasks = Array.Empty<byte>();
+	private int[] _parallelFirstEnded = Array.Empty<int>();
+	private bool[] _parallelNeedsHitbox = Array.Empty<bool>();
+
+	private void EnsureParallelScratch(int chunks)
+	{
+		if (_parallelSerialChunks.Length < chunks) {
+			int old = _parallelSerialChunks.Length;
+			Array.Resize(ref _parallelSerialChunks, chunks);
+			Array.Resize(ref _parallelHitboxChunks, chunks);
+			Array.Resize(ref _parallelEndedPos0, chunks);
+			Array.Resize(ref _parallelEndedPos1, chunks);
+			Array.Resize(ref _parallelEndedPos2, chunks);
+			Array.Resize(ref _parallelPoolCounts, chunks * 3);
+			Array.Resize(ref _parallelChunkPoolOffsets, chunks * 3);
+			Array.Resize(ref _parallelEndedMasks, chunks);
+			Array.Resize(ref _parallelFirstEnded, chunks);
+			Array.Resize(ref _parallelNeedsHitbox, chunks);
+			for (int i = old; i < chunks; i++) {
+				_parallelSerialChunks[i] = new List<int>(16);
+				_parallelHitboxChunks[i] = new List<HitboxCandidate>(64);
+				_parallelEndedPos0[i] = new List<int>(32);
+				_parallelEndedPos1[i] = new List<int>(32);
+				_parallelEndedPos2[i] = new List<int>(32);
+			}
+		}
+	}
+
 	internal void Step()
 	{
 		LiquidLandings = GrainLandings = default;
 		RefreshViews();
 		_hitboxes.Clear();
-		bool collectedHitboxes = false, anyEnded = false;
 		int count = _list.Count;
-		for (int i = 0; i < count; i++) {
-			P p = _list[i];
-			try { p.End = Advance(ref p, ref collectedHitboxes) ? StepEnd.Landed : StepEnd.None; }
-			catch (Exception error) when (HandoffMissingPage?.Invoke(p, error) == true) { p.End = StepEnd.MissingPage; }
-			anyEnded |= p.End != StepEnd.None;
-			_list[i] = p;
-		}
-		if (!anyEnded) return;
+		if (count == 0) return;
+		bool collectedHitboxes = false;
+		byte endedPoolMask = 0;
+		int firstEnded = count;
 
-		// The native pass completes the movement batches before the native pass drains the rear, front, and luminous pools.
-		if (_retirementSlots.Length < count)
-			Array.Resize(ref _retirementSlots, Math.Max(count, _retirementSlots.Length * 2));
-		Span<int> slots = _retirementSlots.AsSpan(0, count);
-		Span<int> ends = stackalloc int[] { 0, _poolCounts[0], _poolCounts[0] + _poolCounts[1] };
-		for (int i = 0; i < count; i++)
-			slots[ends[GridParticleGlow.PoolIndex(_list[i].Appearance)]++] = i;
-		RetirePool(slots[ends[0]..ends[1]]);
-		RetirePool(slots[..ends[0]]);
-		RetirePool(slots[ends[1]..]);
-		_list.RemoveAll(static p => p.End == StepEnd.Removed);
+		bool usedParallel = _w.Parallel && count >= ParallelThreshold && _w.LoadPage == null && HandoffMissingPage == null;
+		int parallelChunks = 0;
+		ParallelOptions parallelOptions = null;
+		if (usedParallel) {
+			parallelOptions = ParallelismPolicy.ForServer(_w.IsDedicatedServer);
+			parallelChunks = StepParallel(count, parallelOptions, ref collectedHitboxes, ref endedPoolMask, ref firstEnded);
+		}
+		else {
+			StepSerial(count, ref collectedHitboxes, ref endedPoolMask, ref firstEnded);
+		}
+		if (endedPoolMask == 0) return;
+
+		RetireEndedPools(count, endedPoolMask, firstEnded, usedParallel, parallelChunks, parallelOptions);
 	}
 
-	private void RetirePool(ReadOnlySpan<int> slots)
+	private void StepSerial(int count, ref bool collectedHitboxes, ref byte endedPoolMask, ref int firstEnded)
+	{
+		if (HandoffMissingPage != null) {
+			for (int i = 0; i < count; i++) {
+				P p = _list[i];
+				try { p.End = Advance(ref p, ref collectedHitboxes) ? StepEnd.Landed : StepEnd.None; }
+				catch (Exception error) when (HandoffMissingPage?.Invoke(p, error) == true) { p.End = StepEnd.MissingPage; }
+				if (p.End != StepEnd.None) {
+					endedPoolMask |= (byte)(1 << GridParticleGlow.PoolIndex(p.Appearance));
+					if (i < firstEnded) firstEnded = i;
+				}
+				_list[i] = p;
+			}
+			return;
+		}
+		if (CollectHitboxes == null) {
+			Span<P> span = CollectionsMarshal.AsSpan(_list);
+			for (int i = 0; i < count; i++) {
+				ref P p = ref span[i];
+				p.End = Advance(ref p, ref collectedHitboxes) ? StepEnd.Landed : StepEnd.None;
+				if (p.End != StepEnd.None) {
+					endedPoolMask |= (byte)(1 << GridParticleGlow.PoolIndex(p.Appearance));
+					if (i < firstEnded) firstEnded = i;
+				}
+			}
+			return;
+		}
+		Span<P> spanWithHitboxes = CollectionsMarshal.AsSpan(_list);
+		for (int i = 0; i < count; i++) {
+			if (!collectedHitboxes) {
+				P copy = _list[i];
+				copy.End = Advance(ref copy, ref collectedHitboxes) ? StepEnd.Landed : StepEnd.None;
+				_list[i] = copy;
+				if (collectedHitboxes) spanWithHitboxes = CollectionsMarshal.AsSpan(_list);
+				if (copy.End != StepEnd.None) {
+					endedPoolMask |= (byte)(1 << GridParticleGlow.PoolIndex(copy.Appearance));
+					if (i < firstEnded) firstEnded = i;
+				}
+				continue;
+			}
+			ref P p = ref spanWithHitboxes[i];
+			p.End = Advance(ref p, ref collectedHitboxes) ? StepEnd.Landed : StepEnd.None;
+			if (p.End != StepEnd.None) {
+				endedPoolMask |= (byte)(1 << GridParticleGlow.PoolIndex(p.Appearance));
+				if (i < firstEnded) firstEnded = i;
+			}
+		}
+	}
+
+	private int StepParallel(int count, ParallelOptions options, ref bool collectedHitboxes, ref byte endedPoolMask, ref int firstEnded)
+	{
+		int chunks = (count + ParallelChunkSize - 1) / ParallelChunkSize;
+		EnsureParallelScratch(chunks);
+		List<P> list = _list;
+		List<ParticleUpdateBounds> views = _views;
+		List<(float X, float Y, float Force)> attractors = _attractors;
+		CellWorld world = _w;
+		var region = FlightRegion ?? world.Simulated;
+		CellKind[] kinds = world.M.Kind;
+		float[] densities = world.M.Density;
+		bool[] liquidCell = world.Rules?.LiquidCell;
+		byte[] liquidKind = world.Rules?.LiquidKind;
+		double airSeconds = (double)world.Frame / WorldScale.TicksPerSecond;
+		bool viewsEmptyFallback = views.Count == 0 && LocalViews == null && world.Cameras == null;
+		bool hasCollectHitboxes = CollectHitboxes != null;
+		bool hasCastRetirement = world.CastRetirement != null;
+		List<int>[] serialChunks = _parallelSerialChunks;
+		List<HitboxCandidate>[] hitboxChunks = _parallelHitboxChunks;
+		int[] poolCounts = _parallelPoolCounts;
+		byte[] endedMasks = _parallelEndedMasks;
+		int[] firstEndeds = _parallelFirstEnded;
+		bool[] needsHitboxes = _parallelNeedsHitbox;
+
+		Parallel.For(0, chunks, options, chunkIdx => {
+			int start = chunkIdx * ParallelChunkSize;
+			int end = Math.Min(start + ParallelChunkSize, count);
+			Span<P> span = CollectionsMarshal.AsSpan(list);
+			ReadOnlySpan<ParticleUpdateBounds> viewsSpan = CollectionsMarshal.AsSpan(views);
+			ReadOnlySpan<(float X, float Y, float Force)> attractorsSpan = CollectionsMarshal.AsSpan(attractors);
+			List<int> serialList = serialChunks[chunkIdx];
+			serialList.Clear();
+			List<HitboxCandidate> hitboxList = hitboxChunks[chunkIdx];
+			hitboxList.Clear();
+			byte localEndedMask = 0;
+			int localFirstEnded = int.MaxValue;
+			bool localNeedsHitbox = false;
+			int c0 = 0, c1 = 0, c2 = 0;
+
+			int lastChunkX = int.MinValue, lastChunkY = int.MinValue;
+			CellChunk lastChunk = null;
+			ushort[] lastMat = null;
+			int lastSimX = int.MinValue, lastSimY = int.MinValue;
+			bool lastSimIn = true;
+
+			for (int i = start; i < end; i++) {
+				ref P p = ref span[i];
+				int poolIdx = GridParticleGlow.PoolIndex(p.Appearance);
+				if (poolIdx == 1) c1++;
+				else if (poolIdx == 0) c0++;
+				else c2++;
+				byte status = AdvanceParallel(ref p, world, region, kinds, densities, liquidCell, liquidKind, airSeconds,
+					viewsSpan, viewsEmptyFallback, attractorsSpan, hasCastRetirement,
+					ref lastChunkX, ref lastChunkY, ref lastChunk, ref lastMat,
+					ref lastSimX, ref lastSimY, ref lastSimIn, out bool checkHitbox);
+				if (status == ParallelStepSerial) {
+					serialList.Add(i);
+					continue;
+				}
+				if (status == ParallelStepEnded) {
+					p.End = StepEnd.Landed;
+					localEndedMask |= (byte)(1 << poolIdx);
+					if (i < localFirstEnded) localFirstEnded = i;
+				}
+				else {
+					p.End = StepEnd.None;
+					if (checkHitbox) {
+						localNeedsHitbox = true;
+						if (hasCollectHitboxes)
+							hitboxList.Add(new HitboxCandidate(i, p.X, p.Y));
+					}
+				}
+			}
+			int baseP = chunkIdx * 3;
+			poolCounts[baseP] = c0;
+			poolCounts[baseP + 1] = c1;
+			poolCounts[baseP + 2] = c2;
+			endedMasks[chunkIdx] = localEndedMask;
+			firstEndeds[chunkIdx] = localFirstEnded;
+			needsHitboxes[chunkIdx] = localNeedsHitbox;
+		});
+
+		bool anyNeedsHitbox = false;
+		int totalHitboxCandidates = 0;
+		for (int c = 0; c < chunks; c++) {
+			endedPoolMask |= endedMasks[c];
+			if (firstEndeds[c] < firstEnded) firstEnded = firstEndeds[c];
+			if (needsHitboxes[c]) {
+				anyNeedsHitbox = true;
+				totalHitboxCandidates += hitboxChunks[c].Count;
+			}
+			List<int> serialList = serialChunks[c];
+			int sCount = serialList.Count;
+			for (int k = 0; k < sCount; k++) {
+				int idx = serialList[k];
+				P p = _list[idx];
+				p.End = Advance(ref p, ref collectedHitboxes) ? StepEnd.Landed : StepEnd.None;
+				if (p.End != StepEnd.None) {
+					endedPoolMask |= (byte)(1 << GridParticleGlow.PoolIndex(p.Appearance));
+					if (idx < firstEnded) firstEnded = idx;
+				}
+				_list[idx] = p;
+			}
+		}
+
+		if (anyNeedsHitbox) {
+			if (!collectedHitboxes) {
+				CollectHitboxes?.Invoke(this);
+				collectedHitboxes = true;
+			}
+			int hbCount = _hitboxes.Count;
+			if (hbCount > 0 && totalHitboxCandidates > 0) {
+				var hbSpan = CollectionsMarshal.AsSpan(_hitboxes);
+				float uMinX = hbSpan[0].MinX, uMinY = hbSpan[0].MinY, uMaxX = hbSpan[0].MaxX, uMaxY = hbSpan[0].MaxY;
+				for (int h = 1; h < hbCount; h++) {
+					ref readonly var box = ref hbSpan[h];
+					if (box.MinX < uMinX) uMinX = box.MinX;
+					if (box.MinY < uMinY) uMinY = box.MinY;
+					if (box.MaxX > uMaxX) uMaxX = box.MaxX;
+					if (box.MaxY > uMaxY) uMaxY = box.MaxY;
+				}
+				if (totalHitboxCandidates >= ParallelThreshold) {
+					List<(float MinX, float MinY, float MaxX, float MaxY)> hitboxes = _hitboxes;
+					Parallel.For(0, chunks, options, chunkIdx => {
+						List<HitboxCandidate> candidates = hitboxChunks[chunkIdx];
+						int candCount = candidates.Count;
+						if (candCount == 0) return;
+						Span<P> span = CollectionsMarshal.AsSpan(list);
+						ReadOnlySpan<HitboxCandidate> candSpan = CollectionsMarshal.AsSpan(candidates);
+						ReadOnlySpan<(float MinX, float MinY, float MaxX, float MaxY)> boxes = CollectionsMarshal.AsSpan(hitboxes);
+						byte mask = endedMasks[chunkIdx];
+						int fe = firstEndeds[chunkIdx];
+						for (int k = 0; k < candCount; k++) {
+							ref readonly HitboxCandidate cand = ref candSpan[k];
+							if (cand.X < uMinX || cand.X > uMaxX || cand.Y < uMinY || cand.Y > uMaxY)
+								continue;
+							if (!TouchesHitboxSpan(boxes, cand.X, cand.Y))
+								continue;
+							ref P slot = ref span[cand.Index];
+							slot.End = StepEnd.Landed;
+							mask |= (byte)(1 << GridParticleGlow.PoolIndex(slot.Appearance));
+							if (cand.Index < fe) fe = cand.Index;
+						}
+						endedMasks[chunkIdx] = mask;
+						firstEndeds[chunkIdx] = fe;
+					});
+					for (int c = 0; c < chunks; c++) {
+						endedPoolMask |= endedMasks[c];
+						if (firstEndeds[c] < firstEnded) firstEnded = firstEndeds[c];
+					}
+				}
+				else {
+					Span<P> span = CollectionsMarshal.AsSpan(_list);
+					for (int c = 0; c < chunks; c++) {
+						List<HitboxCandidate> candidates = hitboxChunks[c];
+						int candCount = candidates.Count;
+						if (candCount == 0) continue;
+						ReadOnlySpan<HitboxCandidate> candSpan = CollectionsMarshal.AsSpan(candidates);
+						for (int k = 0; k < candCount; k++) {
+							ref readonly HitboxCandidate cand = ref candSpan[k];
+							if (cand.X < uMinX || cand.X > uMaxX || cand.Y < uMinY || cand.Y > uMaxY)
+								continue;
+							if (!TouchesHitboxSpan(hbSpan, cand.X, cand.Y))
+								continue;
+							ref P slot = ref span[cand.Index];
+							slot.End = StepEnd.Landed;
+							endedPoolMask |= (byte)(1 << GridParticleGlow.PoolIndex(slot.Appearance));
+							if (cand.Index < firstEnded) firstEnded = cand.Index;
+						}
+					}
+				}
+			}
+		}
+		return chunks;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool TouchesHitboxSpan(ReadOnlySpan<(float MinX, float MinY, float MaxX, float MaxY)> boxes, float x, float y)
+	{
+		for (int i = 0; i < boxes.Length; i++) {
+			ref readonly var b = ref boxes[i];
+			if (x >= b.MinX && x <= b.MaxX && y >= b.MinY && y <= b.MaxY)
+				return true;
+		}
+		return false;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool LocalCellReadOnly(ReadOnlySpan<ParticleUpdateBounds> views, bool emptyFallback, float x, float y, out int cellX, out int cellY)
+	{
+		for (int i = 0; i < views.Length; i++) {
+			ref readonly var view = ref views[i];
+			int lx = (int)(x - view.Left), ly = (int)(y - view.Top);
+			if (lx >= 0 && ly >= 0 && lx <= view.Right - view.Left && ly <= view.Bottom - view.Top) {
+				cellX = view.Left + lx;
+				cellY = view.Top + ly;
+				return true;
+			}
+		}
+		cellX = (int)x; cellY = (int)y;
+		return emptyFallback;
+	}
+
+	private static byte AdvanceParallel(ref P p, CellWorld world, Func<int, int, bool> region,
+		CellKind[] kinds, float[] densities, bool[] liquidCell, byte[] liquidKind, double airSeconds,
+		ReadOnlySpan<ParticleUpdateBounds> views, bool viewsEmptyFallback,
+		ReadOnlySpan<(float X, float Y, float Force)> attractors, bool hasCastRetirement,
+		ref int lastChunkX, ref int lastChunkY, ref CellChunk lastChunk, ref ushort[] lastMat,
+		ref int lastSimX, ref int lastSimY, ref bool lastSimIn, out bool checkHitbox)
+	{
+		checkHitbox = false;
+		CellCastSource nextCastSource = p.CastSource;
+		if (nextCastSource != null && hasCastRetirement) nextCastSource = world.ActiveSources(nextCastSource);
+		float x = p.X, y = p.Y, vx = p.VX, vy = p.VY, lx = p.LX, ly = p.LY;
+		float prevX = x, prevY = y;
+		float tx = x + vx, ty = y + vy;
+		if (p.Pull > 0) {
+			var (ax, ay, force) = attractors[p.Pull - 1];
+			vx += (ax - x) * force / WorldScale.TicksPerSecondSquaredF;
+			vy += (ay - y) * force / WorldScale.TicksPerSecondSquaredF;
+		}
+		bool thrown = p.Thrown;
+		float gravityScale = thrown ? .25f : 1f;
+		vx += p.GravityX * gravityScale;
+		vy += p.Gravity * gravityScale;
+		if (p.AirForce > 0) {
+			var (ax, ay) = Airflow.Push(tx, ty, p.AirForce, p.AirScale, airSeconds);
+			vx += ax / WorldScale.TicksPerSecondF;
+			vy += ay / WorldScale.TicksPerSecondF;
+		}
+		bool settled = false;
+		float drag = p.Drag;
+		if (drag != 0) {
+			vx -= vx * drag;
+			vy -= vy * drag;
+			if (p.SettlesWhenSlow) {
+				float svx = vx * WorldScale.TicksPerSecondF, svy = vy * WorldScale.TicksPerSecondF;
+				settled = svx * svx + svy * svy < .010000001f;
+			}
+		}
+		if (thrown && vy > 0)
+			thrown = false;
+
+		int txi = (int)tx, tyi = (int)ty;
+		bool inUpdate = world.InBounds(txi, tyi);
+		if (inUpdate && region != null) {
+			int scx = txi >> CellChunk.Bits, scy = tyi >> CellChunk.Bits;
+			if (scx != lastSimX || scy != lastSimY) {
+				lastSimX = scx;
+				lastSimY = scy;
+				lastSimIn = region(scx, scy);
+			}
+			inUpdate = lastSimIn;
+		}
+
+		sbyte passLeft = p.PassLeft;
+		bool stopped;
+		if (!inUpdate) {
+			stopped = true;
+		}
+		else {
+			byte moveStatus = MoveParallel(in p, ref x, ref y, ref lx, ref ly, ref thrown, ref passLeft, tx, ty,
+				world, kinds, densities, liquidCell, liquidKind,
+				views, viewsEmptyFallback, ref lastChunkX, ref lastChunkY, ref lastChunk, ref lastMat);
+			if (moveStatus == ParallelStepSerial)
+				return ParallelStepSerial;
+			stopped = moveStatus == ParallelStepEnded;
+		}
+
+		if (hasCastRetirement && !ReferenceEquals(p.CastSource, nextCastSource)) p.CastSource = nextCastSource;
+		if (p.Fade) p.Alpha = Math.Clamp(p.Alpha - WorldScale.FixedDeltaSeconds, 0f, 1f);
+		if (p.DrawLong) {
+			p.PreviousX = prevX;
+			p.PreviousY = prevY;
+		}
+		p.X = x; p.Y = y;
+		p.VX = vx; p.VY = vy;
+		p.LX = lx; p.LY = ly;
+		p.Thrown = thrown;
+		p.PassLeft = passLeft;
+
+		stopped |= settled;
+		bool expired = !stopped && p.HasLifetime && --p.Life <= 0;
+		if (!stopped && !expired && p.CarriesCell && ++p.ContactAge > 5)
+			checkHitbox = true;
+		return stopped || expired ? ParallelStepEnded : ParallelStepOk;
+	}
+
+	private static byte MoveParallel(in P p, ref float px, ref float py, ref float plx, ref float ply,
+		ref bool thrown, ref sbyte passLeft, float tx, float ty, CellWorld world,
+		CellKind[] kinds, float[] densities, bool[] liquidCell, byte[] liquidKind,
+		ReadOnlySpan<ParticleUpdateBounds> views, bool viewsEmptyFallback,
+		ref int lastChunkX, ref int lastChunkY, ref CellChunk lastChunk, ref ushort[] lastMat)
+	{
+		float dx = tx - plx, dy = ty - ply;
+		float d2 = dx * dx + dy * dy;
+		int n;
+		float d = 0f;
+		if (d2 < SubHalfStepSqLimit) {
+			n = 0;
+		}
+		else {
+			d = MathF.Sqrt(d2);
+			n = Math.Min(60, (int)(d + 0.5f));
+		}
+		if (n > 0) {
+			float ux = dx / d, uy = dy / d, sx = px, sy = py;
+			bool bounded = p.Bounded;
+			for (int k = 0; k < n; k++) {
+				sx += ux;
+				sy += uy;
+				int cx = (int)sx, cy = (int)sy;
+				if (k >= 1 && cx == (int)px && cy == (int)py)
+					continue;
+				if (bounded && !LocalCellReadOnly(views, viewsEmptyFallback, sx, sy, out cx, out cy))
+					return ParallelStepEnded;
+				if (!world.InBounds(cx, cy))
+					return ParallelStepEnded;
+				int chunkX = cx >> CellChunk.Bits, chunkY = cy >> CellChunk.Bits;
+				if (chunkX != lastChunkX || chunkY != lastChunkY) {
+					CellChunk nextChunk = world.ResidentChunk(chunkX, chunkY);
+					if (nextChunk == null)
+						return ParallelStepSerial;
+					ushort[] nextMat = nextChunk.Population > 0 ? nextChunk.RawMat : null;
+					if (nextChunk.Population > 0 && nextMat == null)
+						return ParallelStepSerial;
+					lastChunkX = chunkX;
+					lastChunkY = chunkY;
+					lastChunk = nextChunk;
+					lastMat = nextMat;
+				}
+				int lx = cx & CellChunk.Mask, ly = cy & CellChunk.Mask;
+				bool hitSolid = (lastChunk.Solid[ly] >> lx & 1UL) != 0;
+				ushort hitMat = 0;
+				bool blocked;
+				if (hitSolid) {
+					blocked = true;
+				}
+				else {
+					hitMat = lastMat != null ? lastMat[ly << CellChunk.Bits | lx] : (ushort)0;
+					blocked = hitMat != 0 && kinds[hitMat] is not (CellKind.Gas or CellKind.Fire);
+				}
+				if (blocked) {
+					if (!thrown) {
+						if (!p.Bounces || !(kinds[p.Material] == CellKind.Solid && (liquidCell == null || !liquidCell[p.Material])))
+							return ParallelStepEnded;
+						return ParallelStepSerial;
+					}
+					if (passLeft < 0)
+						thrown = false;
+					passLeft--;
+					ushort matAt = hitMat != 0 ? hitMat : hitSolid ? lastChunk.SolidMatAt(ly << CellChunk.Bits | lx) : lastChunk.HostAt(lx, ly);
+					if (!(p.Density < densities[matAt]))
+						thrown = false;
+				}
+				else
+					thrown = false;
+				px = sx;
+				py = sy;
+				plx = (int)sx;
+				ply = (int)sy;
+			}
+		}
+		int endX = (int)tx, endY = (int)ty;
+		if (!thrown && p.CarriesCell && (endX != (int)px || endY != (int)py) &&
+			p.Material != 0 && kinds[p.Material] is CellKind.Powder or CellKind.Solid && !(liquidKind != null && liquidKind[p.Material] > 0)) {
+			int endChunkX = endX >> CellChunk.Bits, endChunkY = endY >> CellChunk.Bits;
+			CellChunk endChunk;
+			if (endChunkX == lastChunkX && endChunkY == lastChunkY) {
+				endChunk = lastChunk;
+			}
+			else {
+				endChunk = world.ResidentChunk(endChunkX, endChunkY);
+				if (endChunk == null)
+					return ParallelStepSerial;
+			}
+			if (endChunk.IsSolidAt(endX & CellChunk.Mask, endY & CellChunk.Mask)) {
+				if (!p.Bounces || !(kinds[p.Material] == CellKind.Solid && (liquidCell == null || !liquidCell[p.Material])))
+					return ParallelStepEnded;
+				return ParallelStepSerial;
+			}
+		}
+		px = tx;
+		py = ty;
+		return ParallelStepOk;
+	}
+
+	private void RetireEndedPools(int count, byte endedPoolMask, int firstEnded, bool usedParallel, int parallelChunks, ParallelOptions parallelOptions)
+	{
+		Span<P> listSpan = CollectionsMarshal.AsSpan(_list);
+		int firstRemoved = count;
+
+		// Fast path: when all live particles belong to a single pool, slots[k] == k identically.
+		int singlePool = _poolCounts[1] == count ? 1 : _poolCounts[0] == count ? 0 : _poolCounts[2] == count ? 2 : -1;
+		if (singlePool >= 0) {
+			if (usedParallel) {
+				List<P> list = _list;
+				List<int>[] endedPos0 = _parallelEndedPos0;
+				Parallel.For(0, parallelChunks, parallelOptions, chunkIdx => {
+					int start = chunkIdx * ParallelChunkSize;
+					int end = Math.Min(start + ParallelChunkSize, count);
+					var ended = endedPos0[chunkIdx];
+					ended.Clear();
+					if (end <= firstEnded) return;
+					int i = start < firstEnded ? firstEnded : start;
+					ReadOnlySpan<P> span = CollectionsMarshal.AsSpan(list);
+					for (; i < end; i++)
+						if (span[i].End != StepEnd.None) ended.Add(i);
+				});
+				RetireSinglePoolByEnded(listSpan, endedPos0, parallelChunks, ref firstRemoved);
+			}
+			else {
+				RetireSinglePool(listSpan, firstEnded, ref firstRemoved);
+			}
+			if (firstRemoved < count)
+				_list.RemoveRange(firstRemoved, count - firstRemoved);
+			return;
+		}
+		else if (usedParallel) {
+			// The native pass completes the movement batches before the native pass drains the rear, front, and luminous pools.
+			int needed = 0;
+			int offset0 = 0, offset1 = 0, offset2 = 0;
+			if ((endedPoolMask & 1) != 0) { offset0 = needed; needed += _poolCounts[0]; }
+			if ((endedPoolMask & 2) != 0) { offset1 = needed; needed += _poolCounts[1]; }
+			if ((endedPoolMask & 4) != 0) { offset2 = needed; needed += _poolCounts[2]; }
+			if (_retirementSlots.Length < needed)
+				Array.Resize(ref _retirementSlots, Math.Max(needed, _retirementSlots.Length * 2));
+
+			int cur0 = 0, cur1 = 0, cur2 = 0;
+			int[] poolCounts = _parallelPoolCounts;
+			int[] chunkOffsets = _parallelChunkPoolOffsets;
+			for (int c = 0; c < parallelChunks; c++) {
+				int b = c * 3;
+				chunkOffsets[b] = cur0;
+				chunkOffsets[b + 1] = cur1;
+				chunkOffsets[b + 2] = cur2;
+				cur0 += poolCounts[b];
+				cur1 += poolCounts[b + 1];
+				cur2 += poolCounts[b + 2];
+			}
+
+			List<P> list = _list;
+			int[] slotsArr = _retirementSlots;
+			List<int>[] endedPos0 = _parallelEndedPos0;
+			List<int>[] endedPos1 = _parallelEndedPos1;
+			List<int>[] endedPos2 = _parallelEndedPos2;
+			byte mask = endedPoolMask;
+			Parallel.For(0, parallelChunks, parallelOptions, chunkIdx => {
+				int start = chunkIdx * ParallelChunkSize;
+				int end = Math.Min(start + ParallelChunkSize, count);
+				int b = chunkIdx * 3;
+				int p0 = chunkOffsets[b], p1 = chunkOffsets[b + 1], p2 = chunkOffsets[b + 2];
+				List<int> e0 = endedPos0[chunkIdx]; e0.Clear();
+				List<int> e1 = endedPos1[chunkIdx]; e1.Clear();
+				List<int> e2 = endedPos2[chunkIdx]; e2.Clear();
+				ReadOnlySpan<P> span = CollectionsMarshal.AsSpan(list);
+				for (int i = start; i < end; i++) {
+					ref readonly P item = ref span[i];
+					int pool = GridParticleGlow.PoolIndex(item.Appearance);
+					if ((mask & (1 << pool)) == 0) continue;
+					if (pool == 1) {
+						slotsArr[offset1 + p1] = i;
+						if (item.End != StepEnd.None) e1.Add(p1);
+						p1++;
+					}
+					else if (pool == 0) {
+						slotsArr[offset0 + p0] = i;
+						if (item.End != StepEnd.None) e0.Add(p0);
+						p0++;
+					}
+					else {
+						slotsArr[offset2 + p2] = i;
+						if (item.End != StepEnd.None) e2.Add(p2);
+						p2++;
+					}
+				}
+			});
+
+			ReadOnlySpan<int> slots = slotsArr.AsSpan(0, needed);
+			if ((endedPoolMask & 2) != 0) RetirePoolByEnded(listSpan, slots.Slice(offset1, cur1), endedPos1, parallelChunks, ref firstRemoved);
+			if ((endedPoolMask & 1) != 0) RetirePoolByEnded(listSpan, slots.Slice(offset0, cur0), endedPos0, parallelChunks, ref firstRemoved);
+			if ((endedPoolMask & 4) != 0) RetirePoolByEnded(listSpan, slots.Slice(offset2, cur2), endedPos2, parallelChunks, ref firstRemoved);
+		}
+		else {
+			// The native pass completes the movement batches before the native pass drains the rear, front, and luminous pools.
+			int needed = 0;
+			int offset0 = 0, offset1 = 0, offset2 = 0;
+			if ((endedPoolMask & 1) != 0) { offset0 = needed; needed += _poolCounts[0]; }
+			if ((endedPoolMask & 2) != 0) { offset1 = needed; needed += _poolCounts[1]; }
+			if ((endedPoolMask & 4) != 0) { offset2 = needed; needed += _poolCounts[2]; }
+			if (_retirementSlots.Length < needed)
+				Array.Resize(ref _retirementSlots, Math.Max(needed, _retirementSlots.Length * 2));
+			Span<int> slots = _retirementSlots.AsSpan(0, needed);
+			int w0 = offset0, w1 = offset1, w2 = offset2;
+			if (endedPoolMask == 7) {
+				Span<int> ends = stackalloc int[] { w0, w1, w2 };
+				for (int i = 0; i < count; i++)
+					slots[ends[GridParticleGlow.PoolIndex(listSpan[i].Appearance)]++] = i;
+				w0 = ends[0]; w1 = ends[1]; w2 = ends[2];
+			}
+			else {
+				for (int i = 0; i < count; i++) {
+					int pool = GridParticleGlow.PoolIndex(listSpan[i].Appearance);
+					if ((endedPoolMask & (1 << pool)) == 0) continue;
+					if (pool == 0) slots[w0++] = i;
+					else if (pool == 1) slots[w1++] = i;
+					else slots[w2++] = i;
+				}
+			}
+			if ((endedPoolMask & 2) != 0) RetirePool(listSpan, slots[offset1..w1], ref firstRemoved);
+			if ((endedPoolMask & 1) != 0) RetirePool(listSpan, slots[offset0..w0], ref firstRemoved);
+			if ((endedPoolMask & 4) != 0) RetirePool(listSpan, slots[offset2..w2], ref firstRemoved);
+		}
+
+		if (firstRemoved < count) {
+			int write = firstRemoved;
+			int read = firstRemoved + 1;
+			while (read < count) {
+				while (read < count && listSpan[read].End == StepEnd.Removed) read++;
+				int runStart = read;
+				while (read < count && listSpan[read].End != StepEnd.Removed) read++;
+				int runLen = read - runStart;
+				if (runLen > 0) {
+					listSpan.Slice(runStart, runLen).CopyTo(listSpan.Slice(write));
+					write += runLen;
+				}
+			}
+			_list.RemoveRange(write, count - write);
+		}
+	}
+
+	private void RetireSinglePoolByEnded(Span<P> listSpan, List<int>[] endedChunks, int chunkCount, ref int firstRemoved)
+	{
+		int remaining = listSpan.Length;
+		for (int c = 0; c < chunkCount; c++) {
+			List<int> ended = endedChunks[c];
+			int eCount = ended.Count;
+			if (eCount == 0) continue;
+			ReadOnlySpan<int> eSpan = CollectionsMarshal.AsSpan(ended);
+			for (int k = 0; k < eCount; k++) {
+				int pos = eSpan[k];
+				if (pos >= remaining) return;
+				while (true) {
+					ref P slot = ref listSpan[pos];
+					if (slot.End == StepEnd.None) break;
+					P p = slot;
+					if (p.End == StepEnd.Landed) {
+						Land(p, (int)p.X, (int)p.Y);
+						AddLandingSound(p);
+					}
+					int last = --remaining;
+					listSpan[pos] = listSpan[last];
+					p.End = StepEnd.Removed;
+					listSpan[last] = p;
+					if (last < firstRemoved) firstRemoved = last;
+					if (p.CastBirth != null) CastFlightChanged?.Invoke(_w, p.CastBirth, FlightChange.Ended, p.X, p.Y);
+					_poolCounts[GridParticleGlow.PoolIndex(p.Appearance)]--;
+					if (pos >= remaining) return;
+				}
+			}
+		}
+	}
+
+	private void RetirePoolByEnded(Span<P> listSpan, ReadOnlySpan<int> slots, List<int>[] endedChunks, int chunkCount, ref int firstRemoved)
+	{
+		int remaining = slots.Length;
+		for (int c = 0; c < chunkCount; c++) {
+			List<int> ended = endedChunks[c];
+			int eCount = ended.Count;
+			if (eCount == 0) continue;
+			ReadOnlySpan<int> eSpan = CollectionsMarshal.AsSpan(ended);
+			for (int k = 0; k < eCount; k++) {
+				int pos = eSpan[k];
+				if (pos >= remaining) return;
+				int index = slots[pos];
+				while (true) {
+					ref P slot = ref listSpan[index];
+					if (slot.End == StepEnd.None) break;
+					P p = slot;
+					if (p.End == StepEnd.Landed) {
+						Land(p, (int)p.X, (int)p.Y);
+						AddLandingSound(p);
+					}
+					int last = slots[--remaining];
+					listSpan[index] = listSpan[last];
+					p.End = StepEnd.Removed;
+					listSpan[last] = p;
+					if (last < firstRemoved) firstRemoved = last;
+					if (p.CastBirth != null) CastFlightChanged?.Invoke(_w, p.CastBirth, FlightChange.Ended, p.X, p.Y);
+					_poolCounts[GridParticleGlow.PoolIndex(p.Appearance)]--;
+					if (pos >= remaining) return;
+				}
+			}
+		}
+	}
+
+	private void RetireSinglePool(Span<P> listSpan, int startIndex, ref int firstRemoved)
+	{
+		int remaining = listSpan.Length;
+		for (int i = startIndex; i < remaining;) {
+			ref P slot = ref listSpan[i];
+			if (slot.End == StepEnd.None) { i++; continue; }
+			P p = slot;
+			if (p.End == StepEnd.Landed) {
+				// The native pass truncates the last free position when returning the carried cell to the grid.
+				Land(p, (int)p.X, (int)p.Y);
+				AddLandingSound(p);
+			}
+			// A dead slot takes the last slot of its own pool, which the loop inspects next.
+			int last = --remaining;
+			listSpan[i] = listSpan[last];
+			p.End = StepEnd.Removed;
+			listSpan[last] = p;
+			if (last < firstRemoved) firstRemoved = last;
+			if (p.CastBirth != null) CastFlightChanged?.Invoke(_w, p.CastBirth, FlightChange.Ended, p.X, p.Y);
+			_poolCounts[GridParticleGlow.PoolIndex(p.Appearance)]--;
+		}
+	}
+
+	private void RetirePool(Span<P> listSpan, ReadOnlySpan<int> slots, ref int firstRemoved)
 	{
 		int remaining = slots.Length;
 		for (int i = 0; i < remaining;) {
 			int index = slots[i];
-			P p = _list[index];
-			if (p.End == StepEnd.None) { i++; continue; }
+			ref P slot = ref listSpan[index];
+			if (slot.End == StepEnd.None) { i++; continue; }
+			P p = slot;
 			if (p.End == StepEnd.Landed) {
 				// The native pass truncates the last free position when returning the carried cell to the grid.
 				Land(p, (int)p.X, (int)p.Y);
@@ -427,9 +1141,10 @@ public sealed class CellParticles
 			}
 			// A dead slot takes the last slot of its own pool, which the loop inspects next.
 			int last = slots[--remaining];
-			_list[index] = _list[last];
+			listSpan[index] = listSpan[last];
 			p.End = StepEnd.Removed;
-			_list[last] = p;
+			listSpan[last] = p;
+			if (last < firstRemoved) firstRemoved = last;
 			if (p.CastBirth != null) CastFlightChanged?.Invoke(_w, p.CastBirth, FlightChange.Ended, p.X, p.Y);
 			_poolCounts[GridParticleGlow.PoolIndex(p.Appearance)]--;
 		}
@@ -641,5 +1356,12 @@ public sealed class CellParticles
 			if (p.CastBirth != null) CastFlightChanged(_w, p.CastBirth, FlightChange.Ended, p.X, p.Y);
 		_list.Clear();
 		Array.Clear(_poolCounts);
+		for (int i = 0; i < _parallelSerialChunks.Length; i++) {
+			_parallelSerialChunks[i]?.Clear();
+			_parallelHitboxChunks[i]?.Clear();
+			_parallelEndedPos0[i]?.Clear();
+			_parallelEndedPos1[i]?.Clear();
+			_parallelEndedPos2[i]?.Clear();
+		}
 	}
 }

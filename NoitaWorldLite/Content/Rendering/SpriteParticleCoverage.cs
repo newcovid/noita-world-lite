@@ -50,15 +50,37 @@ internal sealed class SpriteParticleCoverage
 		public float X, Y, ScaleX, Cos, Sin;
 		public Color Tint;
 	}
+	internal struct MatterParticleSubmission
+	{
+		public const byte FlagAdditive = 1;
+		public const byte FlagLit = 2;
+		public const byte FlagDeferredFragment = 4;
+
+		public float X, Y, ScaleX, Cos, Sin;
+		public Color Tint;
+		public byte Flags;
+	}
 
 	private readonly List<Submission> _rear = new(), _head = new(), _front = new(), _entityCoverage = new();
 	private readonly List<Submission> _host = new();
 	private readonly List<Submission> _normalBodies = new();
 	private readonly List<SharpParticleSubmission> _sharpParticles = new();
+	private readonly List<MatterParticleSubmission> _frontMatter = new();
+	private byte _frontMatterBlendMask;
 	private readonly List<Submission> _gridRear = new();
+	private readonly List<MatterParticleSubmission> _gridRearMatter = new();
+	private byte _gridRearMatterBlendMask;
+	private enum GridRearKind : byte { Sprites, MatterParticles }
+	private struct GridRearOrderEntry
+	{
+		public GridRearKind Kind;
+		public int Start;
+		public int Count;
+	}
+	private readonly List<GridRearOrderEntry> _gridRearOrder = new();
 	private Stage _gridRearStage;
 	private bool _gridRearHostLit;
-	private enum AlbedoKind { Host, Normal, SharpParticles, FrontParticles }
+	private enum AlbedoKind { Host, Normal, SharpParticles, FrontParticles, MatterParticles }
 	private struct OrderEntry
 	{
 		public AlbedoKind Kind;
@@ -73,9 +95,10 @@ internal sealed class SpriteParticleCoverage
 	private readonly CacheProjection[] _caches = new CacheProjection[3];
 	private int _cacheMask;
 	internal bool Active => _rear.Count != 0 || _head.Count != 0 || _front.Count != 0 || _entityCoverage.Count != 0 ||
-		_normalBodies.Count != 0 || _sharpParticles.Count != 0 || _gridRear.Count != 0 || _host.Count != 0 || _cacheMask != 0;
-	internal bool HasPendingGridRear => _gridRear.Count != 0 && !_gridRearHostLit;
-	internal bool HasFront => _front.Count != 0 || _normalBodies.Count != 0 || _sharpParticles.Count != 0;
+		_normalBodies.Count != 0 || _sharpParticles.Count != 0 || _frontMatter.Count != 0 ||
+		_gridRear.Count != 0 || _gridRearMatter.Count != 0 || _host.Count != 0 || _cacheMask != 0;
+	internal bool HasPendingGridRear => (_gridRear.Count != 0 || _gridRearMatter.Count != 0) && !_gridRearHostLit;
+	internal bool HasFront => _front.Count != 0 || _normalBodies.Count != 0 || _sharpParticles.Count != 0 || _frontMatter.Count != 0;
 	internal bool HasCache(HostCacheLayer layer) => (_cacheMask & (1 << (int)layer)) != 0;
 	internal int HostCount => _host.Count;
 	internal int RainCount { get; private set; }
@@ -183,29 +206,119 @@ internal sealed class SpriteParticleCoverage
 		_bodyOrder.Add(new() { Kind = AlbedoKind.Normal, Start = idx, Count = 1 });
 	}
 
-	internal List<Submission> BeginGridRear(Effect shader, Matrix transform, GraphicsDevice graphics)
+	internal void ReserveMatterParticles(bool rear, int additionalCount)
+	{
+		if (additionalCount <= 0) return;
+		var list = rear ? _gridRearMatter : _frontMatter;
+		list.EnsureCapacity(list.Count + additionalCount);
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal void AddMatterParticle(bool rear, in MatterParticleSubmission item)
+	{
+		byte blendBit = (item.Flags & MatterParticleSubmission.FlagAdditive) != 0 ? (byte)2 : (byte)1;
+		if (rear) {
+			int idx = _gridRearMatter.Count;
+			_gridRearMatter.Add(item);
+			_gridRearMatterBlendMask |= blendBit;
+			RecordGridRearOrder(GridRearKind.MatterParticles, idx, 1);
+		}
+		else {
+			int idx = _frontMatter.Count;
+			_frontMatter.Add(item);
+			_frontMatterBlendMask |= blendBit;
+			RecordBodyOrder(AlbedoKind.MatterParticles, idx, 1);
+		}
+	}
+
+	internal Span<MatterParticleSubmission> AllocateMatterParticles(bool rear, int count, byte blendMask)
+	{
+		if (count <= 0) return default;
+		if (rear) {
+			int start = _gridRearMatter.Count;
+			CollectionsMarshal.SetCount(_gridRearMatter, start + count);
+			_gridRearMatterBlendMask |= blendMask;
+			RecordGridRearOrder(GridRearKind.MatterParticles, start, count);
+			return CollectionsMarshal.AsSpan(_gridRearMatter).Slice(start, count);
+		}
+		else {
+			int start = _frontMatter.Count;
+			CollectionsMarshal.SetCount(_frontMatter, start + count);
+			_frontMatterBlendMask |= blendMask;
+			RecordBodyOrder(AlbedoKind.MatterParticles, start, count);
+			return CollectionsMarshal.AsSpan(_frontMatter).Slice(start, count);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private void RecordBodyOrder(AlbedoKind kind, int start, int count)
+	{
+		if (_bodyOrder.Count > 0) {
+			ref var tail = ref CollectionsMarshal.AsSpan(_bodyOrder)[^1];
+			if (tail.Kind == kind && tail.Start + tail.Count == start) {
+				tail.Count += count;
+				return;
+			}
+		}
+		_bodyOrder.Add(new() { Kind = kind, Start = start, Count = count });
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private void RecordGridRearOrder(GridRearKind kind, int start, int count)
+	{
+		if (_gridRearOrder.Count > 0) {
+			ref var tail = ref CollectionsMarshal.AsSpan(_gridRearOrder)[^1];
+			if (tail.Kind == kind && tail.Start + tail.Count == start) {
+				tail.Count += count;
+				return;
+			}
+		}
+		_gridRearOrder.Add(new() { Kind = kind, Start = start, Count = count });
+	}
+
+	internal SpriteParticleCoverage BeginGridRear(Effect shader, Matrix transform, GraphicsDevice graphics)
 	{
 		_gridRearStage = new(shader, transform, graphics.Viewport, graphics.ScissorRectangle, Main.Rasterizer, SamplerState.PointClamp);
-		return _gridRear;
+		return this;
+	}
+
+	internal void AddGridRear(in Submission sprite)
+	{
+		int idx = _gridRear.Count;
+		_gridRear.Add(sprite);
+		RecordGridRearOrder(GridRearKind.Sprites, idx, 1);
 	}
 
 	internal void DrawGridRearHostLit(SpriteBatch batch)
 	{
 		if (!HasPendingGridRear) return;
-		DrawAlbedoRuns(batch, _gridRearStage, CollectionsMarshal.AsSpan(_gridRear), Pass.HostLit);
+		DrawOrderedGridRear(batch, Pass.HostLit);
 		_gridRearHostLit = true;
 	}
 
 	internal void DrawGridRearAlbedo(SpriteBatch batch, int offsetX, int offsetY)
 	{
 		if (HasPendingGridRear)
-			DrawAlbedoRuns(batch, _gridRearStage, CollectionsMarshal.AsSpan(_gridRear), Pass.Albedo, offsetY, offsetX);
+			DrawOrderedGridRear(batch, Pass.Albedo, offsetY, offsetX);
 	}
 
 	internal void ReplayGridRearHostLit(SpriteBatch batch)
 	{
 		if (HasPendingGridRear)
-			DrawAlbedoRuns(batch, _gridRearStage, CollectionsMarshal.AsSpan(_gridRear), Pass.HostLit);
+			DrawOrderedGridRear(batch, Pass.HostLit);
+	}
+
+	private void DrawOrderedGridRear(SpriteBatch batch, Pass pass, int offsetY = 0, int offsetX = 0)
+	{
+		var sprites = CollectionsMarshal.AsSpan(_gridRear);
+		var order = CollectionsMarshal.AsSpan(_gridRearOrder);
+		for (int i = 0; i < order.Length; i++) {
+			ref readonly var entry = ref order[i];
+			if (entry.Kind == GridRearKind.Sprites)
+				DrawAlbedoRuns(batch, _gridRearStage, sprites.Slice(entry.Start, entry.Count), pass, offsetY, offsetX);
+			else
+				DrawMatterParticles(batch, _gridRearStage, _gridRearMatter, entry.Start, entry.Count, pass, isGridRear: true, offsetY, offsetX);
+		}
 	}
 
 	internal void AddBodyOccluder(Submission sprite, Effect shader, Matrix transform, GraphicsDevice graphics)
@@ -232,8 +345,10 @@ internal sealed class SpriteParticleCoverage
 		_front.Clear();
 		_entityCoverage.Clear();
 		_host.Clear();
-		_normalBodies.Clear(); _sharpParticles.Clear(); _sharpVerticesGeometryCount = 0; _bodyOrder.Clear(); _normalBodyStage = default;
-		_gridRear.Clear(); _gridRearStage = default; _gridRearHostLit = false;
+		_normalBodies.Clear(); _sharpParticles.Clear(); _frontMatter.Clear(); _frontMatterBlendMask = 0;
+		_sharpVerticesGeometryCount = _rearMatterGeometryCount = _frontMatterGeometryCount = 0;
+		_bodyOrder.Clear(); _normalBodyStage = default;
+		_gridRear.Clear(); _gridRearMatter.Clear(); _gridRearMatterBlendMask = 0; _gridRearOrder.Clear(); _gridRearStage = default; _gridRearHostLit = false;
 		_hostStages.Clear();
 		Array.Clear(_caches);
 		_cacheMask = 0;
@@ -247,8 +362,12 @@ internal sealed class SpriteParticleCoverage
 		for (int i = 0; i < _caches.Length; i++)
 			if ((hostBoundary == null || i != (int)HostCacheLayer.NonSolidTile) && _caches[i].Texture != null)
 				submitMs += DrawCacheProjection(batch, _caches[i]);
-		if (hostBoundary != null && _gridRear.Count != 0)
-			submitMs += Draw(batch, _gridRearStage, CollectionsMarshal.AsSpan(_gridRear));
+		if (hostBoundary != null) {
+			if (_gridRear.Count != 0)
+				submitMs += Draw(batch, _gridRearStage, CollectionsMarshal.AsSpan(_gridRear));
+			if (_gridRearMatter.Count != 0)
+				submitMs += DrawMatterParticles(batch, _gridRearStage, _gridRearMatter, 0, _gridRearMatter.Count, Pass.Coverage, isGridRear: true);
+		}
 		hostBoundary?.Invoke();
 		if (hostBoundary != null && _caches[(int)HostCacheLayer.NonSolidTile].Texture != null)
 			submitMs += DrawCacheProjection(batch, _caches[(int)HostCacheLayer.NonSolidTile]);
@@ -261,8 +380,12 @@ internal sealed class SpriteParticleCoverage
 			submitMs += Draw(batch, _frontStage, CollectionsMarshal.AsSpan(_front));
 		if (_entityCoverage.Count != 0)
 			submitMs += Draw(batch, _entityCoverageStage, CollectionsMarshal.AsSpan(_entityCoverage));
-		if (hostBoundary == null && _gridRear.Count != 0)
-			submitMs += Draw(batch, _gridRearStage, CollectionsMarshal.AsSpan(_gridRear));
+		if (hostBoundary == null) {
+			if (_gridRear.Count != 0)
+				submitMs += Draw(batch, _gridRearStage, CollectionsMarshal.AsSpan(_gridRear));
+			if (_gridRearMatter.Count != 0)
+				submitMs += DrawMatterParticles(batch, _gridRearStage, _gridRearMatter, 0, _gridRearMatter.Count, Pass.Coverage, isGridRear: true);
+		}
 		var normal = CollectionsMarshal.AsSpan(_normalBodies);
 		for (int i = 0; i < normal.Length;) {
 			if (!normal[i].Additive && !normal[i].NativeSpriteCoverage) { i++; continue; }
@@ -272,6 +395,8 @@ internal sealed class SpriteParticleCoverage
 		}
 		if (_sharpParticles.Count != 0)
 			submitMs += DrawSharpParticles(batch, _normalBodyStage, _sharpParticles, 0, _sharpParticles.Count, Pass.Coverage);
+		if (_frontMatter.Count != 0)
+			submitMs += DrawMatterParticles(batch, _normalBodyStage, _frontMatter, 0, _frontMatter.Count, Pass.Coverage, isGridRear: false);
 		var host = CollectionsMarshal.AsSpan(_host);
 		for (int i = 0; i < _hostStages.Count; i++) {
 			var (start, stage) = _hostStages[i];
@@ -305,6 +430,8 @@ internal sealed class SpriteParticleCoverage
 			}
 			else if (entry.Kind == AlbedoKind.SharpParticles)
 				DrawSharpParticles(batch, _normalBodyStage, _sharpParticles, entry.Start, entry.Count, pass, offsetY, offsetX);
+			else if (entry.Kind == AlbedoKind.MatterParticles)
+				DrawMatterParticles(batch, _normalBodyStage, _frontMatter, entry.Start, entry.Count, pass, isGridRear: false, offsetY, offsetX);
 			else if (entry.Kind == AlbedoKind.Normal)
 				DrawAlbedoRuns(batch, _normalBodyStage, normal.Slice(entry.Start, entry.Count), pass, offsetY, offsetX);
 			else
@@ -317,37 +444,68 @@ internal sealed class SpriteParticleCoverage
 	private int _sharpVertexQuadCapacity;
 	private IndexBuffer _sharpIndexBuffer;
 	private VertexPositionColorTexture[] _sharpVertices;
+	private VertexPositionColorTexture[] _rearMatterVertices;
+	private VertexPositionColorTexture[] _frontMatterVertices;
 	private struct LightCacheSlot { public int QX, QY, Pass; public Color Light; }
 	private LightCacheSlot[] _sharpLightCache;
 	private int _sharpLightCachePass;
 	private int _sharpVerticesGeometryCount;
+	private int _rearMatterGeometryCount;
+	private int _frontMatterGeometryCount;
+
+	internal void Reset()
+	{
+		Clear();
+		Dispose();
+		_rear.TrimExcess();
+		_head.TrimExcess();
+		_front.TrimExcess();
+		_entityCoverage.TrimExcess();
+		_host.TrimExcess();
+		_normalBodies.TrimExcess();
+		_sharpParticles.TrimExcess();
+		_frontMatter.TrimExcess();
+		_gridRear.TrimExcess();
+		_gridRearMatter.TrimExcess();
+		_gridRearOrder.TrimExcess();
+		_bodyOrder.TrimExcess();
+		_hostStages.TrimExcess();
+		_sharpLightCache = null;
+	}
 
 	internal void Dispose()
 	{
 		_sharpVertexBuffer?.Dispose();
 		_sharpVertexBuffer = null;
 		_sharpVertexQuadCapacity = 0;
-		_sharpVerticesGeometryCount = 0;
+		_sharpVertices = null;
+		_rearMatterVertices = null;
+		_frontMatterVertices = null;
+		_sharpVerticesGeometryCount = _rearMatterGeometryCount = _frontMatterGeometryCount = 0;
 		_sharpIndexBuffer?.Dispose();
 		_sharpIndexBuffer = null;
 	}
 
-	private void EnsureSharpBuffers(GraphicsDevice graphics, int requiredQuads)
+	private static int NextQuadCapacity(int currentCap, int requiredQuads)
+	{
+		int cap = Math.Max(SharpBatchQuads, requiredQuads);
+		if (cap > SharpBatchQuads)
+			cap = Math.Min(Math.Max(cap, currentCap * 2), 131072);
+		if (cap < requiredQuads)
+			cap = requiredQuads;
+		return cap;
+	}
+
+	private void EnsureQuadGpuBuffers(GraphicsDevice graphics, int requiredQuads)
 	{
 		if (_sharpVertexBuffer == null || _sharpVertexBuffer.IsDisposed ||
 			!ReferenceEquals(_sharpVertexBuffer.GraphicsDevice, graphics) ||
 			_sharpVertexQuadCapacity < requiredQuads) {
 			_sharpVertexBuffer?.Dispose();
-			int cap = Math.Max(SharpBatchQuads, requiredQuads);
-			if (cap > SharpBatchQuads)
-				cap = Math.Min(Math.Max(cap, _sharpVertexQuadCapacity * 2), 131072);
-			if (cap < requiredQuads)
-				cap = requiredQuads;
+			int cap = NextQuadCapacity(_sharpVertexQuadCapacity, requiredQuads);
 			_sharpVertexQuadCapacity = cap;
 			_sharpVertexBuffer = new DynamicVertexBuffer(graphics, VertexPositionColorTexture.VertexDeclaration,
 				cap * 4, BufferUsage.WriteOnly);
-			_sharpVertices = new VertexPositionColorTexture[cap * 4];
-			_sharpVerticesGeometryCount = 0;
 		}
 		if (_sharpIndexBuffer == null || _sharpIndexBuffer.IsDisposed || !ReferenceEquals(_sharpIndexBuffer.GraphicsDevice, graphics)) {
 			_sharpIndexBuffer?.Dispose();
@@ -365,13 +523,25 @@ internal sealed class SpriteParticleCoverage
 		}
 	}
 
+	private static VertexPositionColorTexture[] EnsureQuadVertexArray(ref VertexPositionColorTexture[] verts, ref int geometryCount, int requiredQuads)
+	{
+		int requiredVerts = requiredQuads * 4;
+		if (verts == null || verts.Length < requiredVerts) {
+			int cap = NextQuadCapacity(verts != null ? verts.Length / 4 : 0, requiredQuads);
+			verts = new VertexPositionColorTexture[cap * 4];
+			geometryCount = 0;
+		}
+		return verts;
+	}
+
 	private double DrawSharpParticles(SpriteBatch batch, Stage stage, List<SharpParticleSubmission> list, int listStart, int count,
 		Pass pass, int offsetY = 0, int offsetX = 0)
 	{
 		if (count == 0 || batch?.GraphicsDevice is not { IsDisposed: false } graphics ||
 			stage.Shader is not { IsDisposed: false } shader || TextureAssets.MagicPixel?.Value is not { IsDisposed: false } pixel)
 			return 0;
-		EnsureSharpBuffers(graphics, count);
+		EnsureQuadGpuBuffers(graphics, count);
+		VertexPositionColorTexture[] verts = EnsureQuadVertexArray(ref _sharpVertices, ref _sharpVerticesGeometryCount, count);
 		Viewport viewport = graphics.Viewport;
 		Rectangle scissor = graphics.ScissorRectangle;
 		BlendState previousBlend = graphics.BlendState;
@@ -403,7 +573,6 @@ internal sealed class SpriteParticleCoverage
 			graphics.SamplerStates[0] = stage.Sampler;
 			graphics.Textures[0] = pixel;
 
-			VertexPositionColorTexture[] verts = _sharpVertices;
 			const float scaleY = NoitaScale.Px;
 			int totalVerts = count * 4;
 			bool canReuseGeometry = pass == Pass.Albedo && listStart == 0 && _sharpVerticesGeometryCount == list.Count;
@@ -537,6 +706,208 @@ internal sealed class SpriteParticleCoverage
 			}
 			submitMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 			return submitMs;
+		}
+		finally {
+			shader.CurrentTechnique = technique;
+			matrix.SetValue(previousMatrix);
+			graphics.Viewport = viewport;
+			graphics.ScissorRectangle = scissor;
+			graphics.BlendState = previousBlend;
+			graphics.DepthStencilState = previousDepth;
+			graphics.RasterizerState = previousRaster;
+			graphics.SamplerStates[0] = previousSampler;
+			graphics.Textures[0] = previousTexture;
+			graphics.Indices = previousIndices;
+			if (previousVertices.Length == 0) graphics.SetVertexBuffer(null);
+			else graphics.SetVertexBuffers(previousVertices);
+		}
+	}
+
+	private double DrawMatterParticles(SpriteBatch batch, Stage stage, List<MatterParticleSubmission> list, int listStart, int count,
+		Pass pass, bool isGridRear, int offsetY = 0, int offsetX = 0)
+	{
+		if (count == 0 || batch?.GraphicsDevice is not { IsDisposed: false } graphics ||
+			stage.Shader is not { IsDisposed: false } shader || TextureAssets.MagicPixel?.Value is not { IsDisposed: false } pixel)
+			return 0;
+		EnsureQuadGpuBuffers(graphics, count);
+		ref VertexPositionColorTexture[] vertsRef = ref (isGridRear ? ref _rearMatterVertices : ref _frontMatterVertices);
+		ref int geomCountRef = ref (isGridRear ? ref _rearMatterGeometryCount : ref _frontMatterGeometryCount);
+		byte blendMask = isGridRear ? _gridRearMatterBlendMask : _frontMatterBlendMask;
+		VertexPositionColorTexture[] verts = EnsureQuadVertexArray(ref vertsRef, ref geomCountRef, count);
+		Viewport viewport = graphics.Viewport;
+		Rectangle scissor = graphics.ScissorRectangle;
+		BlendState previousBlend = graphics.BlendState;
+		DepthStencilState previousDepth = graphics.DepthStencilState;
+		RasterizerState previousRaster = graphics.RasterizerState;
+		SamplerState previousSampler = graphics.SamplerStates[0];
+		Texture previousTexture = graphics.Textures[0];
+		IndexBuffer previousIndices = graphics.Indices;
+		VertexBufferBinding[] previousVertices = graphics.GetVertexBuffers();
+		EffectTechnique technique = shader.CurrentTechnique;
+		var handles = SpritePixelFilter.GetHandles(shader);
+		EffectParameter matrix = handles.Matrix;
+		Matrix previousMatrix = matrix.GetValueMatrix();
+		try {
+			Viewport target = stage.Viewport;
+			target.X += offsetX;
+			target.Y += offsetY;
+			Rectangle clip = stage.Scissor;
+			clip.Offset(offsetX, offsetY);
+			graphics.Viewport = target;
+			graphics.ScissorRectangle = clip;
+			shader.CurrentTechnique = pass == Pass.Coverage ? handles.Coverage : handles.PixelArt;
+			SpritePixelFilter.SetTransform(shader, stage.Transform, stage.Viewport);
+			graphics.DepthStencilState = DepthStencilState.None;
+			graphics.RasterizerState = stage.Rasterizer;
+			graphics.SamplerStates[0] = stage.Sampler;
+			graphics.Textures[0] = pixel;
+
+			const float scaleY = NoitaScale.Px;
+			int totalVerts = count * 4;
+			bool canReuseGeometry = pass == Pass.Albedo && listStart == 0 && count == list.Count && geomCountRef == list.Count;
+			if (pass == Pass.Coverage && listStart == 0 && count == list.Count)
+				geomCountRef = count;
+			else if (!canReuseGeometry)
+				geomCountRef = 0;
+
+			if (pass == Pass.HostLit) {
+				ReadOnlySpan<MatterParticleSubmission> sprites = CollectionsMarshal.AsSpan(list).Slice(listStart, count);
+				ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+				Vector2 screen = Main.screenPosition;
+				int vi = 0;
+				for (int i = 0; i < sprites.Length; i++) {
+					ref readonly MatterParticleSubmission s = ref sprites[i];
+					Color c = (s.Flags & MatterParticleSubmission.FlagLit) != 0
+						? ScreenTarget.Light(s.Tint, new Vector2(s.X + screen.X, s.Y + screen.Y), true)
+						: s.Tint;
+					WriteSharpQuad(ref baseRef, vi, s.X, s.Y, s.ScaleX, scaleY, s.Cos, s.Sin, c);
+					vi += 4;
+				}
+			}
+			else if (count >= 4096) {
+				const int MatterParallelChunk = 2048;
+				int chunks = (count + MatterParallelChunk - 1) / MatterParallelChunk;
+				if (canReuseGeometry) {
+					Parallel.For(0, chunks, ParallelismPolicy.ForClient(), chunkIdx => {
+						int cStart = chunkIdx * MatterParallelChunk;
+						int cLen = Math.Min(MatterParallelChunk, count - cStart);
+						ReadOnlySpan<MatterParticleSubmission> chunk = CollectionsMarshal.AsSpan(list).Slice(cStart, cLen);
+						ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+						int vi = cStart * 4;
+						for (int i = 0; i < chunk.Length; i++) {
+							Color c = chunk[i].Tint;
+							Unsafe.Add(ref baseRef, vi).Color = c;
+							Unsafe.Add(ref baseRef, vi + 1).Color = c;
+							Unsafe.Add(ref baseRef, vi + 2).Color = c;
+							Unsafe.Add(ref baseRef, vi + 3).Color = c;
+							vi += 4;
+						}
+					});
+				}
+				else {
+					bool isAlbedo = pass == Pass.Albedo;
+					Parallel.For(0, chunks, ParallelismPolicy.ForClient(), chunkIdx => {
+						int cStart = chunkIdx * MatterParallelChunk;
+						int cLen = Math.Min(MatterParallelChunk, count - cStart);
+						ReadOnlySpan<MatterParticleSubmission> chunk = CollectionsMarshal.AsSpan(list).Slice(listStart + cStart, cLen);
+						ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+						int vi = cStart * 4;
+						if (isAlbedo) {
+							for (int i = 0; i < chunk.Length; i++) {
+								ref readonly MatterParticleSubmission s = ref chunk[i];
+								WriteSharpQuad(ref baseRef, vi, s.X, s.Y, s.ScaleX, scaleY, s.Cos, s.Sin, s.Tint);
+								vi += 4;
+							}
+						}
+						else {
+							for (int i = 0; i < chunk.Length; i++) {
+								ref readonly MatterParticleSubmission s = ref chunk[i];
+								int r = (s.Flags & MatterParticleSubmission.FlagAdditive) != 0 ? 255 : 0;
+								WriteSharpQuad(ref baseRef, vi, s.X, s.Y, s.ScaleX, scaleY, s.Cos, s.Sin, new Color(r, 0, 0, (int)s.Tint.A));
+								vi += 4;
+							}
+						}
+					});
+				}
+			}
+			else if (canReuseGeometry) {
+				ReadOnlySpan<MatterParticleSubmission> sprites = CollectionsMarshal.AsSpan(list).Slice(0, count);
+				ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+				int vi = 0;
+				for (int i = 0; i < sprites.Length; i++) {
+					Color c = sprites[i].Tint;
+					Unsafe.Add(ref baseRef, vi).Color = c;
+					Unsafe.Add(ref baseRef, vi + 1).Color = c;
+					Unsafe.Add(ref baseRef, vi + 2).Color = c;
+					Unsafe.Add(ref baseRef, vi + 3).Color = c;
+					vi += 4;
+				}
+			}
+			else if (pass == Pass.Albedo) {
+				ReadOnlySpan<MatterParticleSubmission> sprites = CollectionsMarshal.AsSpan(list).Slice(listStart, count);
+				ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+				int vi = 0;
+				for (int i = 0; i < sprites.Length; i++) {
+					ref readonly MatterParticleSubmission s = ref sprites[i];
+					WriteSharpQuad(ref baseRef, vi, s.X, s.Y, s.ScaleX, scaleY, s.Cos, s.Sin, s.Tint);
+					vi += 4;
+				}
+			}
+			else {
+				ReadOnlySpan<MatterParticleSubmission> sprites = CollectionsMarshal.AsSpan(list).Slice(listStart, count);
+				ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+				int vi = 0;
+				for (int i = 0; i < sprites.Length; i++) {
+					ref readonly MatterParticleSubmission s = ref sprites[i];
+					int r = (s.Flags & MatterParticleSubmission.FlagAdditive) != 0 ? 255 : 0;
+					WriteSharpQuad(ref baseRef, vi, s.X, s.Y, s.ScaleX, scaleY, s.Cos, s.Sin, new Color(r, 0, 0, (int)s.Tint.A));
+					vi += 4;
+				}
+			}
+
+			long start = Stopwatch.GetTimestamp();
+			_sharpVertexBuffer.SetData(verts, 0, totalVerts, SetDataOptions.Discard);
+			graphics.SetVertexBuffer(_sharpVertexBuffer);
+			graphics.Indices = _sharpIndexBuffer;
+			if (pass == Pass.Coverage || pass == Pass.Erase) {
+				graphics.BlendState = pass == Pass.Coverage ? Coverage : EraseAlbedo;
+				shader.CurrentTechnique.Passes[0].Apply();
+				int offset = 0;
+				while (offset < count) {
+					int chunkCount = Math.Min(SharpBatchQuads, count - offset);
+					graphics.DrawIndexedPrimitives(PrimitiveType.TriangleList, offset * 4, 0, chunkCount * 4, 0, chunkCount * 2);
+					offset += chunkCount;
+				}
+			}
+			else if (blendMask is 1 or 2) {
+				graphics.BlendState = blendMask == 2 ? SpriteRenderer.ParticleAdditiveBlend : BlendState.AlphaBlend;
+				shader.CurrentTechnique.Passes[0].Apply();
+				int offset = 0;
+				while (offset < count) {
+					int chunkCount = Math.Min(SharpBatchQuads, count - offset);
+					graphics.DrawIndexedPrimitives(PrimitiveType.TriangleList, offset * 4, 0, chunkCount * 4, 0, chunkCount * 2);
+					offset += chunkCount;
+				}
+			}
+			else {
+				shader.CurrentTechnique.Passes[0].Apply();
+				ReadOnlySpan<MatterParticleSubmission> sprites = CollectionsMarshal.AsSpan(list).Slice(listStart, count);
+				for (int runStart = 0; runStart < count;) {
+					bool additive = (sprites[runStart].Flags & MatterParticleSubmission.FlagAdditive) != 0;
+					int runEnd = runStart + 1;
+					while (runEnd < count && ((sprites[runEnd].Flags & MatterParticleSubmission.FlagAdditive) != 0) == additive)
+						runEnd++;
+					graphics.BlendState = additive ? SpriteRenderer.ParticleAdditiveBlend : BlendState.AlphaBlend;
+					int offset = runStart;
+					while (offset < runEnd) {
+						int chunkCount = Math.Min(SharpBatchQuads, runEnd - offset);
+						graphics.DrawIndexedPrimitives(PrimitiveType.TriangleList, offset * 4, 0, chunkCount * 4, 0, chunkCount * 2);
+						offset += chunkCount;
+					}
+					runStart = runEnd;
+				}
+			}
+			return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 		}
 		finally {
 			shader.CurrentTechnique = technique;

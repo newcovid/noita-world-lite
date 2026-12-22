@@ -83,6 +83,7 @@ public sealed partial class CellChunk
 	public readonly int CX, CY;
 	private volatile ushort[] _mat;
 	public ushort[] Mat => _mat ?? EnsureCells();
+	internal ushort[] RawMat => _mat;
 
 	/// <summary>Reads an empty wall chunk without creating writable material arrays.</summary>
 	internal ushort ReadMaterial(int i)

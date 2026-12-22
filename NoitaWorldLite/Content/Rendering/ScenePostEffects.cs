@@ -203,12 +203,12 @@ public sealed partial class ScenePostEffects : ModSystem
 			ReportLateGridRear();
 			return true;
 		}
-		if (BeginGridRearAlbedo(shader) is not { } sprites) return false;
-		sprites.Add(sprite);
+		if (BeginGridRearAlbedo(shader) is not { } coverage) return false;
+		coverage.AddGridRear(sprite);
 		return true;
 	}
 
-	internal static List<SpriteParticleCoverage.Submission> BeginGridRearAlbedo(Effect shader) =>
+	internal static SpriteParticleCoverage BeginGridRearAlbedo(Effect shader) =>
 		IsGridRearStage && shader != null && CoverageOwner() is { _gridRearUnavailable: false } owner
 			? owner._spriteCoverage.BeginGridRear(shader, Main.GameViewMatrix.TransformationMatrix, Main.instance.GraphicsDevice) : null;
 
@@ -489,6 +489,7 @@ public sealed partial class ScenePostEffects : ModSystem
 	private void ResetWorldPresentation()
 	{
 		LayeredForegroundBlendGuard.EndLayeredForeground();
+		_spriteCoverage.Reset();
 		_glow?.Reset();
 		_restingLavaGlow?.Reset();
 		_fog?.Reset();

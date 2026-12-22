@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using NoitaWorld.Content.Rendering;
@@ -322,6 +323,7 @@ public sealed partial class MatterRenderer : ModSystem
 		Fringes.Clear();
 		FungalSurfaceParticles.Clear();
 		MaterialSurfaceParticles.Clear();
+		ClearParticleDrawScratch();
 		HasPostFxLiquid = HasPostFxGlow = HasPostFxRestingLava = false;
 		_skinChunks = 0;
 		Main.QueueMainThreadAction(() => old.ForEach(x => x?.Dispose()));
@@ -995,6 +997,39 @@ public sealed partial class MatterRenderer : ModSystem
 		return p.Fragment.IsPresent ? TileSkins.FragmentColour(p.Fragment, rgba, out _) : rgba;
 	}
 
+	private static uint FlightWeatherColorFrom(PngImage[] textures, ushort material, ushort sample, uint fallback)
+	{
+		if (sample == 0 || textures == null || material >= textures.Length || textures[material] is not { Width: > 0, Height: > 0 } image)
+			return fallback;
+		var (x, y) = SnowParticle.Texel(sample);
+		return image.GetPixel(x % image.Width, y % image.Height);
+	}
+
+	private const int DrawParticlesParallelThreshold = 4096;
+	private const int DrawParticlesParallelChunk = 2048;
+	private static List<SpriteParticleCoverage.MatterParticleSubmission>[] _drawParticleChunks = Array.Empty<List<SpriteParticleCoverage.MatterParticleSubmission>>();
+	private static byte[] _drawParticleBlendMasks = Array.Empty<byte>();
+	private static bool[] _drawParticleHasFragments = Array.Empty<bool>();
+
+	private static void EnsureParticleDrawScratch(int chunks)
+	{
+		if (_drawParticleChunks.Length < chunks) {
+			int old = _drawParticleChunks.Length;
+			Array.Resize(ref _drawParticleChunks, chunks);
+			Array.Resize(ref _drawParticleBlendMasks, chunks);
+			Array.Resize(ref _drawParticleHasFragments, chunks);
+			for (int i = old; i < chunks; i++)
+				_drawParticleChunks[i] = new List<SpriteParticleCoverage.MatterParticleSubmission>(256);
+		}
+	}
+
+	private static void ClearParticleDrawScratch()
+	{
+		_drawParticleChunks = Array.Empty<List<SpriteParticleCoverage.MatterParticleSubmission>>();
+		_drawParticleBlendMasks = Array.Empty<byte>();
+		_drawParticleHasFragments = Array.Empty<bool>();
+	}
+
 	internal static Action<MatterFlightPixel, Vector2, Vector2, float, Color> FlightQuad { get; set; }
 	internal static Action<MatterFlightPixel> FlightHalo { get; set; }
 
@@ -1002,39 +1037,64 @@ public sealed partial class MatterRenderer : ModSystem
 	internal static void DrawParticles(bool rearPass)
 	{
 		var particles = MatterSystem.World?.Particles;
-		var local = particles?.Live;
-		var remote = local == null ? MatterFlightReplica.Shown : null;
-		int count = local?.Count ?? remote.Count;
-		if (count == 0 || rearPass && particles?.CountInPool(GridParticleAppearance.Rear) == 0)
+		bool isLocal = particles != null;
+		var remote = isLocal ? null : MatterFlightReplica.Shown;
+		int count = isLocal ? particles.Count : remote.Count;
+		if (count == 0)
 			return;
-		NoitaMaterials rules = local == null ? ClientMatter.World?.Rules : MatterSystem.Rules;
+		bool hasRear = EntitySystem.HasGridRearStage;
+		if (isLocal) {
+			int rearLive = particles.LiveCountInPool(GridParticleAppearance.Rear);
+			if (rearPass && (!hasRear || rearLive == 0))
+				return;
+			if (!rearPass && hasRear && rearLive == count)
+				return;
+		}
+		else if (rearPass && !hasRear) {
+			return;
+		}
+		NoitaMaterials rules = isLocal ? MatterSystem.Rules : ClientMatter.World?.Rules;
 		if (rules == null)
 			return;
 		const float scale = WorldScale.WorldPixelsPerNoitaPixel;
+		float screenX = Main.screenPosition.X, screenY = Main.screenPosition.Y;
+		float x0 = screenX / scale - 2, y0 = screenY / scale - 2;
+		float x1 = x0 + Main.screenWidth / scale + 4, y1 = y0 + Main.screenHeight / scale + 4;
+		var shader = EntitySystem.SharedSpritePixelFilter;
+		var coverage = rearPass ? ScenePostEffects.BeginGridRearAlbedo(shader) : ScenePostEffects.BeginForegroundAlbedo(shader);
+
+		if (isLocal && coverage != null && FlightQuad == null) {
+			if (count >= DrawParticlesParallelThreshold)
+				CollectLocalParticlesParallel(particles, rules, count, rearPass, hasRear, x0, y0, x1, y1, screenX, screenY, coverage);
+			else
+				CollectLocalParticlesSerial(particles.LiveSpan, rules, rearPass, hasRear, x0, y0, x1, y1, screenX, screenY, coverage);
+			return;
+		}
+
 		Texture2D pixel = Terraria.GameContent.TextureAssets.MagicPixel.Value;
 		var source = new Rectangle(0, 0, 1, 1);
-		float x0 = Main.screenPosition.X / scale - 2, y0 = Main.screenPosition.Y / scale - 2;
-		float x1 = x0 + Main.screenWidth / scale + 4, y1 = y0 + Main.screenHeight / scale + 4;
-		bool hasRear = EntitySystem.HasGridRearStage;
-		var shader = EntitySystem.SharedSpritePixelFilter;
-		var rear = rearPass ? ScenePostEffects.BeginGridRearAlbedo(shader) : null;
-		var front = rearPass ? null : ScenePostEffects.BeginForegroundAlbedo(shader);
+		var localSpan = isLocal ? particles.LiveSpan : default;
+		uint[] colors = rules.Table.Color;
+		CellKind[] kinds = rules.Table.Kind;
+		ushort[] glow = rules.Glow;
+		int rulesCount = rules.Table.Count;
+		var flightQuad = FlightQuad;
 		SpriteBatch batch = Main.spriteBatch;
 		bool began = false;
 		try {
 			for (int i = 0; i < count; i++) {
-				if (local != null && (local[i].Appearance == GridParticleAppearance.Rear && hasRear) != rearPass)
+				if (isLocal && (localSpan[i].Appearance == GridParticleAppearance.Rear && hasRear) != rearPass)
 					continue;
-				MatterFlightPixel p = local != null ? MatterFlightPixel.From(local[i]) : remote[i];
-				if (local == null && (p.DrawRear && hasRear) != rearPass) continue;
+				MatterFlightPixel p = isLocal ? MatterFlightPixel.From(localSpan[i]) : remote[i];
+				if (!isLocal && (p.DrawRear && hasRear) != rearPass) continue;
 				float width = p.Raster.Wide ? 2f : 1f;
 				float margin = p.DrawLong ? ParticleRaster.MaxLength * width : width;
 				if (p.X < x0 - margin || p.X > x1 + margin || p.Y < y0 - margin || p.Y > y1 + margin)
 					continue;
-				if (local == null && !Main.sectionManager.TileLoaded((int)p.X / WorldScale.NoitaPixelsPerTile, (int)p.Y / WorldScale.NoitaPixelsPerTile))
+				if (!isLocal && !Main.sectionManager.TileLoaded((int)p.X / WorldScale.NoitaPixelsPerTile, (int)p.Y / WorldScale.NoitaPixelsPerTile))
 					continue;
 				ushort m = p.Material;
-				if (m >= rules.Table.Count) continue;
+				if (m >= rulesCount) continue;
 				Color raw = new() { PackedValue = FlightColour(p, rules) };
 				if (p.Raster.Alpha is { } alpha) raw.A = alpha;
 				if (raw.A == 0) continue;
@@ -1045,18 +1105,22 @@ public sealed partial class MatterRenderer : ModSystem
 				var (length, angle) = p.DrawLong ? ParticleRaster.Long(p.DeltaX, p.DeltaY) : (1f, 0f);
 				Vector2 size = new(length * width * scale, scale);
 				Vector2 position = (anchor - new Vector2(width, 1f)) * scale - Main.screenPosition;
-				FlightQuad?.Invoke(p, position, size, angle, raw);
-				Color tint = Color.FromNonPremultiplied(raw.R, raw.G, raw.B, raw.A);
-				bool lit = p.Fragment.IsPresent || rules.Table.Kind[m] != CellKind.Fire && rules.Glow[m] <= 0;
-				if (rear != null || front != null) {
-					bool luminous = !p.Fragment.IsPresent && rules.Glow[m] > 0;
-					var submission = new SpriteParticleCoverage.Submission(pixel, source, position, angle, Vector2.Zero, size,
-						SpriteEffects.None, 0f, new Color(luminous ? 255 : 0, 0, 0, (int)raw.A), luminous ? raw : tint,
-						Additive: luminous, NativeSpriteCoverage: !luminous, Lit: lit);
-					if (rear != null) rear.Add(submission);
-					else front.AddNormalBody(submission);
+				flightQuad?.Invoke(p, position, size, angle, raw);
+				bool lit = p.Fragment.IsPresent || kinds[m] != CellKind.Fire && glow[m] <= 0;
+				if (coverage != null) {
+					bool luminous = !p.Fragment.IsPresent && glow[m] > 0;
+					Color tint = luminous ? raw : raw.A == 255 ? raw : Color.FromNonPremultiplied(raw.R, raw.G, raw.B, raw.A);
+					float cos = 1f, sin = 0f;
+					if (angle != 0f)
+						(sin, cos) = MathF.SinCos(angle);
+					byte flags = (byte)((luminous ? SpriteParticleCoverage.MatterParticleSubmission.FlagAdditive : 0) |
+						(lit ? SpriteParticleCoverage.MatterParticleSubmission.FlagLit : 0));
+					coverage.AddMatterParticle(rearPass, new SpriteParticleCoverage.MatterParticleSubmission {
+						X = position.X, Y = position.Y, ScaleX = size.X, Cos = cos, Sin = sin, Tint = tint, Flags = flags
+					});
 				}
 				else {
+					Color tint = raw.A == 255 ? raw : Color.FromNonPremultiplied(raw.R, raw.G, raw.B, raw.A);
 					if (!began) {
 						batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None,
 							Main.Rasterizer, null, Main.GameViewMatrix.TransformationMatrix);
@@ -1069,6 +1133,249 @@ public sealed partial class MatterRenderer : ModSystem
 		}
 		finally {
 			if (began) batch.End();
+		}
+	}
+
+	private static void CollectLocalParticlesSerial(ReadOnlySpan<CellParticles.P> local, NoitaMaterials rules,
+		bool rearPass, bool hasRear, float x0, float y0, float x1, float y1, float screenX, float screenY,
+		SpriteParticleCoverage coverage)
+	{
+		const float scale = WorldScale.WorldPixelsPerNoitaPixel;
+		uint[] colors = rules.Table.Color;
+		CellKind[] kinds = rules.Table.Kind;
+		ushort[] glow = rules.Glow;
+		PngImage[] textures = rules.Textures;
+		int rulesCount = rules.Table.Count;
+		for (int i = 0; i < local.Length; i++) {
+			ref readonly CellParticles.P lp = ref local[i];
+			if ((lp.Appearance == GridParticleAppearance.Rear && hasRear) != rearPass)
+				continue;
+			float width = lp.Wide ? 2f : 1f;
+			float margin = lp.DrawLong ? ParticleRaster.MaxLength * width : width;
+			if (lp.X < x0 - margin || lp.X > x1 + margin || lp.Y < y0 - margin || lp.Y > y1 + margin)
+				continue;
+			ushort m = lp.Material;
+			if (m >= rulesCount) continue;
+			bool halfAlpha = lp.Wide && !lp.DrawLong;
+			bool hasAlphaOverride = lp.OverrideAlpha || halfAlpha;
+			byte alphaOverride = 0;
+			if (hasAlphaOverride) {
+				alphaOverride = GridParticleGlow.SharpOpacity(halfAlpha ? lp.Alpha * .5f : lp.Alpha);
+				if (alphaOverride == 0) continue;
+			}
+			uint rgba = lp.BirthColour != 0 ? lp.BirthColour
+				: lp.WeatherTexel != 0 ? FlightWeatherColorFrom(textures, m, lp.WeatherTexel, colors[m])
+				: colors[m];
+			bool hasFragment = lp.Fragment.IsPresent;
+			if (hasFragment)
+				rgba = TileSkins.FragmentColour(lp.Fragment, rgba, out _);
+			Color raw = new() { PackedValue = rgba };
+			if (hasAlphaOverride) raw.A = alphaOverride;
+			if (raw.A == 0) continue;
+
+			float ax = lp.X, ay = lp.Y;
+			if (lp.DrawOnGrid) {
+				if (lp.DrawLong) {
+					ax = ParticleRaster.GridAnchor(ax);
+					ay = ParticleRaster.GridAnchor(ay);
+				}
+				else {
+					ax = ParticleRaster.PointAnchor(ax);
+					ay = ParticleRaster.PointAnchor(ay);
+				}
+			}
+			float length = 1f, cos = 1f, sin = 0f;
+			if (lp.DrawLong) {
+				float dx = lp.X - lp.PreviousX, dy = lp.Y - lp.PreviousY;
+				float stepSq = dx * dx + dy * dy;
+				if (stepSq > 0f) {
+					float velSq = lp.VX * lp.VX + lp.VY * lp.VY;
+					if (velSq > 0f) {
+						float dist = MathF.Sqrt(velSq);
+						length = dist + 1f;
+						if (length > ParticleRaster.MaxLength) length = ParticleRaster.MaxLength;
+						float invStep = 1f / MathF.Sqrt(stepSq);
+						cos = dx * invStep;
+						sin = dy * invStep;
+					}
+				}
+			}
+			bool luminous = !hasFragment && glow[m] > 0;
+			bool lit = hasFragment || kinds[m] != CellKind.Fire && glow[m] <= 0;
+			Color tint = luminous ? raw : raw.A == 255 ? raw : Color.FromNonPremultiplied(raw.R, raw.G, raw.B, raw.A);
+			byte flags = (byte)((luminous ? SpriteParticleCoverage.MatterParticleSubmission.FlagAdditive : 0) |
+				(lit ? SpriteParticleCoverage.MatterParticleSubmission.FlagLit : 0));
+			coverage.AddMatterParticle(rearPass, new SpriteParticleCoverage.MatterParticleSubmission {
+				X = (ax - width) * scale - screenX,
+				Y = (ay - 1f) * scale - screenY,
+				ScaleX = length * width * scale,
+				Cos = cos,
+				Sin = sin,
+				Tint = tint,
+				Flags = flags
+			});
+		}
+	}
+
+	private static void CollectLocalParticlesParallel(CellParticles particles, NoitaMaterials rules, int count,
+		bool rearPass, bool hasRear, float x0, float y0, float x1, float y1, float screenX, float screenY,
+		SpriteParticleCoverage coverage)
+	{
+		const float scale = WorldScale.WorldPixelsPerNoitaPixel;
+		int chunks = (count + DrawParticlesParallelChunk - 1) / DrawParticlesParallelChunk;
+		EnsureParticleDrawScratch(chunks);
+		uint[] colors = rules.Table.Color;
+		CellKind[] kinds = rules.Table.Kind;
+		ushort[] glow = rules.Glow;
+		PngImage[] textures = rules.Textures;
+		int rulesCount = rules.Table.Count;
+		var chunkBufs = _drawParticleChunks;
+		var blendMasks = _drawParticleBlendMasks;
+		var hasFragments = _drawParticleHasFragments;
+
+		Parallel.For(0, chunks, Core.ParallelismPolicy.ForClient(), chunkIdx => {
+			int start = chunkIdx * DrawParticlesParallelChunk;
+			int end = Math.Min(start + DrawParticlesParallelChunk, count);
+			ReadOnlySpan<CellParticles.P> local = particles.LiveSpan;
+			var buf = chunkBufs[chunkIdx];
+			buf.Clear();
+			byte localBlend = 0;
+			bool localFragments = false;
+
+			for (int i = start; i < end; i++) {
+				ref readonly CellParticles.P lp = ref local[i];
+				if ((lp.Appearance == GridParticleAppearance.Rear && hasRear) != rearPass)
+					continue;
+				float width = lp.Wide ? 2f : 1f;
+				float margin = lp.DrawLong ? ParticleRaster.MaxLength * width : width;
+				if (lp.X < x0 - margin || lp.X > x1 + margin || lp.Y < y0 - margin || lp.Y > y1 + margin)
+					continue;
+				ushort m = lp.Material;
+				if (m >= rulesCount) continue;
+				bool halfAlpha = lp.Wide && !lp.DrawLong;
+				bool hasAlphaOverride = lp.OverrideAlpha || halfAlpha;
+				byte alphaOverride = 0;
+				if (hasAlphaOverride) {
+					alphaOverride = GridParticleGlow.SharpOpacity(halfAlpha ? lp.Alpha * .5f : lp.Alpha);
+					if (alphaOverride == 0) continue;
+				}
+				bool hasFragment = lp.Fragment.IsPresent;
+				Color raw = default;
+				if (!hasFragment) {
+					uint rgba = lp.BirthColour != 0 ? lp.BirthColour
+						: lp.WeatherTexel != 0 ? FlightWeatherColorFrom(textures, m, lp.WeatherTexel, colors[m])
+						: colors[m];
+					raw = new() { PackedValue = rgba };
+					if (hasAlphaOverride) raw.A = alphaOverride;
+					if (raw.A == 0) continue;
+				}
+				float ax = lp.X, ay = lp.Y;
+				if (lp.DrawOnGrid) {
+					if (lp.DrawLong) {
+						ax = ParticleRaster.GridAnchor(ax);
+						ay = ParticleRaster.GridAnchor(ay);
+					}
+					else {
+						ax = ParticleRaster.PointAnchor(ax);
+						ay = ParticleRaster.PointAnchor(ay);
+					}
+				}
+				float length = 1f, cos = 1f, sin = 0f;
+				if (lp.DrawLong) {
+					float dx = lp.X - lp.PreviousX, dy = lp.Y - lp.PreviousY;
+					float stepSq = dx * dx + dy * dy;
+					if (stepSq > 0f) {
+						float velSq = lp.VX * lp.VX + lp.VY * lp.VY;
+						if (velSq > 0f) {
+							float dist = MathF.Sqrt(velSq);
+							length = dist + 1f;
+							if (length > ParticleRaster.MaxLength) length = ParticleRaster.MaxLength;
+							float invStep = 1f / MathF.Sqrt(stepSq);
+							cos = dx * invStep;
+							sin = dy * invStep;
+						}
+					}
+				}
+				if (hasFragment) {
+					localFragments = true;
+					buf.Add(new SpriteParticleCoverage.MatterParticleSubmission {
+						X = (ax - width) * scale - screenX,
+						Y = (ay - 1f) * scale - screenY,
+						ScaleX = length * width * scale,
+						Cos = cos,
+						Sin = sin,
+						Tint = new Color { PackedValue = (uint)i },
+						Flags = SpriteParticleCoverage.MatterParticleSubmission.FlagDeferredFragment
+					});
+					continue;
+				}
+				bool luminous = glow[m] > 0;
+				bool lit = kinds[m] != CellKind.Fire && glow[m] <= 0;
+				Color tint = luminous ? raw : raw.A == 255 ? raw : Color.FromNonPremultiplied(raw.R, raw.G, raw.B, raw.A);
+				byte flags = (byte)((luminous ? SpriteParticleCoverage.MatterParticleSubmission.FlagAdditive : 0) |
+					(lit ? SpriteParticleCoverage.MatterParticleSubmission.FlagLit : 0));
+				localBlend |= luminous ? (byte)2 : (byte)1;
+				buf.Add(new SpriteParticleCoverage.MatterParticleSubmission {
+					X = (ax - width) * scale - screenX,
+					Y = (ay - 1f) * scale - screenY,
+					ScaleX = length * width * scale,
+					Cos = cos,
+					Sin = sin,
+					Tint = tint,
+					Flags = flags
+				});
+			}
+			blendMasks[chunkIdx] = localBlend;
+			hasFragments[chunkIdx] = localFragments;
+		});
+
+		ReadOnlySpan<CellParticles.P> localMain = particles.LiveSpan;
+		int totalCount = 0;
+		byte totalBlend = 0;
+		for (int c = 0; c < chunks; c++) {
+			var buf = chunkBufs[c];
+			if (hasFragments[c]) {
+				Span<SpriteParticleCoverage.MatterParticleSubmission> span = CollectionsMarshal.AsSpan(buf);
+				int write = 0;
+				for (int k = 0; k < span.Length; k++) {
+					SpriteParticleCoverage.MatterParticleSubmission entry = span[k];
+					if ((entry.Flags & SpriteParticleCoverage.MatterParticleSubmission.FlagDeferredFragment) == 0) {
+						span[write++] = entry;
+						continue;
+					}
+					int pi = (int)entry.Tint.PackedValue;
+					ref readonly CellParticles.P lp = ref localMain[pi];
+					ushort m = lp.Material;
+					uint rgba = lp.BirthColour != 0 ? lp.BirthColour
+						: lp.WeatherTexel != 0 ? FlightWeatherColorFrom(textures, m, lp.WeatherTexel, colors[m])
+						: colors[m];
+					rgba = TileSkins.FragmentColour(lp.Fragment, rgba, out _);
+					Color raw = new() { PackedValue = rgba };
+					bool halfAlpha = lp.Wide && !lp.DrawLong;
+					if (lp.OverrideAlpha || halfAlpha)
+						raw.A = GridParticleGlow.SharpOpacity(halfAlpha ? lp.Alpha * .5f : lp.Alpha);
+					if (raw.A == 0) continue;
+					entry.Tint = raw.A == 255 ? raw : Color.FromNonPremultiplied(raw.R, raw.G, raw.B, raw.A);
+					entry.Flags = SpriteParticleCoverage.MatterParticleSubmission.FlagLit;
+					blendMasks[c] |= 1;
+					span[write++] = entry;
+				}
+				if (write < buf.Count)
+					buf.RemoveRange(write, buf.Count - write);
+			}
+			totalCount += buf.Count;
+			totalBlend |= blendMasks[c];
+		}
+
+		if (totalCount == 0)
+			return;
+		Span<SpriteParticleCoverage.MatterParticleSubmission> dest = coverage.AllocateMatterParticles(rearPass, totalCount, totalBlend);
+		int offset = 0;
+		for (int c = 0; c < chunks; c++) {
+			var src = CollectionsMarshal.AsSpan(chunkBufs[c]);
+			if (src.Length == 0) continue;
+			src.CopyTo(dest.Slice(offset));
+			offset += src.Length;
 		}
 	}
 

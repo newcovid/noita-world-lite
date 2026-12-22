@@ -98,6 +98,7 @@ public sealed partial class CellWorld
 	public int Width { get => _width; set { if (_width == value) return; _width = value; RebuildChunkGrid(); } }
 	public int Height { get => _height; set { if (_height == value) return; _height = value; RebuildChunkGrid(); } }
 	public bool Parallel = true;
+	internal bool IsDedicatedServer { get; set; }
 	/// <summary>Test-only salt XORed into each worker's RNG seed; 0 keeps the ordinary stream. Set before stepping.</summary>
 	internal uint WorkerRngSalt { get; set; }
 	/// <summary>Test-only salt for allocation's rand % 11 and the global checkerboard shuffle, independent of workers.</summary>
