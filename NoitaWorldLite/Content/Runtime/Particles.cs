@@ -2466,9 +2466,6 @@ public sealed class Particles
 	{
 		if (FireGlowTexture is not { } glow)
 			return;
-		DrawFireHalo(batch, glow, Vector2.Zero);
-		if (_haloCount == 0)
-			return;
 
 		bool interpolate = RenderInterpolation.IsActiveAndAlpha(out float alpha);
 		const float px = NoitaScale.Px;
@@ -2478,79 +2475,104 @@ public sealed class Particles
 		float viewLeft = view.Left, viewRight = view.Right, viewTop = view.Top, viewBottom = view.Bottom;
 
 		if (TemporalGlow.ActiveParticleGlow is { } tg && !glow.IsDisposed) {
-			tg.BeginHaloBatch(glow, _haloCount, out var verts, out var saved);
-			int quadCount = 0;
-			try {
-				if (_haloCount >= 4096) {
-					int totalSlots = _haloCount;
-					const int GlowChunk = 2048;
-					int chunks = (totalSlots + GlowChunk - 1) >> 11;
-					int neededStaging = totalSlots * 4;
-					if (_glowStagingVerts == null || _glowStagingVerts.Length < neededStaging)
-						_glowStagingVerts = new VertexPositionColorTexture[Math.Max(neededStaging, 16384)];
-					if (_glowChunkCounts == null || _glowChunkCounts.Length < chunks)
-						_glowChunkCounts = new int[Math.Max(chunks, 64)];
-					VertexPositionColorTexture[] staging = _glowStagingVerts;
-					int[] chunkCounts = _glowChunkCounts;
-					bool sequential = totalSlots == _count;
-					P[] particles = _p;
-					int[] haloIndices = _haloIndices;
-					Parallel.For(0, chunks, ParallelismPolicy.ForClient(), chunkIdx => {
-						int start = chunkIdx << 11;
-						int end = Math.Min(start + GlowChunk, totalSlots);
-						ref VertexPositionColorTexture stageRef = ref MemoryMarshal.GetArrayDataReference(staging);
-						int baseVi = start * 4;
-						int localQuads = 0;
-						if (sequential) {
-							for (int i = start; i < end; i++) {
-								if (WriteTemporalGlowQuad(ref stageRef, baseVi + localQuads * 4, viewLeft, viewRight, viewTop, viewBottom,
-									normalHalfReach, normalReach, longReach, interpolate, alpha, ref particles[i]))
-									localQuads++;
-							}
-						}
-						else {
-							for (int idx = start; idx < end; idx++) {
-								if (WriteTemporalGlowQuad(ref stageRef, baseVi + localQuads * 4, viewLeft, viewRight, viewTop, viewBottom,
-									normalHalfReach, normalReach, longReach, interpolate, alpha, ref particles[haloIndices[idx]]))
-									localQuads++;
-							}
-						}
-						chunkCounts[chunkIdx] = localQuads;
-					});
-					int dstQuad = 0;
-					for (int chunkIdx = 0; chunkIdx < chunks; chunkIdx++) {
-						int cCount = chunkCounts[chunkIdx];
-						if (cCount <= 0) continue;
-						Array.Copy(staging, (chunkIdx << 11) * 4, verts, dstQuad * 4, cCount * 4);
-						dstQuad += cCount;
-					}
-					quadCount = dstQuad;
+			int fireCount = Fire.Count;
+			if (fireCount > 0) {
+				var fireVerts = tg.ReserveHaloQuads(glow, fireCount, out int fireStart);
+				ref VertexPositionColorTexture fireBaseRef = ref MemoryMarshal.GetArrayDataReference(fireVerts);
+				const int fireSize = (int)(Core.Cells.FireParticles.GlowSize * px);
+				const float fireHalf = fireSize * 0.5f;
+				int fireQuads = 0;
+				for (int i = 0; i < fireCount; i++) {
+					Core.Cells.FireParticles.Record r = Fire[i];
+					if (r.Stamp?.Hidden == true) continue;
+					uint opacity = (byte)(r.LifeFraction * (Core.Cells.FireParticles.GlowAlpha * 255f));
+					if (opacity == 0)
+						continue;
+					float x0 = (int)((int)(r.X + 0.5f) * px - fireHalf);
+					float y0 = (int)((int)(r.Y + 0.5f) * px - fireHalf);
+					float x1 = x0 + fireSize, y1 = y0 + fireSize;
+					if (x1 <= viewLeft || x0 >= viewRight || y1 <= viewTop || y0 >= viewBottom)
+						continue;
+					var color = new Color { PackedValue = (r.Color & 0x00FFFFFF) | opacity << 24 };
+					WriteHaloQuad(ref fireBaseRef, (fireStart + fireQuads) * 4, x0, y0, x1, y1, color);
+					fireQuads++;
 				}
-				else {
-					ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
-					if (_haloCount == _count) {
-						for (int i = 0; i < _count; i++) {
-							if (WriteTemporalGlowQuad(ref baseRef, quadCount * 4, viewLeft, viewRight, viewTop, viewBottom,
-								normalHalfReach, normalReach, longReach, interpolate, alpha, ref _p[i]))
-								quadCount++;
+				tg.CommitHaloQuads(fireQuads);
+			}
+			if (_haloCount == 0)
+				return;
+
+			var verts = tg.ReserveHaloQuads(glow, _haloCount, out int startQuad);
+			int quadCount = 0;
+			if (_haloCount >= 4096) {
+				int totalSlots = _haloCount;
+				const int GlowChunk = 2048;
+				int chunks = (totalSlots + GlowChunk - 1) >> 11;
+				int neededStaging = totalSlots * 4;
+				if (_glowStagingVerts == null || _glowStagingVerts.Length < neededStaging)
+					_glowStagingVerts = new VertexPositionColorTexture[Math.Max(neededStaging, 16384)];
+				if (_glowChunkCounts == null || _glowChunkCounts.Length < chunks)
+					_glowChunkCounts = new int[Math.Max(chunks, 64)];
+				VertexPositionColorTexture[] staging = _glowStagingVerts;
+				int[] chunkCounts = _glowChunkCounts;
+				bool sequential = totalSlots == _count;
+				P[] particles = _p;
+				int[] haloIndices = _haloIndices;
+				Parallel.For(0, chunks, ParallelismPolicy.ForClient(), chunkIdx => {
+					int start = chunkIdx << 11;
+					int end = Math.Min(start + GlowChunk, totalSlots);
+					ref VertexPositionColorTexture stageRef = ref MemoryMarshal.GetArrayDataReference(staging);
+					int baseVi = start * 4;
+					int localQuads = 0;
+					if (sequential) {
+						for (int i = start; i < end; i++) {
+							if (WriteTemporalGlowQuad(ref stageRef, baseVi + localQuads * 4, viewLeft, viewRight, viewTop, viewBottom,
+								normalHalfReach, normalReach, longReach, interpolate, alpha, ref particles[i]))
+								localQuads++;
 						}
 					}
 					else {
-						for (int idx = 0; idx < _haloCount; idx++) {
-							if (WriteTemporalGlowQuad(ref baseRef, quadCount * 4, viewLeft, viewRight, viewTop, viewBottom,
-								normalHalfReach, normalReach, longReach, interpolate, alpha, ref _p[_haloIndices[idx]]))
-								quadCount++;
+						for (int idx = start; idx < end; idx++) {
+							if (WriteTemporalGlowQuad(ref stageRef, baseVi + localQuads * 4, viewLeft, viewRight, viewTop, viewBottom,
+								normalHalfReach, normalReach, longReach, interpolate, alpha, ref particles[haloIndices[idx]]))
+								localQuads++;
 						}
 					}
+					chunkCounts[chunkIdx] = localQuads;
+				});
+				int dstQuad = startQuad;
+				for (int chunkIdx = 0; chunkIdx < chunks; chunkIdx++) {
+					int cCount = chunkCounts[chunkIdx];
+					if (cCount <= 0) continue;
+					Array.Copy(staging, (chunkIdx << 11) * 4, verts, dstQuad * 4, cCount * 4);
+					dstQuad += cCount;
 				}
-				if (quadCount > 0)
-					tg.FlushHaloBatch(quadCount);
+				quadCount = dstQuad - startQuad;
 			}
-			finally {
-				tg.EndHaloBatch(in saved);
+			else {
+				ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+				if (_haloCount == _count) {
+					for (int i = 0; i < _count; i++) {
+						if (WriteTemporalGlowQuad(ref baseRef, (startQuad + quadCount) * 4, viewLeft, viewRight, viewTop, viewBottom,
+							normalHalfReach, normalReach, longReach, interpolate, alpha, ref _p[i]))
+							quadCount++;
+					}
+				}
+				else {
+					for (int idx = 0; idx < _haloCount; idx++) {
+						if (WriteTemporalGlowQuad(ref baseRef, (startQuad + quadCount) * 4, viewLeft, viewRight, viewTop, viewBottom,
+							normalHalfReach, normalReach, longReach, interpolate, alpha, ref _p[_haloIndices[idx]]))
+							quadCount++;
+					}
+				}
 			}
+			tg.CommitHaloQuads(quadCount);
 			return;
 		}
+
+		DrawFireHalo(batch, glow, Vector2.Zero);
+		if (_haloCount == 0)
+			return;
 
 		float texW = glow.Width, texH = glow.Height;
 		Vector2 glowTexSize = new(texW, texH);
@@ -2754,6 +2776,58 @@ public sealed class Particles
 		}
 		else
 			DrawGridHalo(batch, glow, glowTexSize, view, at, (p.Pos - p.Previous) / NoitaScale.Px, true, color);
+	}
+
+	internal static bool WriteGridHaloQuad(ref VertexPositionColorTexture baseRef, int vi, Rectangle view,
+		Vector2 at, Vector2 delta, bool drawLong, Color color)
+	{
+		const float px = NoitaScale.Px;
+		float viewLeft = view.Left, viewRight = view.Right, viewTop = view.Top, viewBottom = view.Bottom;
+		if (!drawLong) {
+			const float half = GridParticleGlow.HaloSize * px * 0.5f;
+			float x0 = at.X - half, x1 = at.X + half;
+			float y0 = at.Y - half, y1 = at.Y + half;
+			if (x1 <= viewLeft || x0 >= viewRight || y1 <= viewTop || y0 >= viewBottom)
+				return false;
+			WriteHaloQuad(ref baseRef, vi, x0, y0, x1, y1, color);
+			return true;
+		}
+		float dx = delta.X, dy = delta.Y;
+		float dist = MathF.Sqrt(dx * dx + dy * dy);
+		float len = MathF.Min(ParticleRaster.MaxLength, dist + 1f);
+		float width = CalibratedLongHaloHeight + 1.5f * len;
+		float before = (CalibratedLongHaloHeight + len) * 0.5f;
+		float cos = 1f, sin = 0f;
+		if (dist > 0f) {
+			float inv = 1f / dist;
+			cos = dx * inv;
+			sin = dy * inv;
+		}
+		float posX = at.X - px, posY = at.Y - px;
+		float cx = posX + cos * ((width * 0.5f - before) * px);
+		float cy = posY + sin * ((width * 0.5f - before) * px);
+		float halfX = (MathF.Abs(cos) * width + MathF.Abs(sin) * CalibratedLongHaloHeight) * px * 0.5f;
+		float halfY = (MathF.Abs(sin) * width + MathF.Abs(cos) * CalibratedLongHaloHeight) * px * 0.5f;
+		if (cx + halfX <= viewLeft || cx - halfX >= viewRight || cy + halfY <= viewTop || cy - halfY >= viewBottom)
+			return false;
+		float ox = -before * px, oy = -CalibratedLongHaloHeight * px * 0.5f;
+		float v0x = posX + (ox * cos - oy * sin), v0y = posY + (ox * sin + oy * cos);
+		float w = width * px, h = CalibratedLongHaloHeight * px;
+		float ux = w * cos, uy = w * sin;
+		float vx = -h * sin, vy = h * cos;
+		ref VertexPositionColorTexture q0 = ref Unsafe.Add(ref baseRef, vi);
+		q0.Position.X = v0x; q0.Position.Y = v0y; q0.Position.Z = 0f;
+		q0.Color = color; q0.TextureCoordinate.X = 0f; q0.TextureCoordinate.Y = 0f;
+		ref VertexPositionColorTexture q1 = ref Unsafe.Add(ref baseRef, vi + 1);
+		q1.Position.X = v0x + ux; q1.Position.Y = v0y + uy; q1.Position.Z = 0f;
+		q1.Color = color; q1.TextureCoordinate.X = 1f; q1.TextureCoordinate.Y = 0f;
+		ref VertexPositionColorTexture q2 = ref Unsafe.Add(ref baseRef, vi + 2);
+		q2.Position.X = v0x + ux + vx; q2.Position.Y = v0y + uy + vy; q2.Position.Z = 0f;
+		q2.Color = color; q2.TextureCoordinate.X = 1f; q2.TextureCoordinate.Y = 1f;
+		ref VertexPositionColorTexture q3 = ref Unsafe.Add(ref baseRef, vi + 3);
+		q3.Position.X = v0x + vx; q3.Position.Y = v0y + vy; q3.Position.Z = 0f;
+		q3.Color = color; q3.TextureCoordinate.X = 0f; q3.TextureCoordinate.Y = 1f;
+		return true;
 	}
 
 	internal static bool DrawGridHalo(SpriteBatch batch, Texture2D glow, Rectangle view, Vector2 at,

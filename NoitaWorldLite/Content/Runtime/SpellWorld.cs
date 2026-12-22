@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using NoitaWorld.Content.Creatures;
 using NoitaWorld.Content.Multiplayer;
@@ -29,6 +30,9 @@ public abstract partial class SpellWorld : EntityWorld
 	private bool _prunePhysicsEntities;
 	private readonly List<NoitaComponent> _pathMarkers = new();
 	private readonly HashSet<NoitaComponent> _pathMarkerSet = new();
+	private readonly List<NoitaComponent> _normalGlowComponents = new();
+	private readonly Dictionary<NoitaComponent, int> _normalGlowIndices = new(ReferenceEqualityComparer.Instance);
+	internal ReadOnlySpan<NoitaComponent> NormalGlowComponents => CollectionsMarshal.AsSpan(_normalGlowComponents);
 	private readonly List<NoitaEntity> _itemEntities = new();
 	private readonly HashSet<NoitaEntity> _itemEntitySet = new();
 	private bool _pruneItemEntities;
@@ -470,6 +474,8 @@ public abstract partial class SpellWorld : EntityWorld
 		else if (component is VerletPhysicsBehaviour verlet) verlet.RegisterMasses(this);
 		if (component is PhysicsBodyBehaviour && component.Entity is { LiveSerial: > 0 } physOwner)
 			TrackPhysicsEntity(physOwner);
+		if ((component is PhysicsImageShapeBehaviour or FallingGround) && _normalGlowIndices.TryAdd(component, _normalGlowComponents.Count))
+			_normalGlowComponents.Add(component);
 		if (component.TypeName == "PathFindingGridMarkerComponent" && _pathMarkerSet.Add(component))
 			_pathMarkers.Add(component);
 		else if (component.TypeName == "ItemComponent" && component.Entity is { Alive: true } itemOwner &&
@@ -705,6 +711,15 @@ public abstract partial class SpellWorld : EntityWorld
 		else if (component is ParticleEmitterBehaviour) _particleEmitterSlots.Remove(component);
 		else if (component is SpriteParticleEmitterBehaviour) _spriteParticleEmitterSlots.Remove(component);
 		if (component is PhysicsBodyBehaviour) _prunePhysicsEntities = true;
+		if ((component is PhysicsImageShapeBehaviour or FallingGround) && _normalGlowIndices.Remove(component, out int glowIndex)) {
+			int last = _normalGlowComponents.Count - 1;
+			if (glowIndex < last) {
+				NoitaComponent moved = _normalGlowComponents[last];
+				_normalGlowComponents[glowIndex] = moved;
+				_normalGlowIndices[moved] = glowIndex;
+			}
+			_normalGlowComponents.RemoveAt(last);
+		}
 		if (component.TypeName == "PathFindingGridMarkerComponent" && _pathMarkerSet.Remove(component))
 			_pathMarkers.Remove(component);
 		else if (component.TypeName == "ItemComponent" && component.Entity is { } itemOwner && _itemEntitySet.Contains(itemOwner))

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using NoitaWorld.Content.Rendering;
@@ -916,18 +917,75 @@ public sealed partial class MatterRenderer : ModSystem
 	internal static void DrawFlightGlow(SpriteBatch batch, Rectangle view)
 	{
 		if (!HasFlightGlow || Particles.FireGlowTexture is not { } glow || MatterSystem.Rules is not { } rules) return;
-		var local = MatterSystem.World?.Particles.Live;
-		var remote = local == null ? MatterFlightReplica.Shown : null;
-		int count = local?.Count ?? remote.Count;
+		var world = MatterSystem.World;
+		var local = world != null ? world.Particles.LiveSpan : default;
+		var remote = world == null ? MatterFlightReplica.Shown : null;
+		int count = world != null ? local.Length : remote.Count;
+		if (count == 0) return;
+		if (TemporalGlow.ActiveParticleGlow is { } tg && !glow.IsDisposed) {
+			int cap = world != null ? Math.Min(count, world.Particles.CountInPool(GridParticleAppearance.Glow)) : count;
+			if (cap <= 0) return;
+			var verts = tg.ReserveHaloQuads(glow, cap, out int startQuad);
+			ref VertexPositionColorTexture baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+			int written = 0;
+			int rulesCount = rules.Table.Count;
+			if (world != null) {
+				for (int i = 0; i < count; i++) {
+					ref readonly CellParticles.P lp = ref local[i];
+					if (!GridParticleGlow.HasHalo(lp.Appearance) || lp.Material >= rulesCount) continue;
+					if (GridParticleGlow.HaloOpacity(lp.Alpha, lp.Life, lp.Appearance == GridParticleAppearance.Ultrabright, lp.DrawLong) == 0) continue;
+					var p = MatterFlightPixel.From(lp);
+					if (written >= cap) {
+						tg.CommitHaloQuads(written);
+						cap = count - i;
+						verts = tg.ReserveHaloQuads(glow, cap, out startQuad);
+						baseRef = ref MemoryMarshal.GetArrayDataReference(verts);
+						written = 0;
+					}
+					Color color = new() { PackedValue = FlightColour(p, rules), A = p.Raster.Halo };
+					var at = p.DrawOnGrid ? new Vector2(ParticleRaster.GridAnchor(p.X), ParticleRaster.GridAnchor(p.Y)) : new Vector2(p.X, p.Y);
+					if (Particles.WriteGridHaloQuad(ref baseRef, (startQuad + written) * 4, view, at * NoitaScale.Px, new Vector2(p.DeltaX, p.DeltaY), p.DrawLong, color)) {
+						written++;
+						FlightHalo?.Invoke(p);
+					}
+				}
+			}
+			else {
+				for (int i = 0; i < count; i++) {
+					var p = remote[i];
+					if (p.Raster.Halo == 0 || p.Material >= rulesCount) continue;
+					if (!Main.sectionManager.TileLoaded((int)p.X / WorldScale.NoitaPixelsPerTile, (int)p.Y / WorldScale.NoitaPixelsPerTile)) continue;
+					Color color = new() { PackedValue = FlightColour(p, rules), A = p.Raster.Halo };
+					var at = p.DrawOnGrid ? new Vector2(ParticleRaster.GridAnchor(p.X), ParticleRaster.GridAnchor(p.Y)) : new Vector2(p.X, p.Y);
+					if (Particles.WriteGridHaloQuad(ref baseRef, (startQuad + written) * 4, view, at * NoitaScale.Px, new Vector2(p.DeltaX, p.DeltaY), p.DrawLong, color)) {
+						written++;
+						FlightHalo?.Invoke(p);
+					}
+				}
+			}
+			tg.CommitHaloQuads(written);
+			return;
+		}
 		for (int i = 0; i < count; i++) {
-			if (local != null && !GridParticleGlow.HasHalo(local[i].Appearance)) continue;
-			var p = local != null ? MatterFlightPixel.From(local[i]) : remote[i];
-			if (p.Raster.Halo == 0 || p.Material >= rules.Table.Count) continue;
-			if (local == null && !Main.sectionManager.TileLoaded((int)p.X / WorldScale.NoitaPixelsPerTile, (int)p.Y / WorldScale.NoitaPixelsPerTile)) continue;
-			Color color = new() { PackedValue = FlightColour(p, rules), A = p.Raster.Halo };
-			var at = p.DrawOnGrid ? new Vector2(ParticleRaster.GridAnchor(p.X), ParticleRaster.GridAnchor(p.Y)) : new Vector2(p.X, p.Y);
-			if (Particles.DrawGridHalo(batch, glow, view, at * NoitaScale.Px, new Vector2(p.DeltaX, p.DeltaY), p.DrawLong, color))
-				FlightHalo?.Invoke(p);
+			if (world != null) {
+				ref readonly CellParticles.P lp = ref local[i];
+				if (!GridParticleGlow.HasHalo(lp.Appearance) || lp.Material >= rules.Table.Count) continue;
+				if (GridParticleGlow.HaloOpacity(lp.Alpha, lp.Life, lp.Appearance == GridParticleAppearance.Ultrabright, lp.DrawLong) == 0) continue;
+				var p = MatterFlightPixel.From(lp);
+				Color color = new() { PackedValue = FlightColour(p, rules), A = p.Raster.Halo };
+				var at = p.DrawOnGrid ? new Vector2(ParticleRaster.GridAnchor(p.X), ParticleRaster.GridAnchor(p.Y)) : new Vector2(p.X, p.Y);
+				if (Particles.DrawGridHalo(batch, glow, view, at * NoitaScale.Px, new Vector2(p.DeltaX, p.DeltaY), p.DrawLong, color))
+					FlightHalo?.Invoke(p);
+			}
+			else {
+				var p = remote[i];
+				if (p.Raster.Halo == 0 || p.Material >= rules.Table.Count) continue;
+				if (!Main.sectionManager.TileLoaded((int)p.X / WorldScale.NoitaPixelsPerTile, (int)p.Y / WorldScale.NoitaPixelsPerTile)) continue;
+				Color color = new() { PackedValue = FlightColour(p, rules), A = p.Raster.Halo };
+				var at = p.DrawOnGrid ? new Vector2(ParticleRaster.GridAnchor(p.X), ParticleRaster.GridAnchor(p.Y)) : new Vector2(p.X, p.Y);
+				if (Particles.DrawGridHalo(batch, glow, view, at * NoitaScale.Px, new Vector2(p.DeltaX, p.DeltaY), p.DrawLong, color))
+					FlightHalo?.Invoke(p);
+			}
 		}
 	}
 

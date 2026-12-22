@@ -19,10 +19,12 @@ internal sealed class NormalBodyGlow : IDrawTarget
 		get {
 			if (Main.netMode == NetmodeID.MultiplayerClient) return EntityReplica.HasNormalGlow || OwnerCastRuntime.World?.Bodies.HasGlow == true;
 			if (TWorld.Instance is not { } world) return false;
-			foreach (var e in world.Live) {
-				if (!e.Alive) continue;
-				foreach (var c in e.Components)
-					if (c.Enabled && (c is PhysicsImageShapeBehaviour shape && (shape.NormalMapped || shape.FirePixels.HasBurning) || c is FallingGround { Surface: not null })) return true;
+			var sources = world.NormalGlowComponents;
+			for (int i = 0; i < sources.Length; i++) {
+				var c = sources[i];
+				if (!c.Enabled || c.Entity is not { Alive: true, LiveSerial: > 0 }) continue;
+				if (c is PhysicsImageShapeBehaviour shape && (shape.NormalMapped || shape.FirePixels.HasBurning) || c is FallingGround { Surface: not null })
+					return true;
 			}
 			return false;
 		}
@@ -37,16 +39,20 @@ internal sealed class NormalBodyGlow : IDrawTarget
 			return;
 		}
 		if (TWorld.Instance is not { } world) return;
+		var sources = world.NormalGlowComponents;
+		if (sources.IsEmpty) return;
 		Target._batch = batch;
-		foreach (var e in world.Live) {
-			if (!e.Alive) continue;
-			foreach (var c in e.Components) {
-				if (!c.Enabled) continue;
+		try {
+			for (int i = 0; i < sources.Length; i++) {
+				var c = sources[i];
+				if (!c.Enabled || c.Entity is not { Alive: true, LiveSerial: > 0 }) continue;
 				if (c is PhysicsImageShapeBehaviour shape && (shape.NormalMapped || shape.FirePixels.HasBurning)) shape.Draw(Target, 1f);
 				else if (c is FallingGround { Surface: not null } loose) loose.Draw(Target, 1f);
 			}
 		}
-		Target._batch = null;
+		finally {
+			Target._batch = null;
+		}
 	}
 
 	internal static void Picture(SpriteBatch batch, NormalImageDisplay display, Vector2 world, float rotation, Vector2 origin, Vector2 scale, Color tint,

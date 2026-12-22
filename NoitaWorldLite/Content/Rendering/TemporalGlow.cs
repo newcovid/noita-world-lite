@@ -31,6 +31,8 @@ internal sealed class TemporalGlow : IDisposable
 	private RenderTarget2D _history, _horizontal, _decayed, _matterSource, _particleSource;
 	private DynamicVertexBuffer _haloVertexBuffer;
 	private int _haloVertexQuadCapacity;
+	private int _haloQueuedQuads;
+	private Texture2D _haloBatchTexture;
 	private IndexBuffer _haloIndexBuffer;
 	private VertexPositionColorTexture[] _haloVertices;
 	private Matrix _activeParticleTransform;
@@ -74,10 +76,10 @@ internal sealed class TemporalGlow : IDisposable
 
 	/// <summary>
 	/// Advance one rendered frame. Source callbacks draw at absolute Terraria world coordinates in additive batches.
-	/// Fire overlaps in a screen-size normalized target before resampling. Both history passes write normalized RGBA8
-	/// once per simulation tick; subsequent subframe draws reproject history without decay onto a separate composite
-	/// target. Use a separate destination for the composite, since restoring a discard-on-bind target cannot preserve
-	/// its pixels.
+	/// Particle and fire halos accumulate at Noita pixel resolution (glowWidth × glowHeight) in a HalfVector4 target
+	/// before compositing. Both history passes diffuse once per simulation tick; subsequent subframe draws reproject
+	/// history without decay onto a separate composite target. Use a separate destination for the composite, since
+	/// restoring a discard-on-bind target cannot preserve its pixels.
 	/// </summary>
 	internal Texture2D Render(SpriteBatch batch, int width, int height, Matrix worldToScreen, Vector2 cameraCenter,
 		Action<SpriteBatch> drawMatter, Action<SpriteBatch> drawParticles, bool expandHistory, out Vector4 glowUv,
@@ -126,7 +128,7 @@ internal sealed class TemporalGlow : IDisposable
 		historyView *= Matrix.CreateTranslation(offset.X, offset.Y, 0f);
 		glowUv = new(width * screenToGrid.X / glowWidth, height * screenToGrid.Y / glowHeight,
 			offset.X / glowWidth, offset.Y / glowHeight);
-		int particleWidth = width, particleHeight = height;
+		int particleWidth = glowWidth, particleHeight = glowHeight;
 		if (drawParticles != null)
 			ParticleWorldBounds = WorldBounds(historyView, historyViewport);
 
@@ -144,13 +146,17 @@ internal sealed class TemporalGlow : IDisposable
 				_device.SetRenderTarget(_particleSource);
 				_device.Clear(Color.Transparent);
 				_effect.CurrentTechnique = _fireQuadsPass;
-				Matrix particleView = historyView * Matrix.CreateScale(particleWidth / historyViewport.X, particleHeight / historyViewport.Y, 1f);
-				_activeParticleTransform = particleView;
+				_activeParticleTransform = historyView;
+				_haloQueuedQuads = 0;
+				_haloBatchTexture = null;
 				ActiveParticleGlow = _quadEffect != null ? this : null;
 				try {
-					DrawSource(batch, particleView, drawParticles, _effect);
+					DrawSource(batch, historyView, drawParticles, _effect);
+					FlushQueuedHalos();
 				}
 				finally {
+					_haloQueuedQuads = 0;
+					_haloBatchTexture = null;
 					ActiveParticleGlow = null;
 				}
 			}
@@ -263,7 +269,7 @@ internal sealed class TemporalGlow : IDisposable
 		if (_particleSource is { IsDisposed: false } && _particleSource.Width == width && _particleSource.Height == height)
 			return;
 		_particleSource?.Dispose();
-		_particleSource = new(_device, width, height, false, SurfaceFormat.HalfVector4, DepthFormat.None);
+		_particleSource = CreateTarget(width, height);
 	}
 
 	private void EnsureTargets(int width, int height)
@@ -274,7 +280,8 @@ internal sealed class TemporalGlow : IDisposable
 		_horizontal?.Dispose();
 		_decayed?.Dispose();
 		_matterSource?.Dispose();
-		_history = _horizontal = _decayed = _matterSource = null;
+		_particleSource?.Dispose();
+		_history = _horizontal = _decayed = _matterSource = _particleSource = null;
 		_valid = false;
 		_history = CreateTarget(width, height);
 		try {
@@ -312,21 +319,27 @@ internal sealed class TemporalGlow : IDisposable
 		public VertexBufferBinding[] Vertices;
 	}
 
-	private void EnsureHaloBuffers(int requiredQuads)
+	private void EnsureHaloBuffers(int requiredQuads, int preserveQuads)
 	{
 		if (_haloVertexBuffer == null || _haloVertexBuffer.IsDisposed ||
 			!ReferenceEquals(_haloVertexBuffer.GraphicsDevice, _device) ||
 			_haloVertexQuadCapacity < requiredQuads) {
 			_haloVertexBuffer?.Dispose();
+			_haloVertexBuffer = null;
+			int oldCapacity = _haloVertexQuadCapacity;
+			_haloVertexQuadCapacity = 0;
 			int cap = Math.Max(HaloBatchQuads, requiredQuads);
 			if (cap > HaloBatchQuads)
-				cap = Math.Min(Math.Max(cap, _haloVertexQuadCapacity * 2), 131072);
+				cap = Math.Min(Math.Max(cap, oldCapacity * 2), 131072);
 			if (cap < requiredQuads)
 				cap = requiredQuads;
-			_haloVertexQuadCapacity = cap;
+			var newVerts = new VertexPositionColorTexture[cap * 4];
+			if (preserveQuads > 0 && _haloVertices != null)
+				Array.Copy(_haloVertices, 0, newVerts, 0, Math.Min(preserveQuads * 4, _haloVertices.Length));
 			_haloVertexBuffer = new DynamicVertexBuffer(_device, VertexPositionColorTexture.VertexDeclaration,
 				cap * 4, BufferUsage.WriteOnly);
-			_haloVertices = new VertexPositionColorTexture[cap * 4];
+			_haloVertices = newVerts;
+			_haloVertexQuadCapacity = cap;
 		}
 		if (_haloIndexBuffer == null || _haloIndexBuffer.IsDisposed || !ReferenceEquals(_haloIndexBuffer.GraphicsDevice, _device)) {
 			_haloIndexBuffer?.Dispose();
@@ -344,10 +357,33 @@ internal sealed class TemporalGlow : IDisposable
 		}
 	}
 
-	internal void BeginHaloBatch(Texture2D glow, int maxNeededQuads, out VertexPositionColorTexture[] verts, out HaloBatchState saved)
+	internal VertexPositionColorTexture[] ReserveHaloQuads(Texture2D glow, int additionalQuads, out int startQuad)
 	{
-		EnsureHaloBuffers(maxNeededQuads);
-		saved = new HaloBatchState {
+		if (_haloQueuedQuads > 0 && !ReferenceEquals(_haloBatchTexture, glow))
+			FlushQueuedHalos();
+		_haloBatchTexture = glow;
+		startQuad = _haloQueuedQuads;
+		if (additionalQuads > 0)
+			EnsureHaloBuffers(startQuad + additionalQuads, startQuad);
+		return _haloVertices;
+	}
+
+	internal void CommitHaloQuads(int writtenQuads)
+	{
+		if (writtenQuads > 0)
+			_haloQueuedQuads += writtenQuads;
+	}
+
+	private void FlushQueuedHalos()
+	{
+		int totalQuads = _haloQueuedQuads;
+		Texture2D glow = _haloBatchTexture;
+		_haloQueuedQuads = 0;
+		_haloBatchTexture = null;
+		if (totalQuads <= 0 || glow is not { IsDisposed: false })
+			return;
+		EnsureHaloBuffers(totalQuads, totalQuads);
+		HaloBatchState saved = new() {
 			Blend = _device.BlendState,
 			Depth = _device.DepthStencilState,
 			Raster = _device.RasterizerState,
@@ -356,40 +392,38 @@ internal sealed class TemporalGlow : IDisposable
 			Indices = _device.Indices,
 			Vertices = _device.GetVertexBuffers(),
 		};
-		Viewport vp = _device.Viewport;
-		Matrix projection = Matrix.Identity;
-		projection.M11 = 2f / vp.Width;
-		projection.M22 = -2f / vp.Height;
-		projection.M41 = -1f;
-		projection.M42 = 1f;
-		_matrixTransform.SetValue(_activeParticleTransform * projection);
-		_quadEffect.CurrentTechnique = _fireQuadsGpuPass;
-		_device.BlendState = SpriteRenderer.AdditiveBlend;
-		_device.DepthStencilState = DepthStencilState.None;
-		_device.RasterizerState = RasterizerState.CullNone;
-		_device.SamplerStates[0] = SamplerState.LinearClamp;
-		_device.Textures[0] = glow;
-		verts = _haloVertices;
-	}
-
-	internal void FlushHaloBatch(int totalQuads)
-	{
-		if (totalQuads <= 0)
-			return;
-		int totalVerts = totalQuads * 4;
-		_haloVertexBuffer.SetData(_haloVertices, 0, totalVerts, SetDataOptions.Discard);
-		_device.SetVertexBuffer(_haloVertexBuffer);
-		_device.Indices = _haloIndexBuffer;
-		_fireQuadsGpuPass.Passes[0].Apply();
-		int offset = 0;
-		while (offset < totalQuads) {
-			int chunkCount = Math.Min(HaloBatchQuads, totalQuads - offset);
-			_device.DrawIndexedPrimitives(PrimitiveType.TriangleList, offset * 4, 0, chunkCount * 4, 0, chunkCount * 2);
-			offset += chunkCount;
+		try {
+			Viewport vp = _device.Viewport;
+			Matrix projection = Matrix.Identity;
+			projection.M11 = 2f / vp.Width;
+			projection.M22 = -2f / vp.Height;
+			projection.M41 = -1f;
+			projection.M42 = 1f;
+			_matrixTransform.SetValue(_activeParticleTransform * projection);
+			_quadEffect.CurrentTechnique = _fireQuadsGpuPass;
+			_device.BlendState = SpriteRenderer.AdditiveBlend;
+			_device.DepthStencilState = DepthStencilState.None;
+			_device.RasterizerState = RasterizerState.CullNone;
+			_device.SamplerStates[0] = SamplerState.LinearClamp;
+			_device.Textures[0] = glow;
+			int totalVerts = totalQuads * 4;
+			_haloVertexBuffer.SetData(_haloVertices, 0, totalVerts, SetDataOptions.Discard);
+			_device.SetVertexBuffer(_haloVertexBuffer);
+			_device.Indices = _haloIndexBuffer;
+			_fireQuadsGpuPass.Passes[0].Apply();
+			int offset = 0;
+			while (offset < totalQuads) {
+				int chunkCount = Math.Min(HaloBatchQuads, totalQuads - offset);
+				_device.DrawIndexedPrimitives(PrimitiveType.TriangleList, offset * 4, 0, chunkCount * 4, 0, chunkCount * 2);
+				offset += chunkCount;
+			}
+		}
+		finally {
+			EndHaloBatch(in saved);
 		}
 	}
 
-	internal void EndHaloBatch(in HaloBatchState saved)
+	private void EndHaloBatch(in HaloBatchState saved)
 	{
 		_device.BlendState = saved.Blend;
 		_device.DepthStencilState = saved.Depth;
@@ -405,6 +439,10 @@ internal sealed class TemporalGlow : IDisposable
 	{
 		_haloVertexBuffer?.Dispose();
 		_haloIndexBuffer?.Dispose();
+		_haloVertices = null;
+		_haloVertexQuadCapacity = 0;
+		_haloQueuedQuads = 0;
+		_haloBatchTexture = null;
 		_history?.Dispose();
 		_horizontal?.Dispose();
 		_decayed?.Dispose();

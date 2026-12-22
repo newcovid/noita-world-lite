@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using NoitaWorld.Core.Entities;
 
 namespace NoitaWorld.Core.Cells;
@@ -103,6 +104,7 @@ public sealed class CellParticles
 
 	/// <summary>Particles in flight (renderers read it between steps).</summary>
 	public IReadOnlyList<P> Live => _list;
+	internal ReadOnlySpan<P> LiveSpan => CollectionsMarshal.AsSpan(_list);
 
 
 	public int Count => _list.Count;

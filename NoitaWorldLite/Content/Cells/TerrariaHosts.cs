@@ -16,7 +16,7 @@ namespace NoitaWorld.Content.Cells;
 /// </summary>
 public sealed class TileSolids : ISolidProvider
 {
-	private static ushort BarrierType => (ushort)Terraria.ModLoader.ModContent.TileType<BarrierTile>();
+	internal static ushort BarrierType => (ushort)Terraria.ModLoader.ModContent.TileType<BarrierTile>();
 
 	public ulong? SolidCells(int tx, int ty) => SolidMask(tx, ty, out _);
 
@@ -75,6 +75,35 @@ public sealed class TileSolids : ISolidProvider
 		if (type == BarrierType)
 			return 0; // a static body's stand-in for Terraria: its cells are the real wall
 		material = MatterSystem.MaterialOfTile(tx, ty, t);
+		if (GroundBites.TryGetBite(tx, ty, out ulong bite))
+			return bite;
+		ulong open = NativeTerrainMasks.ForMatter(tx, ty, t);
+		return GroundBites.ShapeMask(t) & ~(open != 0 && !CrystallizedAppearance.Draws(tx, ty) ? open : 0);
+	}
+
+	/// <summary>Same solid mask as <see cref="SolidMask"/> without resolving the tile's Noita material id.</summary>
+	internal static ulong SolidMaskOnly(int tx, int ty)
+	{
+		if (!WorldGen.InWorld(tx, ty))
+			return WorldScale.FullTileMask;
+		ushort barrier = BarrierType;
+		if (Multiplayer.TerrainPrediction.Simulating && Multiplayer.TerrainPrediction.ReadCollision(tx, ty, out var local)) {
+			if (!local.BlocksRay || (barrier != 0 && local.Type == barrier)) return 0;
+			if (World.NoitaTileKinds.IsNoitaTile(local.Type) && World.NoitaTileKinds.Of(local.Material) is World.NoitaTileKind.Plant or World.NoitaTileKind.Cloud) return 0;
+			return local.Pixels & ~NativeOpen(tx, ty, local);
+		}
+		Tile t = Main.tile[tx, ty];
+		if (!t.HasTile || t.IsActuated) return 0;
+		ushort type = t.TileType;
+		if (World.NoitaTileKinds.IsNoitaTile(type)) {
+			ushort m = World.NoitaTileData.MaterialAt(tx, ty);
+			World.NoitaTileKind kind = World.NoitaTileKinds.Of(m);
+			if (kind is World.NoitaTileKind.Plant or World.NoitaTileKind.Cloud)
+				return 0;
+			return World.NoitaTileData.PixelsAt(tx, ty);
+		}
+		if (!Main.tileSolid[type] || Main.tileSolidTop[type] || (barrier != 0 && type == barrier))
+			return 0;
 		if (GroundBites.TryGetBite(tx, ty, out ulong bite))
 			return bite;
 		ulong open = NativeTerrainMasks.ForMatter(tx, ty, t);

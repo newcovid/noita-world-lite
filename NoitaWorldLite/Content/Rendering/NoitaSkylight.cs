@@ -22,6 +22,7 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 	private const int MaxSamples = 1_048_576;
 	private const float Attenuation = 0.0014453f;
 	private const float SkyOffsetY = 55f, GrainOffsetY = 56f, SideLightWeight = 0.25f, TemporalBlend = 0.15f;
+	private const float ZeroByteThreshold = 0.499f / 255f;
 
 	private sealed class Column(int rows)
 	{
@@ -35,7 +36,7 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 	private Column[] _columns = Array.Empty<Column>();
 	private int _tilesX, _tilesY, _rows;
 	private uint _frame;
-	private Texture2D _texture;
+	private Texture2D _texture, _zeroTexture;
 	private Color[] _pixels = Array.Empty<Color>();
 	private float[] _filtered = Array.Empty<float>();
 	private byte[] _grain = Array.Empty<byte>();
@@ -107,13 +108,20 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 			bottom = Math.Max(bottom, grainBounds.Bottom - 1);
 		}
 		int directBottom = (y0 + h - 1) >> CellChunk.Bits;
-		bool coarseChanged = PrepareCoarse(left, top, right, bottom, directBottom, reduced);
-		bool grainChanged = PrepareGrain(grainBounds);
+		bool coarseChanged = PrepareCoarse(left, top, right, bottom, directBottom, reduced, out bool anyCoarse);
+		bool grainChanged = PrepareGrain(grainBounds, out bool anyGrain);
+		bool surfacesChanged = ReadVisibleSurfaces(x0, w, out int maxSurface);
+		if (!anyCoarse && !anyGrain && (y0 > maxSurface || y0 >= _tilesY * TileSide)) {
+			uvTransform = Vector4.Zero;
+			if (grain)
+				grainUv = new Vector4(0f, 0f, 0.5f, 0.5f);
+			_textureOrigin = null;
+			return EnsureZeroTexture();
+		}
 		PrepareTexture(w, h);
-		bool surfacesChanged = ReadVisibleSurfaces(x0, w);
 		Point originCell = new(x0, y0);
 		if (coarseChanged || grainChanged || surfacesChanged || _textureOrigin != originCell || _textureSkyOffset != skyOffset) {
-			WritePixels(x0, y0, w, h, left, top, right - left + 1, skyY0);
+			WritePixels(x0, y0, w, h, left, top, right - left + 1, skyY0, maxSurface);
 			for (int y = 0; y < grainBounds.Height; y++)
 				for (int x = 0; x < grainBounds.Width; x++)
 					_pixels[y * w + x].B = _grain[y * grainBounds.Width + x];
@@ -136,7 +144,7 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 		_rows = (_tilesY + tiles - 1) / tiles;
 	}
 
-	private bool PrepareCoarse(int left, int top, int right, int bottom, int directBottom, bool reduced)
+	private bool PrepareCoarse(int left, int top, int right, int bottom, int directBottom, bool reduced, out bool anyCoarse)
 	{
 		CellWorld cells = MatterSystem.World ?? ClientMatter.World;
 		bool remote = Main.netMode == NetmodeID.MultiplayerClient;
@@ -159,6 +167,7 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 		if (_filtered.Length < count)
 			_filtered = new float[count];
 		bool changed = false;
+		anyCoarse = false;
 		for (int y = top; y <= bottom; y++) {
 			for (int x = left; x <= right; x++) {
 				float filtered = Shown(x, y);
@@ -169,6 +178,7 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 				int i = x - left + (y - top) * stride;
 				changed |= filtered != _filtered[i];
 				_filtered[i] = filtered;
+				anyCoarse |= !(filtered < ZeroByteThreshold);
 			}
 		}
 		return changed;
@@ -183,18 +193,20 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 		return y < 0 ? 1f : _columns[x].Shown[y];
 	}
 
-	private bool PrepareGrain(Rectangle bounds)
+	private bool PrepareGrain(Rectangle bounds, out bool anyGrain)
 	{
 		int count = bounds.Width * bounds.Height;
 		if (_grain.Length < count)
 			_grain = new byte[count];
 		bool changed = _textureGrainBounds != bounds;
+		anyGrain = false;
 		for (int y = 0; y < bounds.Height; y++)
 			for (int x = 0; x < bounds.Width; x++) {
 				byte raw = (byte)(Shown(bounds.Left + x, bounds.Top + y) * 255f + 0.5f);
 				int i = y * bounds.Width + x;
 				changed |= raw != _grain[i];
 				_grain[i] = raw;
+				anyGrain |= raw != 0;
 			}
 		return changed;
 	}
@@ -239,21 +251,114 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 		const int tiles = CellChunk.TilesPerSide;
 		int tx0 = x * tiles, ty0 = y * tiles;
 		int right = Math.Min(tx0 + tiles, _tilesX), bottom = Math.Min(ty0 + tiles, _tilesY);
+		if (right <= tx0 || bottom <= ty0)
+			return 0;
+
+		bool singleSectionLoaded = !remote;
+		if (remote) {
+			bool singleSection = Netplay.GetSectionX(tx0) == Netplay.GetSectionX(right - 1) &&
+				Netplay.GetSectionY(ty0) == Netplay.GetSectionY(bottom - 1);
+			if (singleSection) {
+				singleSectionLoaded = Main.sectionManager.TileLoaded(tx0, ty0);
+				if (!singleSectionLoaded) {
+					double surface = Main.worldSurface;
+					int firstSolidY = surface <= ty0 ? ty0 : surface >= bottom ? bottom : (int)Math.Ceiling(surface);
+					if (firstSolidY >= bottom)
+						return 0;
+					for (int tx = tx0; tx < right; tx++) {
+						int lx = (tx - tx0) * TileSide;
+						if (((column.Unseen >> lx) & WorldScale.TileRowMask) != 0)
+							MarkFirstSurface(column, WorldScale.FullTileMask, lx, firstSolidY * TileSide);
+					}
+					return (bottom - firstSolidY) * (right - tx0) * WorldScale.TileArea;
+				}
+			}
+		}
+
 		CellChunk chunk = cells?.GetChunk(x, y);
 		// Reading Mat on a compacted chunk would inflate its simulation storage just to draw an overlay.
 		ushort[] mat = chunk is { Population: > 0, IsCompacted: false } ? chunk.Mat : null;
+		NoitaTileData.Chunk noitaChunk = NoitaTileData.GetChunk(tx0 >> NoitaTileData.Bits, ty0 >> NoitaTileData.Bits);
+		ushort[] noitaMat = noitaChunk?.Mat;
+		ulong[] noitaPx = noitaChunk?.Px;
+		bool predicting = TerrainPrediction.Simulating;
+		ushort barrierType = TileSolids.BarrierType;
 		int count = 0;
-		for (int ty = ty0; ty < bottom; ty++) {
+
+		if (!remote && mat == null && !predicting) {
 			for (int tx = tx0; tx < right; tx++) {
-				bool loaded = !remote || Main.sectionManager.TileLoaded(tx, ty);
+				int lx = (tx - tx0) * TileSide;
+				bool needDirect = ((column.Unseen >> lx) & WorldScale.TileRowMask) != 0;
+				int noitaX = tx & NoitaTileData.ChunkMask;
+				for (int ty = ty0; ty < bottom; ty++) {
+					Tile t = Main.tile[tx, ty];
+					if (!t.HasTile || t.IsActuated) {
+						byte amount = t.LiquidAmount;
+						if (amount != 0)
+							count += HostLiquid.Cells(amount);
+						continue;
+					}
+					ushort type = t.TileType;
+					ulong solid;
+					if (NoitaTileKinds.IsNoitaTile(type)) {
+						int nIdx = ((ty & NoitaTileData.ChunkMask) << NoitaTileData.Bits) | noitaX;
+						ushort m = noitaMat != null ? noitaMat[nIdx] : (ushort)0;
+						World.NoitaTileKind kind = NoitaTileKinds.Of(m);
+						if (kind is World.NoitaTileKind.Plant or World.NoitaTileKind.Cloud)
+							solid = 0;
+						else
+							solid = m != 0 ? noitaPx[nIdx] : WorldScale.FullTileMask;
+					}
+					else if (!Main.tileSolid[type] || Main.tileSolidTop[type] || (barrierType != 0 && type == barrierType)) {
+						solid = 0;
+					}
+					else if (GroundBites.TryGetBite(tx, ty, out ulong bite)) {
+						solid = bite;
+					}
+					else {
+						ulong open = NativeTerrainMasks.ForMatter(tx, ty, t);
+						solid = GroundBites.ShapeMask(t) & ~(open != 0 && !CrystallizedAppearance.Draws(tx, ty) ? open : 0);
+					}
+					if (solid == WorldScale.FullTileMask) {
+						count += WorldScale.TileArea;
+						if (needDirect) {
+							if (noitaMat == null || noitaMat[((ty & NoitaTileData.ChunkMask) << NoitaTileData.Bits) | noitaX] == 0) {
+								MarkFirstSurface(column, WorldScale.FullTileMask, lx, ty * TileSide);
+								needDirect = false;
+							}
+						}
+						continue;
+					}
+					int filled = solid != 0 ? BitOperations.PopCount(solid) : 0;
+					byte liq = t.LiquidAmount;
+					if (liq != 0)
+						filled += Math.Min(WorldScale.TileArea - filled, HostLiquid.Cells(liq));
+					count += filled;
+					if (solid != 0 && needDirect) {
+						if (noitaMat == null || noitaMat[((ty & NoitaTileData.ChunkMask) << NoitaTileData.Bits) | noitaX] == 0) {
+							MarkFirstSurface(column, solid, lx, ty * TileSide);
+							needDirect = ((column.Unseen >> lx) & WorldScale.TileRowMask) != 0;
+						}
+					}
+				}
+			}
+			return count;
+		}
+
+		for (int tx = tx0; tx < right; tx++) {
+			int lx = (tx - tx0) * TileSide;
+			bool needDirect = ((column.Unseen >> lx) & WorldScale.TileRowMask) != 0;
+			int noitaX = tx & NoitaTileData.ChunkMask;
+			for (int ty = ty0; ty < bottom; ty++) {
+				bool loaded = singleSectionLoaded || Main.sectionManager.TileLoaded(tx, ty);
 				// Until a section arrives, keep open sky above the host surface and do not light unseen underground.
-				ulong solid = loaded ? TileSolids.SolidMask(tx, ty, out _) : ty < Main.worldSurface ? 0 : WorldScale.FullTileMask;
+				ulong solid = loaded ? TileSolids.SolidMaskOnly(tx, ty) : ty < Main.worldSurface ? 0 : WorldScale.FullTileMask;
 				// Native cells attenuate the coarse map, without an additional vertical ray shadow. Settling into a host tile
 				// must keep that lighting ownership; ordinary host terrain keeps its roof mask.
-				ulong direct = loaded && NoitaTileData.MaterialAt(tx, ty) != 0 ? 0 : solid;
-				int lx = (tx - tx0) * TileSide, ly = (ty - ty0) * TileSide;
+				ulong direct = needDirect && solid != 0 && (!loaded || noitaMat == null || noitaMat[((ty & NoitaTileData.ChunkMask) << NoitaTileData.Bits) | noitaX] == 0) ? solid : 0;
 				ulong occupied = solid;
 				if (mat != null && loaded && (solid != WorldScale.FullTileMask || direct != 0)) {
+					int ly = (ty - ty0) * TileSide;
 					for (int bit = 0; bit < WorldScale.TileArea; bit++) {
 						int i = lx + (bit & WorldScale.TileMask) + (ly + (bit >> WorldScale.TileBits)) * Size;
 						ushort material = mat[i];
@@ -264,16 +369,19 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 						direct &= ~flag;
 					}
 				}
-				int filled = BitOperations.PopCount(occupied);
+				int filled = occupied == WorldScale.FullTileMask ? WorldScale.TileArea : occupied != 0 ? BitOperations.PopCount(occupied) : 0;
 				if (loaded && filled < WorldScale.TileArea) {
 					byte amount = Main.tile[tx, ty].LiquidAmount;
 					if (remote)
 						ClientMatter.ShownLiquid(tx, ty, out amount);
-					filled += Math.Min(WorldScale.TileArea - filled, HostLiquid.Cells(amount));
+					if (amount != 0)
+						filled += Math.Min(WorldScale.TileArea - filled, HostLiquid.Cells(amount));
 				}
 				count += filled;
-				if (direct != 0 && ((column.Unseen >> lx) & WorldScale.TileRowMask) != 0)
+				if (direct != 0) {
 					MarkFirstSurface(column, direct, lx, ty * TileSide);
+					needDirect = ((column.Unseen >> lx) & WorldScale.TileRowMask) != 0;
+				}
 			}
 		}
 		return count;
@@ -292,49 +400,99 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 		}
 	}
 
+	private Texture2D EnsureZeroTexture()
+	{
+		if (_zeroTexture is { IsDisposed: false })
+			return _zeroTexture;
+		_zeroTexture?.Dispose();
+		_zeroTexture = new Texture2D(device, 1, 1);
+		_zeroTexture.SetData([new Color(0, 0, 0, 255)]);
+		return _zeroTexture;
+	}
+
 	private void PrepareTexture(int width, int height)
 	{
-		if (_texture != null && _texture.Width == width && _texture.Height == height)
+		if (_texture != null && !_texture.IsDisposed && _texture.Width == width && _texture.Height == height)
 			return;
 		_texture?.Dispose();
 		_texture = new Texture2D(device, width, height);
 		_pixels = new Color[width * height];
-		_visibleSurfaces = new int[width];
 		_textureOrigin = null;
 	}
 
-	private bool ReadVisibleSurfaces(int x0, int width)
+	private bool ReadVisibleSurfaces(int x0, int width, out int maxSurface)
 	{
-		int worldWidth = _tilesX * TileSide;
 		bool changed = false;
+		if (_visibleSurfaces.Length < width) {
+			_visibleSurfaces = new int[width];
+			changed = true;
+		}
+		int worldWidth = _tilesX * TileSide;
+		int max = int.MinValue;
 		for (int x = 0; x < width; x++) {
 			int px = x0 + x;
 			int surface = (uint)px < (uint)worldWidth
 				? _columns[px >> CellChunk.Bits].FirstSurface[px & CellChunk.Mask] : int.MinValue;
 			changed |= surface != _visibleSurfaces[x];
 			_visibleSurfaces[x] = surface;
+			if (surface > max) max = surface;
 		}
+		maxSurface = max;
 		return changed;
 	}
 
-	private void WritePixels(int x0, int y0, int w, int h, int left, int top, int stride, float skyY0)
+	private void WritePixels(int x0, int y0, int w, int h, int left, int top, int stride, float skyY0, int maxSurface)
 	{
 		int worldHeight = _tilesY * TileSide;
+		const float invSize = 1f / Size;
+		float[] filtered = _filtered;
+		int[] surfaces = _visibleSurfaces;
+		Color[] pixels = _pixels;
 		for (int y = 0; y < h; y++) {
 			int py = y + y0;
 			float gy = y + skyY0;
 			int blockY = (int)MathF.Floor(gy) >> CellChunk.Bits;
 			int row = (blockY - top) * stride;
-			float fy = (gy - blockY * Size) / Size;
-			for (int x = 0; x < w; x++) {
-				int px = x + x0, gx = px - Size / 2;
-				int i = row + (gx >> CellChunk.Bits) - left;
-				float fx = ((gx & CellChunk.Mask) + 0.5f) / Size;
-				float a = MathHelper.Lerp(_filtered[i], _filtered[i + 1], fx);
-				float b = MathHelper.Lerp(_filtered[i + stride], _filtered[i + stride + 1], fx);
-				float sky = MathHelper.Lerp(a, b, fy);
-				bool direct = py < worldHeight && py <= _visibleSurfaces[x];
-				_pixels[x + y * w] = new Color((byte)(sky * 255f + 0.5f), direct ? (byte)255 : (byte)0, (byte)0, (byte)255);
+			float fy = (gy - blockY * Size) * invSize;
+			bool rowHasDirect = py < worldHeight && py <= maxSurface;
+			int dstRow = y * w;
+			int x = 0;
+			while (x < w) {
+				int gx = x + x0 - Size / 2;
+				int blockX = gx >> CellChunk.Bits;
+				int localStart = gx & CellChunk.Mask;
+				int spanEnd = Math.Min(w, x + (Size - localStart));
+				int i = row + blockX - left;
+				float f00 = filtered[i], f10 = filtered[i + 1];
+				float f01 = filtered[i + stride], f11 = filtered[i + stride + 1];
+				float leftVal = f00 + (f01 - f00) * fy;
+				float rightVal = f10 + (f11 - f10) * fy;
+				if (leftVal == rightVal) {
+					uint basePacked = 0xFF000000u | (uint)(byte)(leftVal * 255f + 0.5f);
+					if (!rowHasDirect) {
+						for (; x < spanEnd; x++)
+							pixels[dstRow + x].PackedValue = basePacked;
+					}
+					else {
+						uint directPacked = basePacked | 0x0000FF00u;
+						for (; x < spanEnd; x++)
+							pixels[dstRow + x].PackedValue = py <= surfaces[x] ? directPacked : basePacked;
+					}
+				}
+				else {
+					float slope = (rightVal - leftVal) * invSize;
+					float val = leftVal + (localStart + 0.5f) * slope;
+					if (!rowHasDirect) {
+						for (; x < spanEnd; x++, val += slope)
+							pixels[dstRow + x].PackedValue = 0xFF000000u | (uint)(byte)(val * 255f + 0.5f);
+					}
+					else {
+						for (; x < spanEnd; x++, val += slope) {
+							uint r = (byte)(val * 255f + 0.5f);
+							pixels[dstRow + x].PackedValue = 0xFF000000u | r | (py <= surfaces[x] ? 0x0000FF00u : 0u);
+						}
+					}
+				}
 			}
 		}
 	}
@@ -353,8 +511,11 @@ internal sealed class NoitaSkylight(GraphicsDevice device) : IDisposable
 		Reset();
 		_texture?.Dispose();
 		_texture = null;
+		_zeroTexture?.Dispose();
+		_zeroTexture = null;
 		_pixels = Array.Empty<Color>();
 		_filtered = Array.Empty<float>();
 		_grain = Array.Empty<byte>();
+		_visibleSurfaces = Array.Empty<int>();
 	}
 }

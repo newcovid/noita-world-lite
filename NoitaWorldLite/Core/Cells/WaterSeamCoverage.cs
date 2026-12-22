@@ -117,9 +117,15 @@ internal static class WaterSeamCoverage
 
 		internal ushort SidePixels(int x)
 		{
+			int col = x / Step;
+			int surfaceMask = SurfaceHeight == 0 ? 0 : SurfaceHeight >= Step ? 0xF : (0xF << (Step - SurfaceHeight)) & 0xF;
 			int bits = 0;
-			for (int y = 0; y < Side; y++)
-				bits |= (Row(y) >> x & 1) << y;
+			for (int cellRow = 0; cellRow < Grid; cellRow++) {
+				int cellBit = cellRow * Grid + col;
+				int rowBits = ((Full >> cellBit) & 1) != 0 ? 0xF
+					: ((Surface >> cellBit) & 1) != 0 ? surfaceMask : 0;
+				bits |= rowBits << (cellRow * Step);
+			}
 			return (ushort)bits;
 		}
 	}

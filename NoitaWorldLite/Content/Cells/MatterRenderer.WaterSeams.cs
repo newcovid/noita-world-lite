@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using NoitaWorld.Content.Diagnostics;
@@ -12,6 +13,7 @@ using Terraria;
 using Terraria.GameContent;
 using Terraria.Graphics;
 using Terraria.ID;
+using Terraria.ModLoader;
 using Vector2 = Microsoft.Xna.Framework.Vector2;
 using Vector4 = Microsoft.Xna.Framework.Vector4;
 
@@ -22,36 +24,63 @@ public sealed partial class MatterRenderer
 	private const int SeamSide = WaterSeamCoverage.Side;
 	private const int SeamGrid = WorldScale.NoitaPixelsPerTile;
 	private const int SeamStep = WorldScale.WorldPixelsPerNoitaPixel;
+	private const int MaxPooledSeamTextures = 256;
+	private const int MaxPooledSeamTiles = 256;
 	private static readonly HashSet<Point> SeamCandidates = new();
 	private static readonly Dictionary<Point, SeamTile> Seams = new();
-	private static readonly List<Point> VisibleSeams = new(), OldSeams = new();
+	private static readonly Stack<Texture2D> SeamTexturePool = new();
+	private static readonly Stack<SeamTile> SeamTilePool = new();
+	private static readonly Dictionary<Point, OpenCacheEntry> SeamOpenCache = new();
+	private static readonly List<Point> VisibleSeams = new(), OldSeams = new(), OldOpenEntries = new();
 	private static readonly Color[] SeamLitPixels = new Color[SeamSide * SeamSide];
 	private static readonly Color[] SeamGlowPixels = new Color[SeamSide * SeamSide];
 	private static readonly Color[] SeamEmissionPixels = new Color[SeamSide * SeamSide];
+	private static ChunkTex[] _seamChunkGrid;
+	private static int _seamGridLeft, _seamGridTop, _seamGridWidth, _seamGridHeight;
 	private static bool _hasSeamEmission, _hasSeamRestingLava;
 
 	private readonly record struct RestingLavaRun(byte X, byte Y, byte Len, Color Color);
 
-	private sealed record SeamTile(
-		ushort[] Rows,
-		ushort[] HostOwnedRows,
-		WaterSeamCoverage.LiquidSource[] Sources,
-		NoitaMaterials Rules,
-		Texture2D LitTexture,
-		Texture2D GlowTexture,
-		Texture2D EmissionTexture,
-		RestingLavaRun[] RestingLavaRuns)
+	private static readonly FieldInfo TileLoaderSpriteEffectsHook =
+		typeof(TileLoader).GetField("HookSetSpriteEffects", BindingFlags.NonPublic | BindingFlags.Static);
+
+	private sealed class OpenCacheEntry
 	{
+		public HostTileAlbedo Geometry;
+		public Texture2D Texture;
+		public int AnimFrame;
+		public int AnimCounter;
+		public ulong Center, Up, Left, Right, Down;
+		public readonly ushort[] Open = new ushort[SeamSide];
+		public bool AnyOpen;
+		public int LastUsed;
+	}
+
+	private static bool CanUseSeamOpenCache() =>
+		TileLoaderSpriteEffectsHook?.GetValue(null) is Array { Length: 0 };
+
+	private sealed class SeamTile
+	{
+		public readonly ushort[] Rows = new ushort[SeamSide];
+		public readonly ushort[] HostOwnedRows = new ushort[SeamSide];
+		public readonly WaterSeamCoverage.LiquidSource[] Sources = new WaterSeamCoverage.LiquidSource[SeamSide * SeamSide];
+		public NoitaMaterials Rules;
+		public Texture2D LitTexture;
+		public Texture2D GlowTexture;
+		public Texture2D EmissionTexture;
+		public List<RestingLavaRun> RestingLavaRuns;
 		public int LastDrawn;
+
+		public bool HasRestingLava => RestingLavaRuns is { Count: > 0 };
 
 		public bool IsDisposed =>
 			LitTexture is { IsDisposed: true } || GlowTexture is { IsDisposed: true } || EmissionTexture is { IsDisposed: true };
 
-		public void Dispose()
+		public void ReleaseTextures()
 		{
-			LitTexture?.Dispose();
-			GlowTexture?.Dispose();
-			EmissionTexture?.Dispose();
+			ReleaseSeamTexture(ref LitTexture);
+			ReleaseSeamTexture(ref GlowTexture);
+			ReleaseSeamTexture(ref EmissionTexture);
 		}
 
 		public void CollectDisposables(List<IDisposable> old)
@@ -59,6 +88,7 @@ public sealed partial class MatterRenderer
 			if (LitTexture != null) old.Add(LitTexture);
 			if (GlowTexture != null) old.Add(GlowTexture);
 			if (EmissionTexture != null) old.Add(EmissionTexture);
+			LitTexture = GlowTexture = EmissionTexture = null;
 		}
 	}
 
@@ -103,16 +133,33 @@ public sealed partial class MatterRenderer
 		chunk.RealLiquidSources[index] = source;
 	}
 
-	private static ushort ReadRow(int x, int y, int worldRow, Span<WaterSeamCoverage.LiquidSource> dst)
+	private static ChunkTex SeamChunk(int cx, int cy)
 	{
+		if (cx < 0 || cy < 0) return null;
+		int gx = cx - _seamGridLeft, gy = cy - _seamGridTop;
+		if ((uint)gx < (uint)_seamGridWidth && (uint)gy < (uint)_seamGridHeight)
+			return _seamChunkGrid[gy * _seamGridWidth + gx];
+		return DrawnChunk(cx, cy);
+	}
+
+	private static ushort ReadRowMask(int x, int y, int worldRow, out ChunkTex chunk)
+	{
+		chunk = null;
 		if (x < 0 || y < 0) return 0;
-		ChunkTex chunk = DrawnChunk(x >> CellChunk.TileSideBits, y >> CellChunk.TileSideBits);
-		if (chunk?.RealWater is not { } water || chunk.RealLiquidSources is not { } cellSources) return 0;
-		int bx = x & CellChunk.TileSideMask, by = y & CellChunk.TileSideMask;
-		var tile = water[by * CellChunk.TilesPerSide + bx];
+		ChunkTex c = SeamChunk(x >> CellChunk.TileSideBits, y >> CellChunk.TileSideBits);
+		if (c?.RealWater is not { } water || c.RealLiquidSources == null) return 0;
+		var tile = water[(y & CellChunk.TileSideMask) * CellChunk.TilesPerSide + (x & CellChunk.TileSideMask)];
 		if (!tile.Any) return 0;
 		ushort mask = tile.Row(worldRow);
 		if (mask == 0) return 0;
+		chunk = c;
+		return mask;
+	}
+
+	private static void FillRowSources(ChunkTex chunk, int x, int y, int worldRow, ushort mask, Span<WaterSeamCoverage.LiquidSource> dst)
+	{
+		var cellSources = chunk.RealLiquidSources;
+		int bx = x & CellChunk.TileSideMask, by = y & CellChunk.TileSideMask;
 		int cellRow = ((by << WorldScale.TileBits) + worldRow / SeamStep) << CellChunk.Bits;
 		int cellCol0 = bx << WorldScale.TileBits;
 		for (int lx = 0; lx < SeamGrid; lx++) {
@@ -121,19 +168,26 @@ public sealed partial class MatterRenderer
 			var src = cellSources[cellRow | (cellCol0 + lx)];
 			dst[px0] = dst[px0 + 1] = dst[px0 + 2] = dst[px0 + 3] = src;
 		}
-		return mask;
 	}
 
-	private static ushort ReadSide(int x, int y, int worldCol, Span<WaterSeamCoverage.LiquidSource> dst)
+	private static ushort ReadSideMask(int x, int y, int worldCol, out ChunkTex chunk)
 	{
+		chunk = null;
 		if (x < 0 || y < 0) return 0;
-		ChunkTex chunk = DrawnChunk(x >> CellChunk.TileSideBits, y >> CellChunk.TileSideBits);
-		if (chunk?.RealWater is not { } water || chunk.RealLiquidSources is not { } cellSources) return 0;
-		int bx = x & CellChunk.TileSideMask, by = y & CellChunk.TileSideMask;
-		var tile = water[by * CellChunk.TilesPerSide + bx];
+		ChunkTex c = SeamChunk(x >> CellChunk.TileSideBits, y >> CellChunk.TileSideBits);
+		if (c?.RealWater is not { } water || c.RealLiquidSources == null) return 0;
+		var tile = water[(y & CellChunk.TileSideMask) * CellChunk.TilesPerSide + (x & CellChunk.TileSideMask)];
 		if (!tile.Any) return 0;
 		ushort mask = tile.SidePixels(worldCol);
 		if (mask == 0) return 0;
+		chunk = c;
+		return mask;
+	}
+
+	private static void FillSideSources(ChunkTex chunk, int x, int y, int worldCol, ushort mask, Span<WaterSeamCoverage.LiquidSource> dst)
+	{
+		var cellSources = chunk.RealLiquidSources;
+		int bx = x & CellChunk.TileSideMask, by = y & CellChunk.TileSideMask;
 		int cellCol = (bx << WorldScale.TileBits) + worldCol / SeamStep;
 		int cellRow0 = by << WorldScale.TileBits;
 		int bits = mask;
@@ -142,17 +196,24 @@ public sealed partial class MatterRenderer
 			bits &= bits - 1;
 			dst[wy] = cellSources[((cellRow0 + wy / SeamStep) << CellChunk.Bits) | cellCol];
 		}
-		return mask;
 	}
 
-	private static WaterSeamCoverage.TileWater ReadInside(int x, int y, Span<WaterSeamCoverage.LiquidSource> insideCells)
+	private static WaterSeamCoverage.TileWater ReadInsideMask(int x, int y, out ChunkTex chunk)
 	{
+		chunk = null;
 		if (x < 0 || y < 0) return default;
-		ChunkTex chunk = DrawnChunk(x >> CellChunk.TileSideBits, y >> CellChunk.TileSideBits);
-		if (chunk?.RealWater is not { } water || chunk.RealLiquidSources is not { } cellSources) return default;
-		int bx = x & CellChunk.TileSideMask, by = y & CellChunk.TileSideMask;
-		var tile = water[by * CellChunk.TilesPerSide + bx];
+		ChunkTex c = SeamChunk(x >> CellChunk.TileSideBits, y >> CellChunk.TileSideBits);
+		if (c?.RealWater is not { } water || c.RealLiquidSources == null) return default;
+		var tile = water[(y & CellChunk.TileSideMask) * CellChunk.TilesPerSide + (x & CellChunk.TileSideMask)];
 		if (!tile.Any) return default;
+		chunk = c;
+		return tile;
+	}
+
+	private static void FillInsideSources(ChunkTex chunk, int x, int y, WaterSeamCoverage.TileWater tile, Span<WaterSeamCoverage.LiquidSource> insideCells)
+	{
+		var cellSources = chunk.RealLiquidSources;
+		int bx = x & CellChunk.TileSideMask, by = y & CellChunk.TileSideMask;
 		int cellCol0 = bx << WorldScale.TileBits, cellRow0 = by << WorldScale.TileBits;
 		int wetCells = tile.Full | tile.Surface;
 		while (wetCells != 0) {
@@ -160,7 +221,85 @@ public sealed partial class MatterRenderer
 			wetCells &= wetCells - 1;
 			insideCells[cell] = cellSources[((cellRow0 + (cell >> WorldScale.TileBits)) << CellChunk.Bits) | (cellCol0 + (cell & WorldScale.TileMask))];
 		}
-		return tile;
+	}
+
+	private static ulong PackTileKey(Tile t) =>
+		(ulong)t.TileType |
+		((ulong)(ushort)t.TileFrameX << 16) |
+		((ulong)(ushort)t.TileFrameY << 32) |
+		((ulong)(byte)t.BlockType << 48) |
+		((ulong)(t.TileFrameNumber & 3) << 51) |
+		(t.HasTile ? 1UL << 53 : 0) |
+		(t.IsActuated ? 1UL << 54 : 0) |
+		(t.IsTileInvisible ? 1UL << 55 : 0) |
+		((ulong)t.TileColor << 56);
+
+	private static Texture2D ResolveTileOpenTexture(Tile tile, ushort type, int x, int y)
+	{
+		if (type >= TextureAssets.Tile.Length || !TextureAssets.Tile[type].IsLoaded)
+			return null;
+		// Solid non-frameImportant vanilla tiles without paint always use TextureAssets.Tile[type].Value directly.
+		return tile.TileColor == PaintID.None ? TextureAssets.Tile[type].Value : Main.instance.TilesRenderer.GetTileDrawTexture(tile, x, y);
+	}
+
+	private static bool ReadCachedOpenPixels(HostTileAlbedo geometry, Point at, int x, int y, Tile tile, Span<ushort> open,
+		bool allowCache, out bool anyOpen)
+	{
+		anyOpen = false;
+		if (x < 1 || y < 1 || x >= Main.tile.Width - 1 || y >= Main.tile.Height - 1)
+			return false;
+		ushort type = tile.TileType;
+		// EchoBlock depends on TileDrawing._shouldShowInvisibleBlocks (Spectre Goggles); GlobalTile.SetSpriteEffects may depend on external state.
+		if (!allowCache || type == TileID.EchoBlock) {
+			SeamOpenCache.Remove(at);
+			if (!geometry.ReadTileOpenPixels(x, y, tile, open))
+				return false;
+			int uncachedBits = 0;
+			for (int r = 0; r < SeamSide; r++) uncachedBits |= open[r];
+			anyOpen = uncachedBits != 0;
+			return true;
+		}
+		int animFrame = Main.tileFrame[type];
+		int animCounter = Main.tileFrameCounter[type];
+		Texture2D tex = ResolveTileOpenTexture(tile, type, x, y);
+		ulong center = PackTileKey(tile);
+		// DrawBasicTile for solid non-platform vanilla tiles only reads the 4 cardinal neighbors.
+		ulong up = PackTileKey(Main.tile[x, y - 1]);
+		ulong left = PackTileKey(Main.tile[x - 1, y]);
+		ulong right = PackTileKey(Main.tile[x + 1, y]);
+		ulong down = PackTileKey(Main.tile[x, y + 1]);
+		if (tex is { IsDisposed: false } && SeamOpenCache.TryGetValue(at, out var cached) &&
+			ReferenceEquals(cached.Geometry, geometry) && ReferenceEquals(cached.Texture, tex) &&
+			cached.AnimFrame == animFrame && cached.AnimCounter == animCounter && cached.Center == center &&
+			cached.Up == up && cached.Left == left && cached.Right == right && cached.Down == down) {
+			cached.LastUsed = _frame;
+			anyOpen = cached.AnyOpen;
+			if (anyOpen)
+				cached.Open.CopyTo(open);
+			return true;
+		}
+		if (!geometry.ReadTileOpenPixels(x, y, tile, open)) {
+			SeamOpenCache.Remove(at);
+			return false;
+		}
+		int bits = 0;
+		for (int r = 0; r < SeamSide; r++) bits |= open[r];
+		anyOpen = bits != 0;
+		tex = ResolveTileOpenTexture(tile, type, x, y);
+		if (tex is { IsDisposed: false }) {
+			if (!SeamOpenCache.TryGetValue(at, out cached))
+				SeamOpenCache[at] = cached = new OpenCacheEntry();
+			cached.Geometry = geometry;
+			cached.Texture = tex;
+			cached.AnimFrame = animFrame;
+			cached.AnimCounter = animCounter;
+			cached.Center = center;
+			cached.Up = up; cached.Left = left; cached.Right = right; cached.Down = down;
+			open.CopyTo(cached.Open);
+			cached.AnyOpen = anyOpen;
+			cached.LastUsed = _frame;
+		}
+		return true;
 	}
 
 	private static void PrepareWaterSeams(Rectangle visible)
@@ -171,60 +310,100 @@ public sealed partial class MatterRenderer
 		_hasSeamRestingLava = false;
 		if (RuntimeTestHooks.SkipWaterSeams || ScenePostEffects.TerrainGeometry is not { } geometry ||
 			MatterSystem.Rules is not { } rules) return;
-		for (int cy = Math.Max(0, visible.Top); cy < visible.Bottom; cy++)
-			for (int cx = Math.Max(0, visible.Left); cx < visible.Right; cx++) {
-				if (DrawnChunk(cx, cy)?.RealWater is not { } water) continue;
-				for (int block = 0; block < water.Length; block++) {
-					if (!water[block].Any) continue;
-					int x = cx * CellChunk.TilesPerSide + (block & CellChunk.TileSideMask);
-					int y = cy * CellChunk.TilesPerSide + (block >> CellChunk.TileSideBits);
-					Consider(x, y);
-					Consider(x - 1, y);
-					Consider(x + 1, y);
-					Consider(x, y - 1);
-					Consider(x, y + 1);
+		int minCx = Math.Max(0, visible.Left), minCy = Math.Max(0, visible.Top);
+		int maxCx = visible.Right, maxCy = visible.Bottom;
+		if (maxCx <= minCx || maxCy <= minCy) {
+			PruneStaleSeams();
+			return;
+		}
+		_seamGridLeft = Math.Max(0, minCx - 1);
+		_seamGridTop = Math.Max(0, minCy - 1);
+		_seamGridWidth = maxCx + 1 - _seamGridLeft;
+		_seamGridHeight = maxCy + 1 - _seamGridTop;
+		int gridArea = _seamGridWidth * _seamGridHeight;
+		if (_seamChunkGrid == null || _seamChunkGrid.Length < gridArea)
+			_seamChunkGrid = new ChunkTex[Math.Max(gridArea, 64)];
+		for (int gy = 0; gy < _seamGridHeight; gy++) {
+			int cy = _seamGridTop + gy;
+			int rowOff = gy * _seamGridWidth;
+			for (int gx = 0; gx < _seamGridWidth; gx++)
+				_seamChunkGrid[rowOff + gx] = DrawnChunk(_seamGridLeft + gx, cy);
+		}
+
+		bool allowOpenCache = CanUseSeamOpenCache();
+		try {
+			for (int cy = minCy; cy < maxCy; cy++) {
+				int rowOff = (cy - _seamGridTop) * _seamGridWidth;
+				for (int cx = minCx; cx < maxCx; cx++) {
+					if (_seamChunkGrid[rowOff + (cx - _seamGridLeft)]?.RealWater is not { } water) continue;
+					int baseX = cx * CellChunk.TilesPerSide, baseY = cy * CellChunk.TilesPerSide;
+					for (int block = 0; block < water.Length; block++) {
+						WaterSeamCoverage.TileWater tw = water[block];
+						if (!tw.Any) continue;
+						int x = baseX + (block & CellChunk.TileSideMask);
+						int y = baseY + (block >> CellChunk.TileSideBits);
+						ushort full = tw.Full;
+						ushort wet = tw.SurfaceHeight > 0 ? (ushort)(full | tw.Surface) : full;
+						if (full != ushort.MaxValue)
+							Consider(x, y);
+						if ((wet & 0x1111) != 0)
+							Consider(x - 1, y);
+						if ((wet & 0x8888) != 0)
+							Consider(x + 1, y);
+						if ((full & 0x000F) != 0 || (tw.SurfaceHeight >= SeamStep && (tw.Surface & 0x000F) != 0))
+							Consider(x, y - 1);
+						if ((wet & 0xF000) != 0)
+							Consider(x, y + 1);
+					}
 				}
 			}
-		Span<ushort> mask = stackalloc ushort[SeamSide], open = stackalloc ushort[SeamSide];
-		Span<WaterSeamCoverage.LiquidSource> above = stackalloc WaterSeamCoverage.LiquidSource[SeamSide];
-		Span<WaterSeamCoverage.LiquidSource> left = stackalloc WaterSeamCoverage.LiquidSource[SeamSide];
-		Span<WaterSeamCoverage.LiquidSource> right = stackalloc WaterSeamCoverage.LiquidSource[SeamSide];
-		Span<WaterSeamCoverage.LiquidSource> below = stackalloc WaterSeamCoverage.LiquidSource[SeamSide];
-		Span<WaterSeamCoverage.LiquidSource> insideCells = stackalloc WaterSeamCoverage.LiquidSource[WorldScale.TileArea];
-		Span<WaterSeamCoverage.LiquidSource> seamSources = stackalloc WaterSeamCoverage.LiquidSource[SeamSide * SeamSide];
-		foreach (Point at in SeamCandidates) {
-			int x = at.X, y = at.Y;
-			Tile tile = Main.tile[x, y];
-			if (GroundBites.TryGetBite(x, y, out _) || CrystallizedAppearance.Draws(x, y) ||
-				TerrainPrediction.TryLocalChange(x, y, out _)) continue;
-			if (!geometry.ReadTileOpenPixels(x, y, tile, open)) continue;
-			ushort aboveMask = ReadRow(x, y - 1, SeamSide - 1, above);
-			ushort leftMask = ReadSide(x - 1, y, SeamSide - 1, left);
-			ushort rightMask = ReadSide(x + 1, y, 0, right);
-			ushort belowMask = ReadRow(x, y + 1, 0, below);
-			var inside = ReadInside(x, y, insideCells);
-			var source = new WaterSeamCoverage.LiquidInputs(
-				aboveMask, above, leftMask, left, rightMask, right, belowMask, below, inside, insideCells);
-			if (!WaterSeamCoverage.Fill(open, (ushort)TileSolids.SolidMask(x, y, out _), source, mask, seamSources)) continue;
-			if (!Seams.TryGetValue(at, out var seam) || seam.IsDisposed || !ReferenceEquals(seam.Rules, rules) ||
-				!mask.SequenceEqual(seam.Rows) || !seamSources.SequenceEqual(seam.Sources)) {
-				seam?.Dispose();
-				Seams[at] = seam = MakeSeam(at, mask, seamSources, rules);
+			Span<ushort> mask = stackalloc ushort[SeamSide], open = stackalloc ushort[SeamSide];
+			Span<WaterSeamCoverage.LiquidSource> above = stackalloc WaterSeamCoverage.LiquidSource[SeamSide];
+			Span<WaterSeamCoverage.LiquidSource> left = stackalloc WaterSeamCoverage.LiquidSource[SeamSide];
+			Span<WaterSeamCoverage.LiquidSource> right = stackalloc WaterSeamCoverage.LiquidSource[SeamSide];
+			Span<WaterSeamCoverage.LiquidSource> below = stackalloc WaterSeamCoverage.LiquidSource[SeamSide];
+			Span<WaterSeamCoverage.LiquidSource> insideCells = stackalloc WaterSeamCoverage.LiquidSource[WorldScale.TileArea];
+			Span<WaterSeamCoverage.LiquidSource> seamSources = stackalloc WaterSeamCoverage.LiquidSource[SeamSide * SeamSide];
+			foreach (Point at in SeamCandidates) {
+				int x = at.X, y = at.Y;
+				Tile tile = Main.tile[x, y];
+				if (GroundBites.TryGetBite(x, y, out _) || CrystallizedAppearance.Draws(x, y) ||
+					TerrainPrediction.TryLocalChange(x, y, out _)) continue;
+				ushort aboveMask = ReadRowMask(x, y - 1, SeamSide - 1, out ChunkTex aboveChunk);
+				ushort leftMask = ReadSideMask(x - 1, y, SeamSide - 1, out ChunkTex leftChunk);
+				ushort rightMask = ReadSideMask(x + 1, y, 0, out ChunkTex rightChunk);
+				ushort belowMask = ReadRowMask(x, y + 1, 0, out ChunkTex belowChunk);
+				var inside = ReadInsideMask(x, y, out ChunkTex insideChunk);
+				if ((aboveMask | leftMask | rightMask | belowMask) == 0 && !inside.Any) continue;
+				if (!ReadCachedOpenPixels(geometry, at, x, y, tile, open, allowOpenCache, out bool anyOpen) || !anyOpen) continue;
+				if (aboveMask != 0) FillRowSources(aboveChunk, x, y - 1, SeamSide - 1, aboveMask, above);
+				if (leftMask != 0) FillSideSources(leftChunk, x - 1, y, SeamSide - 1, leftMask, left);
+				if (rightMask != 0) FillSideSources(rightChunk, x + 1, y, 0, rightMask, right);
+				if (belowMask != 0) FillRowSources(belowChunk, x, y + 1, 0, belowMask, below);
+				if (inside.Any) FillInsideSources(insideChunk, x, y, inside, insideCells);
+				var source = new WaterSeamCoverage.LiquidInputs(
+					aboveMask, above, leftMask, left, rightMask, right, belowMask, below, inside, insideCells);
+				if (!WaterSeamCoverage.Fill(open, (ushort)TileSolids.SolidMaskOnly(x, y), source, mask, seamSources)) continue;
+				if (!Seams.TryGetValue(at, out var seam)) {
+					seam = SeamTilePool.Count > 0 ? SeamTilePool.Pop() : new SeamTile();
+					try { UpdateSeam(seam, at, mask, seamSources, rules); }
+					catch { seam.ReleaseTextures(); throw; }
+					Seams[at] = seam;
+				}
+				else if (!SeamMatches(seam, rules, mask, seamSources)) {
+					UpdateSeam(seam, at, mask, seamSources, rules);
+				}
+				seam.LastDrawn = _frame;
+				_hasSeamEmission |= seam.EmissionTexture != null;
+				_hasSeamRestingLava |= seam.HasRestingLava;
+				VisibleSeams.Add(at);
 			}
-			seam.LastDrawn = _frame;
-			_hasSeamEmission |= seam.EmissionTexture != null;
-			_hasSeamRestingLava |= seam.RestingLavaRuns != null;
-			VisibleSeams.Add(at);
 		}
-		if (_frame % 120 == 0) {
-			OldSeams.Clear();
-			foreach (var (at, seam) in Seams)
-				if (_frame - seam.LastDrawn > 120) OldSeams.Add(at);
-			foreach (Point at in OldSeams) {
-				Seams[at].Dispose();
-				Seams.Remove(at);
-			}
+		finally {
+			Array.Clear(_seamChunkGrid, 0, gridArea);
+			_seamGridWidth = _seamGridHeight = 0;
 		}
+		PruneStaleSeams();
 
 		static void Consider(int x, int y)
 		{
@@ -238,15 +417,63 @@ public sealed partial class MatterRenderer
 		}
 	}
 
-	private static SeamTile MakeSeam(Point at, ReadOnlySpan<ushort> mask,
+	private static void PruneStaleSeams()
+	{
+		if (_frame % 120 != 0) return;
+		OldSeams.Clear();
+		foreach (var (at, seam) in Seams)
+			if (_frame - seam.LastDrawn > 120) OldSeams.Add(at);
+		foreach (Point at in OldSeams) {
+			SeamTile seam = Seams[at];
+			Seams.Remove(at);
+			seam.ReleaseTextures();
+			seam.Rules = null;
+			seam.RestingLavaRuns?.Clear();
+			if (SeamTilePool.Count < MaxPooledSeamTiles)
+				SeamTilePool.Push(seam);
+		}
+		OldOpenEntries.Clear();
+		foreach (var (at, entry) in SeamOpenCache)
+			if (_frame - entry.LastUsed > 120) OldOpenEntries.Add(at);
+		foreach (Point at in OldOpenEntries)
+			SeamOpenCache.Remove(at);
+	}
+
+	private static bool SeamMatches(SeamTile seam, NoitaMaterials rules, ReadOnlySpan<ushort> mask,
+		ReadOnlySpan<WaterSeamCoverage.LiquidSource> sources)
+	{
+		if (seam.IsDisposed || !ReferenceEquals(seam.Rules, rules) || !mask.SequenceEqual(seam.Rows))
+			return false;
+		var cached = seam.Sources;
+		for (int y = 0; y < SeamSide; y++) {
+			int bits = mask[y];
+			if (bits == 0) continue;
+			int rowBase = y * SeamSide;
+			while (bits != 0) {
+				int x = BitOperations.TrailingZeroCount((uint)bits);
+				bits &= bits - 1;
+				int idx = rowBase + x;
+				if (sources[idx] != cached[idx])
+					return false;
+			}
+		}
+		return true;
+	}
+
+	private static void UpdateSeam(SeamTile seam, Point at, ReadOnlySpan<ushort> mask,
 		ReadOnlySpan<WaterSeamCoverage.LiquidSource> sources, NoitaMaterials rules)
 	{
 		Array.Clear(SeamLitPixels);
 		Array.Clear(SeamGlowPixels);
 		Array.Clear(SeamEmissionPixels);
-		ushort[] hostOwned = new ushort[SeamSide];
+		mask.CopyTo(seam.Rows);
+		Array.Clear(seam.HostOwnedRows);
+		sources.CopyTo(seam.Sources);
+		seam.Rules = rules;
+		seam.RestingLavaRuns?.Clear();
+		ushort[] hostOwned = seam.HostOwnedRows;
 		bool hasLit = false, hasGlow = false, hasEmission = false;
-		List<RestingLavaRun> restingLava = null;
+		List<RestingLavaRun> restingLava = seam.RestingLavaRuns;
 		NoitaMap.TexturePhase phase = NoitaMap.Phase;
 		for (int y = 0; y < SeamSide; y++) {
 			int rowBits = mask[y];
@@ -310,11 +537,14 @@ public sealed partial class MatterRenderer
 			}
 			FlushLavaRun(ref restingLava, y, ref runStart, SeamSide, runPacked);
 		}
+		seam.RestingLavaRuns = restingLava;
 		GraphicsDevice device = Main.graphics.GraphicsDevice;
-		Texture2D litTex = hasLit ? UploadSeamTexture(device, SeamLitPixels) : null;
-		Texture2D glowTex = hasGlow ? UploadSeamTexture(device, SeamGlowPixels) : null;
-		Texture2D emissionTex = hasEmission ? UploadSeamTexture(device, SeamEmissionPixels) : null;
-		return new(mask.ToArray(), hostOwned, sources.ToArray(), rules, litTex, glowTex, emissionTex, restingLava?.ToArray());
+		if (hasLit) UploadOrReuseSeamTexture(device, ref seam.LitTexture, SeamLitPixels);
+		else ReleaseSeamTexture(ref seam.LitTexture);
+		if (hasGlow) UploadOrReuseSeamTexture(device, ref seam.GlowTexture, SeamGlowPixels);
+		else ReleaseSeamTexture(ref seam.GlowTexture);
+		if (hasEmission) UploadOrReuseSeamTexture(device, ref seam.EmissionTexture, SeamEmissionPixels);
+		else ReleaseSeamTexture(ref seam.EmissionTexture);
 	}
 
 	private static void FlushLavaRun(ref List<RestingLavaRun> runs, int y, ref int start, int end, uint packed)
@@ -324,11 +554,32 @@ public sealed partial class MatterRenderer
 		start = -1;
 	}
 
-	private static Texture2D UploadSeamTexture(GraphicsDevice device, Color[] pixels)
+	private static void UploadOrReuseSeamTexture(GraphicsDevice device, ref Texture2D texture, Color[] pixels)
 	{
-		var texture = new Texture2D(device, SeamSide, SeamSide);
+		if (texture is not { IsDisposed: false } || !ReferenceEquals(texture.GraphicsDevice, device)) {
+			texture?.Dispose();
+			texture = null;
+			while (SeamTexturePool.Count > 0) {
+				Texture2D pooled = SeamTexturePool.Pop();
+				if (pooled is { IsDisposed: false } && ReferenceEquals(pooled.GraphicsDevice, device)) {
+					texture = pooled;
+					break;
+				}
+				pooled?.Dispose();
+			}
+			texture ??= new Texture2D(device, SeamSide, SeamSide);
+		}
 		texture.SetData(pixels);
-		return texture;
+	}
+
+	private static void ReleaseSeamTexture(ref Texture2D texture)
+	{
+		if (texture == null) return;
+		if (!texture.IsDisposed && SeamTexturePool.Count < MaxPooledSeamTextures)
+			SeamTexturePool.Push(texture);
+		else
+			texture.Dispose();
+		texture = null;
 	}
 
 	private static void DrawWaterSeams(bool unlit)
@@ -395,9 +646,9 @@ public sealed partial class MatterRenderer
 		Texture2D pixel = TextureAssets.MagicPixel.Value;
 		var one = new Rectangle(0, 0, 1, 1);
 		foreach (Point at in VisibleSeams) {
-			if (Seams[at].RestingLavaRuns is not { } runs) continue;
+			if (Seams[at].RestingLavaRuns is not { Count: > 0 } runs) continue;
 			int baseX = at.X * SeamSide, baseY = at.Y * SeamSide;
-			for (int i = 0; i < runs.Length; i++) {
+			for (int i = 0; i < runs.Count; i++) {
 				RestingLavaRun run = runs[i];
 				batch.Draw(pixel, new Rectangle(baseX + run.X, baseY + run.Y, run.Len, 1), one, run.Color);
 			}
@@ -407,8 +658,16 @@ public sealed partial class MatterRenderer
 	private static void ClearWaterSeams(List<IDisposable> old)
 	{
 		foreach (var seam in Seams.Values) seam.CollectDisposables(old);
+		while (SeamTexturePool.Count > 0) old.Add(SeamTexturePool.Pop());
 		Seams.Clear();
+		SeamTilePool.Clear();
+		SeamOpenCache.Clear();
+		OldSeams.Clear();
+		OldOpenEntries.Clear();
+		SeamCandidates.Clear();
 		VisibleSeams.Clear();
+		_seamChunkGrid = null;
+		_seamGridWidth = _seamGridHeight = 0;
 		_hasSeamEmission = false;
 		_hasSeamRestingLava = false;
 	}
