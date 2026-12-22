@@ -16,6 +16,7 @@ namespace NoitaWorld.Content.Perks;
 public sealed class LitePerkTactics : ModPlayer
 {
 	private const int DodgeCooldown = 130;
+	private const string DefaultRetaliationBullet = "data/entities/projectiles/deck/light_bullet.xml";
 	internal const string DodgeFieldFile = "data/entities/misc/perks/teleportitis_dodge.xml";
 	private int _teleportDelay, _dodgeDelay, _tentacleDelay, _bulletDelay;
 
@@ -32,6 +33,9 @@ public sealed class LitePerkTactics : ModPlayer
 		if (_dodgeDelay > 0) _dodgeDelay--;
 		if (_tentacleDelay > 0) _tentacleDelay--;
 		if (_bulletDelay > 0) _bulletDelay--;
+		if (Authority.Write() && DodgeReady && TWorld.Instance is { } world &&
+			Player is { active: true, dead: false, ghost: false } && !PlayerCessation.IsAbsent(Player))
+			CheckHostProjectileDodge(world);
 	}
 
 	public override void PostUpdateEquips()
@@ -67,31 +71,72 @@ public sealed class LitePerkTactics : ModPlayer
 		int index = reason?.SourceNPCIndex ?? -1;
 		if (opponent == null && index >= 0 && index < Main.maxNPCs && Main.npc[index].active)
 			opponent = world.NpcEntity(Main.npc[index]);
-		if (opponent is not NpcProxy { Npc.friendly: false } || Damage.OwnerOf(source) != null)
+		if (opponent is NpcProxy { Npc.friendly: false } && Damage.OwnerOf(source) == null) {
+			var wearer = world.PlayerEntity(Player);
+			if (_tentacleDelay == 0 && Wears("REVENGE_TENTACLE")) {
+				_tentacleDelay = 2;
+				FireRetaliation(world, wearer, opponent.X, opponent.Y, VerletPhysicsBehaviour.RevengeTentacle, spread: 5, damage: 1);
+			}
+			if (_bulletDelay == 0 && Wears("REVENGE_BULLET") && incoming != null &&
+				LitePerkPlayer.CanIntercept(incoming) && incoming.Shot?.Payload == null && incoming.F("damage") > 0 &&
+				incoming.OF("config_explosion", "damage") == 0 && incoming.F("damage_world") == 0 &&
+				source.Root.Components.Find(c => c.Enabled && c.TypeName == "VariableStorageComponent" && c.S("name") == "projectile_file")?.S("value_string") is { } file &&
+				file.StartsWith("data/entities/projectiles/", StringComparison.Ordinal)) {
+				_bulletDelay = 2;
+				FireRetaliation(world, wearer, opponent.X, opponent.Y, file, spread: 2, damage: 2);
+			}
 			return;
-		var wearer = world.PlayerEntity(Player);
+		}
+		if (source != null || reason == null)
+			return;
+		int projIdx = reason.SourceProjectileLocalIndex;
+		if ((uint)projIdx >= Main.maxProjectiles)
+			return;
+		Projectile hostShot = Main.projectile[projIdx];
+		if (!hostShot.active || !hostShot.hostile || hostShot.friendly)
+			return;
+		NpcProxy target = FindNearestHostileNpc(world, Player.Center);
+		Vector2 aimWorld = target != null
+			? NoitaScale.ToWorld(target)
+			: (Vector2.DistanceSquared(hostShot.Center, Player.Center) >= 1f
+				? hostShot.Center
+				: (hostShot.velocity != Vector2.Zero ? Player.Center - hostShot.velocity * 10f : Player.Center + Vector2.UnitX * 64f));
+		Vector2 aimNoita = NoitaScale.FromWorld(aimWorld);
+		var playerProxy = world.PlayerEntity(Player);
 		if (_tentacleDelay == 0 && Wears("REVENGE_TENTACLE")) {
 			_tentacleDelay = 2;
-			FireRetaliation(world, wearer, opponent, VerletPhysicsBehaviour.RevengeTentacle, spread: 5, damage: 1);
+			FireRetaliation(world, playerProxy, aimNoita.X, aimNoita.Y, VerletPhysicsBehaviour.RevengeTentacle, spread: 5, damage: 1);
 		}
-		if (_bulletDelay == 0 && Wears("REVENGE_BULLET") && incoming != null &&
-			LitePerkPlayer.CanIntercept(incoming) && incoming.Shot?.Payload == null && incoming.F("damage") > 0 &&
-			incoming.OF("config_explosion", "damage") == 0 && incoming.F("damage_world") == 0 &&
-			source.Root.Components.Find(c => c.Enabled && c.TypeName == "VariableStorageComponent" && c.S("name") == "projectile_file")?.S("value_string") is { } file &&
-			file.StartsWith("data/entities/projectiles/", StringComparison.Ordinal)) {
+		if (_bulletDelay == 0 && Wears("REVENGE_BULLET")) {
 			_bulletDelay = 2;
-			FireRetaliation(world, wearer, opponent, file, spread: 2, damage: 2);
+			FireRetaliation(world, playerProxy, aimNoita.X, aimNoita.Y, DefaultRetaliationBullet, spread: 2, damage: 2f);
 		}
 	}
 
-	private static void FireRetaliation(TWorld world, PlayerProxy wearer, NoitaEntity opponent, string file, int spread, float damage)
+	private static NpcProxy FindNearestHostileNpc(TWorld world, Vector2 fromWorld)
+	{
+		NPC best = null;
+		float bestSq = 640f * 640f;
+		foreach (NPC npc in Main.ActiveNPCs) {
+			if (npc.friendly || npc.townNPC || npc.CountsAsACritter || npc.dontTakeDamage || npc.life <= 0)
+				continue;
+			float distSq = Vector2.DistanceSquared(npc.Center, fromWorld);
+			if (distSq < bestSq) {
+				bestSq = distSq;
+				best = npc;
+			}
+		}
+		return best != null ? world.NpcEntity(best) : null;
+	}
+
+	private static void FireRetaliation(TWorld world, PlayerProxy wearer, float targetX, float targetY, string file, int spread, float damage)
 	{
 		Vector2 origin = InheritTransformBehaviour.NativePlayerPosition(wearer);
 		if (world.Factory.Create(world, file, origin.X, origin.Y) is not { } shot)
 			return;
 		world.Random.SetSeed(world.Frame, origin.X + origin.Y + wearer.Id);
 		world.Random.Next(1, 360);
-		float angle = MathF.Atan2(opponent.Y - origin.Y, opponent.X - origin.X) - MathHelper.ToRadians(world.Random.Next(-spread, spread));
+		float angle = MathF.Atan2(targetY - origin.Y, targetX - origin.X) - MathHelper.ToRadians(world.Random.Next(-spread, spread));
 		Vector2 velocity = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * 900;
 		TerrainProtection.Inherit(shot, wearer);
 		world.ShootProjectile(wearer, origin.X, origin.Y, origin.X + velocity.X, origin.Y + velocity.Y, shot);
@@ -100,6 +145,38 @@ public sealed class LitePerkTactics : ModPlayer
 		if (shot.First<ProjectileBehaviour>() is { } projectile)
 			projectile.Set("damage", projectile.F("damage") * damage);
 		world.Activate(shot);
+	}
+
+	internal void CheckHostProjectileDodge(TWorld world)
+	{
+		if (!Authority.Write() || !DodgeReady || world == null ||
+			Player is not { active: true, dead: false, ghost: false } || PlayerCessation.IsAbsent(Player))
+			return;
+		Vector2 body = InheritTransformBehaviour.NativePlayerPosition(Player) * NoitaScale.Px;
+		Vector2 sensorOrigin = body - new Vector2(0, 4 * NoitaScale.Px);
+		float sensor = 20 * NoitaScale.Px;
+		float sensorSq = sensor * sensor;
+		foreach (NoitaEntity entity in world.InRadiusWithTag(sensorOrigin.X / NoitaScale.Px, sensorOrigin.Y / NoitaScale.Px, 40f, "projectile")) {
+			if (entity is not ProjectileProxy { Alive: true } proxy)
+				continue;
+			Projectile p = proxy.Projectile;
+			if (!p.hostile || p.friendly || !TerrariaProjectileFilter.CanDeflectOrEat(p))
+				continue;
+			Vector2 toPlayer = sensorOrigin - p.Center;
+			if (Vector2.Dot(p.velocity, toPlayer) <= 0f)
+				continue;
+			Vector2 next = p.Center + p.velocity;
+			if (Vector2.DistanceSquared(sensorOrigin, next) <= sensorSq) {
+				TryDodge(next);
+				if (!DodgeReady)
+					return;
+			}
+			else if (Vector2.DistanceSquared(sensorOrigin, p.Center) <= sensorSq) {
+				TryDodge(p.Center);
+				if (!DodgeReady)
+					return;
+			}
+		}
 	}
 
 	internal void TryDodge(Vector2 next)

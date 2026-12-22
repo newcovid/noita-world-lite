@@ -118,6 +118,9 @@ public sealed partial class LitePerkPlayer
 
 	internal void UpdateOrbit(TWorld world, PlayerProxy wearer)
 	{
+		if (!Authority.Write())
+			return;
+		Player.GetModPlayer<LitePerkTactics>().CheckHostProjectileDodge(world);
 		if (!Has("ORBIT") || Player is not { active: true, dead: false, ghost: false } || PlayerCessation.IsAbsent(Player))
 			return;
 		Vector2 origin = InheritTransformBehaviour.NativePlayerPosition(wearer);
@@ -126,13 +129,21 @@ public sealed partial class LitePerkPlayer
 		foreach (var shot in world.InRadiusWithTag(origin.X, origin.Y, 12, "projectile")) {
 			if (shot.Wreck || shot.First("ProjectileComponent")?.I("mWhoShot") == wearer.Id)
 				continue;
+			if (shot is ProjectileProxy hostProxy && !TerrariaProjectileFilter.CanDeflectOrEat(hostProxy.Projectile))
+				continue;
 			Vec2 velocity = shot.First("VelocityComponent")?.V("mVelocity") ?? default;
 			if ((double)velocity.X * velocity.X + (double)velocity.Y * velocity.Y >= 1000 * 1000 || world.Random.Next(1, 2) != 2)
 				continue;
 			double bearing = Math.Atan2(shot.Y - origin.Y, shot.X - origin.X);
 			double reflected = 2 * Math.Atan2(velocity.Y, velocity.X) - bearing - Math.PI;
-			shot.X = origin.X + (float)(24 * Math.Cos(reflected));
-			shot.Y = origin.Y + (float)(24 * Math.Sin(reflected));
+			float nextX = origin.X + (float)(24 * Math.Cos(reflected));
+			float nextY = origin.Y + (float)(24 * Math.Sin(reflected));
+			if (shot is ProjectileProxy proxy)
+				TerrariaProjectileBridge.TryRelocateOrbit(proxy.Projectile, NoitaScale.ToWorld(nextX, nextY), world.Frame);
+			else {
+				shot.X = nextX;
+				shot.Y = nextY;
+			}
 		}
 	}
 

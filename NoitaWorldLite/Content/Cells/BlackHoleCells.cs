@@ -35,6 +35,7 @@ internal sealed class BlackHoleCells
 					int limit=CellEaterBehaviour.BaseMaxDurability+(hole.Entity.Root.First<ProjectileBehaviour>()?.DurabilityBonus ?? 0);
 					if (!CellEaterBehaviour.CanEatGround(tile, limit, blackHole: true)) return;
 					if (!tile.Bitable(out material,allowCursed:true)) { CellEaterBehaviour.EatTile(i,j,limit); return; }
+					SpellTerrain.FellSupportedTreeIfAny(i, j, limit, hole.Entity, margin: 10);
 					colour = MaterialBodyConversions.ColourAt(x, y, material);
 					int detail=0, bit=((y&WorldScale.TileMask)<<WorldScale.TileBits)|(x&WorldScale.TileMask);
 					var bite=GroundBites.Take(i,j,1UL<<bit,ref detail); bite.Material=material;

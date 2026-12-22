@@ -766,7 +766,7 @@ public sealed class LitePerkDiet : ModPlayer
 		// The native pass consumes ordinary or fading blood before satiation and other ingestion effects.
 		if (def.Name is "blood" or "blood_fading" && Has("VAMPIRISM")) {
 			float speed = owner.First("IngestionComponent")?.F("blood_healing_speed", .0024f) ?? .0024f;
-			NativeDamage.RestoreHealth(owner, (float)drank * speed);
+			NativeDamage.RestoreHealth(owner, (float)drank * speed, vampiric: true);
 			return;
 		}
 		bool terrariaHoney = def.Name == FusionMap.Honey;

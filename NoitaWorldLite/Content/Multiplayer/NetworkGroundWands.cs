@@ -230,11 +230,12 @@ public sealed class NetworkGroundWands : ModSystem
 			NoitaPersistence.GroundItems.Add((position + item.Size * .5f, ItemIO.Save(item)));
 			return;
 		}
-		Ledger.ReturnToGround(new EntitySource_Sync(), position + item.Size * .5f, item);
-		item.velocity = velocity;
-		if (reserved == 0) { item.ownIgnore = sender; item.ownTime = 100; }
-		NetMessage.SendData(MessageID.SyncItem, -1, -1, null, item.whoAmI);
-		item.FindOwner(item.whoAmI);
+		if (Ledger.ReturnToGround(new EntitySource_Sync(), position + item.Size * .5f, item) is not { } placed)
+			return;
+		placed.velocity = velocity;
+		if (reserved == 0) { placed.ownIgnore = sender; placed.ownTime = 100; }
+		NetMessage.SendData(MessageID.SyncItem, -1, -1, null, placed.whoAmI);
+		placed.FindOwner(placed.whoAmI);
 	}
 
 	internal static void ReceiveServer(NetworkPeer peer, BinaryReader r)

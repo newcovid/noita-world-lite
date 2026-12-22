@@ -194,8 +194,9 @@ public sealed class TerrainCut : ILaserTarget
 			if (!TerrainProtection.CanDamageTile(i, j, _source)) return false;
 			if (!tile.Bitable(out ushort ground))
 				return CellEaterBehaviour.EatTile(i, j, maxDurability, drop: axeOnly);
-			if (!tile.Breakable(maxDurability, _source, margin: 10) || _r.Durability[ground] > maxDurability || !_wear.Hit(x, y, ground, _r.Hp[ground], damage))
+			if (!tile.Breakable(maxDurability, _source, margin: 10, allowSupportedTree: _cutAxe) || _r.Durability[ground] > maxDurability || !_wear.Hit(x, y, ground, _r.Hp[ground], damage))
 				return false;
+			if (_cutAxe) SpellTerrain.FellSupportedTreeIfAny(i, j, maxDurability, _source, margin: 10);
 			return Bite(x, y, i, j, ground, melt: true);
 		}
 		if (Body(x, y, out int bodyHp, out int bodyDurability)) {
@@ -239,7 +240,7 @@ public sealed class TerrainCut : ILaserTarget
 			var tile = new SpellTerrain.Foreground(i, j);
 			bool delegated = !TerrainPrediction.Simulating && CastOwnerGround.DelegatesCut(i, j);
 			bool allowed = delegated ? tile.BreakableForDelegatedBore(maxDurability, _source, margin: 10) :
-				tile.Breakable(maxDurability, _source, margin: 10);
+				tile.Breakable(maxDurability, _source, margin: 10, allowSupportedTree: true);
 			if (!allowed)
 				return axeOnly;
 			if (!tile.Bitable(out ushort ground)) {
@@ -271,6 +272,8 @@ public sealed class TerrainCut : ILaserTarget
 				return gone;
 			if (hp != before)
 				_wear.Set(x, y, ground, hp);
+			if (gone)
+				SpellTerrain.FellSupportedTreeIfAny(i, j, maxDurability, _source, margin: 10);
 			return gone && Bite(x, y, i, j, ground, melt: false);
 		}
 		if (Body(x, y, out int bodyHp, out int bodyDurability)) {

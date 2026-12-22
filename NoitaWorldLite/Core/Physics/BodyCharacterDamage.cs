@@ -17,7 +17,8 @@ public static class BodyCharacterDamage
 
 	public readonly record struct Body(bool Static, bool Awake, float Mass, int Width, int Height,
 		bool DamagesPlayer = false, int Source = 0, int ExcludedEntity = 0, int ExcludeUntil = 0,
-		int LastTelekinesisFrame = int.MinValue, int TelekinesisCaster = 0, bool DirectThrow = false);
+		int LastTelekinesisFrame = int.MinValue, int TelekinesisCaster = 0, bool DirectThrow = false,
+		int SpellCaster = 0);
 	public readonly record struct Hit(float Damage, Vector2 Velocity, int Source, int TelekinesisCaster, bool DirectThrow = false);
 	public readonly record struct BossPhysicsState(bool HasHit, int LastHitFrame, int ConsecutiveHits);
 
@@ -109,11 +110,16 @@ public static class BodyCharacterDamage
 		float score = Score(centre, pixel, velocity, body.Mass, player ? PlayerCap(body.Width, body.Height) : float.PositiveInfinity);
 		if (!(score > damage.F("mPhysicsDamageThisFrame"))) return;
 		damage.Set("mPhysicsDamageThisFrame", score); damage.Set("mPhysicsDamageVecThisFrame", new Vec2(velocity.X, velocity.Y));
-		// Native only overwrites attribution when this bridge supplies it; an earlier candidate can survive.
+		// Native only overwrites attribution when this bridge supplies it; an uncredited secondary prop preserves an earlier
+		// kick/throw attribution, while an independently player-cast physics spell clears stale telekinesis flags.
 		if (body.Source != 0) damage.Set("mPhysicsDamageEntity", body.Source);
 		if (body.TelekinesisCaster != 0 && unchecked(frame - 180) < body.LastTelekinesisFrame) {
 			damage.Set("mPhysicsDamageTelekinesisCasterEntity", body.TelekinesisCaster);
 			damage.Set("litePhysicsDamageDirectThrow", body.DirectThrow);
+		}
+		else if (body.SpellCaster != 0) {
+			damage.Set("mPhysicsDamageTelekinesisCasterEntity", 0);
+			damage.Set("litePhysicsDamageDirectThrow", false);
 		}
 	}
 	public static void ClearPending(NoitaComponent damage)

@@ -194,8 +194,7 @@ internal static class ReviewSceneBridge
 	{
 		if (item == null || item.IsAir || (uint)owner > Main.maxPlayers || Array.FindIndex(Main.item, 0, Main.maxItems, existing => !existing.active) < 0)
 			return -1;
-		Ledger.Spawn(Source, new EntitySource_Misc(Source), position, item, owner, still: true);
-		return item.whoAmI;
+		return Ledger.Spawn(Source, new EntitySource_Misc(Source), position, item, owner, still: true)?.whoAmI ?? -1;
 	}
 
 	private static bool AffectNpc(NPC npc, bool kill, Player player)

@@ -606,18 +606,18 @@ public static class NativeStatuses
 			}
 		}
 		s.FireHealth = StatusDamageRules.FireHealth(s.FireHealth, count, fire, liquid);
+		var (protects, oiled) = target is CastActor sampled
+			? (sampled.Combat.Has(CastCombatProfile.Traits.FireStain), sampled.Combat.Has(CastCombatProfile.Traits.OilStain))
+			: Cells.Stains.FireLayers(target);
 		if (fire && dm.F("fire_damage_amount", .2f) != 0) {
 			// The damage model pass samples its own single-precision step delta. Non-native Terraria host NPCs cap ON_FIRE's
 			// max-HP basis so high-HP host bosses cannot be AFK-burned by % max HP.
 			float rawMaxHp = (float)NativeDamage.MaxHp(target);
 			float effectiveMaxHp = IsHostOnlyNpc(target) ? Math.Min(StatusDamageRules.HostNpcStatusMaxHpCap, rawMaxHp) : rawMaxHp;
-			float tickDamage = Math.Max(.8f, effectiveMaxHp) * .02f * NoitaScale.EntityDelta;
+			float tickDamage = Math.Max(.8f, effectiveMaxHp) * .02f * NoitaScale.EntityDelta * NpcControlPolicy.FireDamageMultiplier(oiled);
 			s.FireDamage = (float)s.FireDamage + (target is PlayerProxy or CastActor { PlayerActor: true } ? tickDamage : tickDamage * 2);
 		}
-		var (protects, oiled) = target is CastActor sampled
-			? (sampled.Combat.Has(CastCombatProfile.Traits.FireStain), sampled.Combat.Has(CastCombatProfile.Traits.OilStain))
-			: Cells.Stains.FireLayers(target);
-		s.FireFrames -= (protects ? 2 : 1) - (oiled ? 1 : 0);
+		s.FireFrames -= NpcControlPolicy.FireFramesDecay(protects, oiled);
 	}
 
 	private static void DeliverFire(NoitaEntity target, State state)

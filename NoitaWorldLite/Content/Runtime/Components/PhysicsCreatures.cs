@@ -107,6 +107,23 @@ public sealed class PathFindingBehaviour() : NoitaComponent("PathFindingComponen
 		world.AdvanceFlightPaths();
 
 		float halfWidth = Math.Clamp(clearanceRadius * 0.6f, 6f, 12f);
+		BossNavigationRules.ComputePlayableBounds(Main.maxTilesX, Main.maxTilesY, clearanceRadius,
+			out float minX, out float minY, out float maxX, out float maxY);
+		goal = new NVector(Math.Clamp(goal.X, minX, maxX), Math.Clamp(goal.Y, minY, maxY));
+		var rawAt = FlyingPathSearch.Point.FromPixel((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y));
+		if (!grid.Available(rawAt) || at.X < minX || at.X > maxX || at.Y < minY || at.Y > maxY) {
+			_flightSearch = null;
+			_bossHasPlannedGoal = false;
+			_bossUnreachableClosest = null;
+			_flightCursor.ClearRoute();
+			Set("waiting_for", false);
+			Set("path_is_stuck", false);
+			NVector inward = goal - at;
+			Set("path_next_node_vector_to", new Vec2(inward.X, inward.Y));
+			Set("path_next_node_distance_to", inward.Length());
+			Set("read_state", 2);
+			return goal;
+		}
 		NVector aim = BossNavigationRules.LiftAboveFloor(goal, halfWidth, grid.Solid, grid.Available);
 		if (BossNavigationRules.HasClearCorridor(at, aim, halfWidth, grid.Solid, grid.Available)) {
 			_flightSearch = null;
@@ -649,9 +666,16 @@ public sealed partial class PhysicsAIBehaviour(string componentType = "PhysicsAI
 			swimming = (Liquid(x, y + I("swim_check_y_min", -2)) || Liquid(x, y + I("swim_check_y_max", 2))) &&
 				(Liquid(x - sideX, y + sideY) || Liquid(x + sideX, y + sideY));
 		}
-		// Authority owns the full Terraria tile map; unloaded Noita chunks map to the finite host bounds.
-		bool Available(int x, int y) => x >= 0 && y >= 0 &&
-			x < Main.maxTilesX * WorldScale.NoitaPixelsPerTile && y < Main.maxTilesY * WorldScale.NoitaPixelsPerTile;
+		// Authority owns the full Terraria tile map; active bosses stay inside the playable border so they cannot stall in the 40-tile unplayable rim.
+		float bossMinX = 0f, bossMinY = 0f, bossMaxX = Main.maxTilesX * WorldScale.NoitaPixelsPerTile, bossMaxY = Main.maxTilesY * WorldScale.NoitaPixelsPerTile;
+		if (isBoss) {
+			BossNavigationRules.ComputePlayableBounds(Main.maxTilesX, Main.maxTilesY, BossClearanceRadius,
+				out bossMinX, out bossMinY, out bossMaxX, out bossMaxY);
+			goal = new NVector(Math.Clamp(goal.X, bossMinX, bossMaxX), Math.Clamp(goal.Y, bossMinY, bossMaxY));
+		}
+		bool Available(int x, int y) => isBoss
+			? x >= bossMinX && y >= bossMinY && x <= bossMaxX && y <= bossMaxY
+			: x >= 0 && y >= 0 && x < Main.maxTilesX * WorldScale.NoitaPixelsPerTile && y < Main.maxTilesY * WorldScale.NoitaPixelsPerTile;
 		if(path?.HasCurrentNode==true && path.CurrentJumpVelocity!=NVector.Zero &&
 			(B("v0_jump_logic",true)||grounded||swimming)) {
 			if(B("v0_jump_logic",true))body.ApplyForceToCenter(PhysicsPathJump.LegacyForce(centre,goal,mass),true);

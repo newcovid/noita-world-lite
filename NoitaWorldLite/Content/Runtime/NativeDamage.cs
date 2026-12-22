@@ -136,12 +136,15 @@ public static class NativeDamage
 	}
 
 	/// <summary>Direct damage-model healing keeps sub-point credit and stops at the current maximum.</summary>
-	internal static void RestoreHealth(NoitaEntity target, double requested)
+	internal static void RestoreHealth(NoitaEntity target, double requested, bool vampiric = false)
 	{
-		if (!CanRestore(target, requested)) return;
+		if (!CanRestore(target, requested, vampiric)) return;
 		using var receipt = new Multiplayer.CastActorSamples.HitScope(target);
 		RestoreLivingHealth(target, requested);
 	}
+
+	internal static void RestoreVampiricHealth(NoitaEntity target, double requested) =>
+		RestoreHealth(target, requested, vampiric: true);
 
 	// DamageModel sends the resisted, signed message even when the recipient is already at max_hp.
 	internal static void ReceiveHealing(NoitaEntity target, double requested, string message, NoitaEntity responsible, NoitaComponent projectile = null)
@@ -153,8 +156,9 @@ public static class NativeDamage
 				script.DamageReceived((float)-requested, message, responsible?.Id ?? 0, false, projectile?.Entity);
 	}
 
-	private static bool CanRestore(NoitaEntity target, double requested) =>
+	private static bool CanRestore(NoitaEntity target, double requested, bool vampiric = false) =>
 		requested > 0 && double.IsFinite(requested) && target?.Alive == true && (target.World is OwnerSpellWorld || Authority.Write()) && !PlayerCessation.IsAbsent(target) &&
+		(!vampiric || !TerrariaStatusSync.IsMoonLeechActive(target)) &&
 		(target is not CastActor actor || !actor.Combat.Has(CastCombatProfile.Traits.Dead | CastCombatProfile.Traits.Absent)) &&
 		(target is not PlayerProxy p || p.Player.active && !p.Player.dead) &&
 		(target is not NpcProxy n || n.Npc.active && n.Npc.life > 0) &&

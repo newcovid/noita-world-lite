@@ -345,31 +345,89 @@ public sealed class CreatureProxy(NPC npc, Vector2 originFromCenter) : NpcProxy(
 /// <summary>A Terraria projectile's live transform, velocity and ownership for native shield scripts.</summary>
 public sealed class ProjectileProxy : NoitaEntity
 {
+	private int _whoShot;
+	private int _shooterHerdId;
+	private bool _hasPlayerTag;
+
 	public Projectile Projectile { get; }
 	public int Identity { get; }
+
 	public ProjectileProxy(Projectile projectile, NoitaEntity shooter)
 	{
 		Projectile = projectile;
 		Identity = projectile.identity;
 		Tags.Add("projectile");
+		bool isPlayerShot = projectile.friendly && !projectile.hostile;
+		if (isPlayerShot) {
+			Tags.Add("player_projectile");
+			_hasPlayerTag = true;
+			_whoShot = shooter?.Id ?? 0;
+			_shooterHerdId = 0;
+		}
+		else {
+			_hasPlayerTag = false;
+			_whoShot = 0;
+			_shooterHerdId = projectile.hostile ? 1 : -1;
+		}
 		var data = new ProxyComponent("ProjectileComponent", field => field switch {
 			"lifetime" => Projectile.timeLeft / (Projectile.extraUpdates + 1),
 			"damage" => Projectile.damage / Balance.NoitaDamageUnit,
+			"mWhoShot" => _whoShot,
+			"mShooterHerdId" => _shooterHerdId,
 			_ => null,
 		}, (field, value) => {
-			if (field == "lifetime") Projectile.timeLeft = Math.Max(1, (int)NoitaComponent.ToFloat(value) * (Projectile.extraUpdates + 1));
-			if (field == "mWhoShot" && World?.Get((int)NoitaComponent.ToFloat(value)) is NpcProxy) {
-				Projectile.friendly = false;
-				Projectile.hostile = true;
-				Projectile.netUpdate = true;
-			}
+			if (field == "lifetime")
+				TerrariaProjectileBridge.TrySetLifetime(Projectile, (int)NoitaComponent.ToFloat(value));
+			else if (field == "mWhoShot" && World?.Get((int)NoitaComponent.ToFloat(value)) is NpcProxy &&
+				TerrariaProjectileBridge.TryFlipToHostile(Projectile))
+				SyncFromHost();
 		});
-		data.Set("mWhoShot", shooter?.Id ?? 0);
 		Components.Add(data);
 		Components.Add(new ProxyComponent("VelocityComponent", field => field == "mVelocity"
 			? new Vec2(Projectile.velocity.X * 60 / NoitaScale.Px, Projectile.velocity.Y * 60 / NoitaScale.Px) : null,
-			(field, value) => { if (field == "mVelocity" && value is Vec2 v) Projectile.velocity = NoitaScale.VelToWorld(new Vector2(v.X, v.Y)); }));
+			(field, value) => {
+				if (field == "mVelocity" && value is Vec2 v)
+					TerrariaProjectileBridge.TrySetFromFieldScript(Projectile, v, World?.Frame ?? 0);
+			}));
 	}
-	public override float X { get => Projectile.Center.X / NoitaScale.Px; set => Projectile.Center = new Vector2(value * NoitaScale.Px, Projectile.Center.Y); }
-	public override float Y { get => Projectile.Center.Y / NoitaScale.Px; set => Projectile.Center = new Vector2(Projectile.Center.X, value * NoitaScale.Px); }
+
+	internal void SyncFromHost(TWorld world = null)
+	{
+		bool isPlayerShot = Projectile.friendly && !Projectile.hostile;
+		if (isPlayerShot != _hasPlayerTag) {
+			if (isPlayerShot) Tags.Add("player_projectile");
+			else Tags.Remove("player_projectile");
+			_hasPlayerTag = isPlayerShot;
+		}
+		TWorld tw = world ?? World as TWorld;
+		if (isPlayerShot) {
+			if (tw != null && Projectile.owner is >= 0 and < Main.maxPlayers && Main.player[Projectile.owner].active)
+				_whoShot = tw.PlayerEntity(Main.player[Projectile.owner]).Id;
+			_shooterHerdId = tw?.PlayerHerdId ?? 0;
+			return;
+		}
+		_whoShot = 0;
+		if (Projectile.hostile) {
+			int playerHerd = tw?.PlayerHerdId ?? 0;
+			int monsterHerd = tw?.HerdRelations?.IdOf("monster") ?? (playerHerd == 1 ? 2 : 1);
+			if (monsterHerd == playerHerd)
+				monsterHerd = playerHerd == 1 ? 2 : 1;
+			_shooterHerdId = monsterHerd;
+		}
+		else {
+			_shooterHerdId = -1;
+		}
+	}
+
+	public override float X
+	{
+		get => Projectile.Center.X / NoitaScale.Px;
+		set => TerrariaProjectileBridge.TrySetPosition(Projectile, value, Y);
+	}
+
+	public override float Y
+	{
+		get => Projectile.Center.Y / NoitaScale.Px;
+		set => TerrariaProjectileBridge.TrySetPosition(Projectile, X, value);
+	}
 }

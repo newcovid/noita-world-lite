@@ -146,23 +146,57 @@ internal static class SpellTerrain
 			return material != 0;
 		}
 		internal bool Cursed => Host.HasTile && (!Changed || Host.TileType == State.Type) && WorldBoundary.HasCursedRock(X, Y, Host);
-		internal bool Breakable(int limit, NoitaEntity source = null, int margin = 0) =>
-			CheckBreakable(limit, source, margin, delegatedBore: false);
+		internal bool Breakable(int limit, NoitaEntity source = null, int margin = 0, bool allowSupportedTree = false) =>
+			CheckBreakable(limit, source, margin, delegatedBore: false, allowSupportedTree: allowSupportedTree);
 
 		internal bool BreakableForDelegatedBore(int limit, NoitaEntity source, int margin) =>
 			CheckBreakable(limit, source, margin, delegatedBore: true);
 
-		private bool CheckBreakable(int limit, NoitaEntity source, int margin, bool delegatedBore)
+		internal bool CheckBreakable(int limit, NoitaEntity source, int margin, bool delegatedBore,
+			bool allowSupportedTree = false, bool blackHole = false)
 		{
 			if (!HasTile || !WorldGen.InWorld(X, Y, margin)) return false;
 			bool allowed = delegatedBore ? TerrainProtection.AllowsTileDamageInWorld(X, Y, source) :
 				TerrainProtection.CanDamageTile(X, Y, source);
 			if (!allowed) return false;
 			ushort type = Type;
-			if (Main.tileContainer[type] || TileID.Sets.BasicChest[type] ||
+			if (Main.tileContainer[type] || TileID.Sets.BasicChest[type] || TileID.Sets.BasicDresser[type] ||
 				type is TileID.DemonAltar or TileID.ShadowOrbs or TileID.LihzahrdAltar or TileID.PlanteraBulb) return false;
-			return Durability <= limit && WorldGen.CanKillTile(X, Y) && TileLoader.CanExplode(X, Y);
+			bool cursedBlackHole = blackHole && Cursed;
+			if (!cursedBlackHole && (Durability > limit || !TileLoader.CanExplode(X, Y))) return false;
+			if (WorldGen.CanKillTile(X, Y)) return true;
+			return allowSupportedTree && !delegatedBore && CanBreakWithSupportedTree(limit, source, margin, type);
 		}
+
+		private bool CanBreakWithSupportedTree(int limit, NoitaEntity source, int margin, ushort type)
+		{
+			if (TileID.Sets.Boulders[type] || type is TileID.ClosedDoor or TileID.Teleporter)
+				return false;
+			bool blockDamaged = false;
+			if (!TileLoader.CanKillTile(X, Y, type, ref blockDamaged) || !HasSupportedCuttableTree(X, Y))
+				return false;
+			var above = new Foreground(X, Y - 1);
+			return !above.Active || above.CheckBreakable(limit, source, margin, delegatedBore: false);
+		}
+	}
+
+	/// <summary>True when raw tile (<paramref name="x"/>, <paramref name="y"/> - 1) is an active axe-cuttable tree, cactus, fallen log, or bamboo stalk.</summary>
+	internal static bool HasSupportedCuttableTree(int x, int y) =>
+		y > 1 && WorldGen.InWorld(x, y - 1) && Main.tile[x, y - 1] is { HasTile: true } above &&
+		TerrainCut.IsCuttableTreeOrStalk(above.TileType);
+
+	/// <summary>
+	/// Fells an axe-cuttable tree/stalk directly supported by (<paramref name="x"/>, <paramref name="y"/>) (dropping wood/bamboo)
+	/// immediately before breaking or biting its root ground block, so <c>WorldGen.CanKillTile</c> unlocks cleanly.
+	/// </summary>
+	internal static void FellSupportedTreeIfAny(int x, int y, int limit, NoitaEntity source = null, int margin = 0)
+	{
+		if (!HasSupportedCuttableTree(x, y)) return;
+		var above = new Foreground(x, y - 1);
+		if (!above.Active || !TerrainCut.IsCuttableTreeOrStalk(above.Type) || !above.Breakable(limit, source, margin))
+			return;
+		if (CutWhole(x, y - 1, drop: true))
+			Explosion.TilesDestroyed++;
 	}
 
 	internal static bool CutWhole(int x, int y, bool drop, bool vanillaMessage = true)

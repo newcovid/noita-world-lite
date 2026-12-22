@@ -77,4 +77,47 @@ public static class XRayLightRules
 		x1 = Math.Min(maxX, (int)MathF.Floor((sourceX + radius) / 16f));
 		y1 = Math.Min(maxY, (int)MathF.Floor((sourceY + radius) / 16f));
 	}
+
+	/// <summary>
+	/// Clips the live zoom-adjusted camera viewport (plus <paramref name="offScreenRangePixels"/> and
+	/// <paramref name="extraMarginTiles"/>) to the <c>TileLightScanner.ExportTo</c> area so 28–45 tile offscreen lighting
+	/// rings outside Terraria's tile/wall render caches are not needlessly lit and drawn.
+	/// </summary>
+	public static void ComputeViewportTileBounds(
+		float screenX, float screenY, int screenWidth, int screenHeight,
+		float zoomX, float zoomY, int offScreenRangePixels,
+		int areaX, int areaY, int areaWidth, int areaHeight,
+		out int lx0, out int ly0, out int lx1, out int ly1,
+		int extraMarginTiles = 4)
+	{
+		if (areaWidth <= 0 || areaHeight <= 0 || screenWidth <= 0 || screenHeight <= 0 ||
+			!float.IsFinite(screenX) || !float.IsFinite(screenY)) {
+			lx0 = ly0 = 1;
+			lx1 = ly1 = 0;
+			return;
+		}
+		float zx = float.IsFinite(zoomX) && zoomX > 0.01f ? zoomX : 1f;
+		float zy = float.IsFinite(zoomY) && zoomY > 0.01f ? zoomY : 1f;
+		float halfW = screenWidth * 0.5f / zx;
+		float halfH = screenHeight * 0.5f / zy;
+		float cx = screenX + screenWidth * 0.5f;
+		float cy = screenY + screenHeight * 0.5f;
+		int pad = Math.Max(0, offScreenRangePixels);
+		int margin = Math.Max(0, extraMarginTiles);
+
+		float minWorldX = MathF.Min(screenX, cx - halfW) - pad;
+		float maxWorldX = MathF.Max(screenX + screenWidth, cx + halfW) + pad;
+		float minWorldY = MathF.Min(screenY, cy - halfH) - pad;
+		float maxWorldY = MathF.Max(screenY + screenHeight, cy + halfH) + pad;
+
+		int tx0 = (int)MathF.Floor(minWorldX / 16f) - margin;
+		int ty0 = (int)MathF.Floor(minWorldY / 16f) - margin;
+		int tx1 = (int)MathF.Ceiling(maxWorldX / 16f) + margin;
+		int ty1 = (int)MathF.Ceiling(maxWorldY / 16f) + margin;
+
+		lx0 = Math.Max(0, tx0 - areaX);
+		ly0 = Math.Max(0, ty0 - areaY);
+		lx1 = Math.Min(areaWidth - 1, tx1 - areaX);
+		ly1 = Math.Min(areaHeight - 1, ty1 - areaY);
+	}
 }

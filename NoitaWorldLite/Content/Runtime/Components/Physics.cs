@@ -572,14 +572,16 @@ public sealed partial class PhysicsBodyBehaviour(string type = "PhysicsBodyCompo
 			Mask = mask;
 			ImagePivot = new Vector2(ox, oy);
 			NoitaComponent primitive = Entity.First("PhysicsShapeComponent");
+			bool carriesPrimitive = primitive != null && Cells.BodyContacts.Carries(primitive.S("material")) &&
+				Entity is not NpcProxy and not PlayerProxy;
 			_body = mask != null
 				? CreateFrom(pw, mask, ox, oy, type, shape.S("material"), BodyRig.IsCircle(shape), bodyAt)
 				: primitive == null ? pw.CreateEmpty(Entity.X, Entity.Y, Entity.Rotation, type, Entity)
 				: !primitive.B("is_circle") && primitive.B("is_box", true) && !primitive.B("is_capsule") && !primitive.B("is_based_on_sprite")
 				? pw.CreateBox(primitive.F("radius_x", 1), primitive.F("radius_y", 1), Entity.X, Entity.Y, Entity.Rotation, type,
-					density: Core.Physics.BodyCellRule.FixtureDensity(primitive.F("density", .75f)), friction: primitive.F("friction", .75f), restitution: primitive.F("restitution", .1f), userData: Entity)
+					density: Core.Physics.BodyCellRule.FixtureDensity(primitive.F("density", .75f)), friction: primitive.F("friction", .75f), restitution: primitive.F("restitution", .1f), userData: Entity, carries: carriesPrimitive)
 				: pw.CreateCircle(primitive.F("radius_x", 3), Entity.X, Entity.Y, type,
-					density: Core.Physics.BodyCellRule.FixtureDensity(primitive.F("density", .75f)), friction: primitive.F("friction", .75f), restitution: primitive.F("restitution", 0.1f), userData: Entity);
+					density: Core.Physics.BodyCellRule.FixtureDensity(primitive.F("density", .75f)), friction: primitive.F("friction", .75f), restitution: primitive.F("restitution", 0.1f), userData: Entity, carries: carriesPrimitive);
 			if (TypeName == "PhysicsBody2Component") {
 				if (restoredOrigin is { } origin) _body.SetTransform(origin, Entity.Rotation);
 				else if (mask != null && shape.B("is_root")) {
@@ -772,6 +774,8 @@ public sealed partial class PhysicsBodyBehaviour(string type = "PhysicsBodyCompo
 			return;
 		}
 		if (UpdatePhase2()) {
+			if (Entity.Host is Content.Creatures.PhysicsCreature hostedBoss && (hostedBoss.NPC.boss || hostedBoss.IsKolmi))
+				hostedBoss.ClampToPlayableBounds();
 			CameraBodies.PublishedPosition(Entity);
 			ApplyBuoyancy();
 			return;

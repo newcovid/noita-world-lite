@@ -23,6 +23,43 @@ public static class BossNavigationRules
 	public const int FlightMaxIterations = 2500;
 	public const int FlightMinDepth = 120;
 	public const int FlightMaxDepth = 400;
+	/// <summary>Playable world border inset in Terraria tiles (Player.BordersMovement stops at 40 tiles; +2 tiles keeps bosses out of solid-void edge bands).</summary>
+	public const int HostPlayableMarginTiles = 42;
+
+	/// <summary>
+	/// Computes playable boss arena bounds in Noita pixels (4 Noita px per Terraria tile), shrinking gracefully on
+	/// miniature synthetic test maps so <paramref name="minX"/> &lt; <paramref name="maxX"/> and <paramref name="minY"/> &lt; <paramref name="maxY"/> always hold.
+	/// </summary>
+	public static void ComputePlayableBounds(int maxTilesX, int maxTilesY, float clearanceRadiusPx,
+		out float minX, out float minY, out float maxX, out float maxY, int marginTiles = HostPlayableMarginTiles)
+	{
+		float worldW = Math.Max(32, maxTilesX * WorldScale.NoitaPixelsPerTile);
+		float worldH = Math.Max(32, maxTilesY * WorldScale.NoitaPixelsPerTile);
+		float desiredPad = MathF.Max(8f, Math.Max(2, marginTiles) * WorldScale.NoitaPixelsPerTile + MathF.Max(0f, clearanceRadiusPx));
+		float padX = MathF.Min(desiredPad, MathF.Max(4f, worldW * 0.5f - 8f));
+		float padY = MathF.Min(desiredPad, MathF.Max(4f, worldH * 0.5f - 8f));
+		minX = padX;
+		minY = padY;
+		maxX = worldW - padX;
+		maxY = worldH - padY;
+	}
+
+	/// <summary>
+	/// Clamps a boss's position (in Noita pixels) into playable bounds and strips any outward velocity component.
+	/// Returns true when either position or velocity required clamping.
+	/// </summary>
+	public static bool ClampPositionAndVelocity(Vector2 positionPx, Vector2 velocity,
+		float minX, float minY, float maxX, float maxY,
+		out Vector2 clampedPositionPx, out Vector2 clampedVelocity)
+	{
+		clampedPositionPx = new Vector2(Math.Clamp(positionPx.X, minX, maxX), Math.Clamp(positionPx.Y, minY, maxY));
+		clampedVelocity = velocity;
+		if (positionPx.X <= minX && clampedVelocity.X < 0f) clampedVelocity.X = 0f;
+		else if (positionPx.X >= maxX && clampedVelocity.X > 0f) clampedVelocity.X = 0f;
+		if (positionPx.Y <= minY && clampedVelocity.Y < 0f) clampedVelocity.Y = 0f;
+		else if (positionPx.Y >= maxY && clampedVelocity.Y > 0f) clampedVelocity.Y = 0f;
+		return clampedPositionPx != positionPx || clampedVelocity != velocity;
+	}
 
 	private static readonly (int dx, int dy)[] UnstickOffsets = BuildUnstickOffsets();
 

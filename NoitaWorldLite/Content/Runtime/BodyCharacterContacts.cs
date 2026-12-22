@@ -174,12 +174,14 @@ internal static class BodyCharacterContacts
 		var credit = Perks.LitePerkMovement.BodyCredit(body);
 		int frame = unchecked((int)target.World.Frame);
 		bool kickCredited = credit.Caster != 0 && unchecked(frame - 180) < credit.Frame;
-		bool spellCredited = !kickCredited && TryGetSpellPhysicsCaster(owner, out _);
+		int spellCaster = 0;
+		bool spellCredited = !kickCredited && TryGetSpellPhysicsCaster(owner, out spellCaster);
 		// Vanilla NPC proxies have no native DamageModel physics flag. A credited player impulse or player-cast physics spell opts them into the same hit test.
 		bool hostCredited = hostKickScan && (kickCredited || spellCredited);
 		var candidate = new BodyCharacterDamage.Body(body.Type() == BodyType.Static, body.IsAwake(), BodyCells.NoitaMass(owner, body),
 			width, height, loose?.DamagesPlayer == true || hostCredited, loose == null ? owner.Id : 0,
-			LastTelekinesisFrame: credit.Frame, TelekinesisCaster: credit.Caster, DirectThrow: credit.DirectThrow);
+			LastTelekinesisFrame: credit.Frame, TelekinesisCaster: credit.Caster, DirectThrow: credit.DirectThrow,
+			SpellCaster: spellCaster);
 		BodyCharacterDamage.Accumulate(damage, candidate, centre, new Vector2(x, y), velocity, target.HasTag("player_unit"));
 	}
 

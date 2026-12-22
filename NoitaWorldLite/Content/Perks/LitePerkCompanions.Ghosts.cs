@@ -65,6 +65,8 @@ public sealed partial class LitePerkCompanions
 
 	private void TryEat(TWorld world)
 	{
+		if (!Authority.Write())
+			return;
 		const float radius = 12;
 		foreach (NoitaEntity shot in world.InRadiusWithTag(_hungryGhost.X, _hungryGhost.Y, radius, "projectile")) {
 			if (shot.Dying || shot.Host != null ||
@@ -77,11 +79,13 @@ public sealed partial class LitePerkCompanions
 			return;
 		}
 		Vector2 at = NoitaScale.ToWorld(_hungryGhost);
+		float maxDistSq = radius * radius * NoitaScale.Px * NoitaScale.Px;
 		foreach (Projectile projectile in Main.ActiveProjectiles) {
-			if (!projectile.hostile || projectile.friendly || projectile.netImportant || projectile.trap ||
-				projectile.type >= ProjectileID.Count || Vector2.DistanceSquared(at, projectile.Center) > radius * radius * NoitaScale.Px * NoitaScale.Px) continue;
+			if (!projectile.hostile || projectile.friendly || !TerrariaProjectileFilter.CanDeflectOrEat(projectile) ||
+				Vector2.DistanceSquared(at, projectile.Center) > maxDistSq) continue;
 			Fed(world, projectile.Center.X / NoitaScale.Px, projectile.Center.Y / NoitaScale.Px);
 			projectile.active = false;
+			projectile.netUpdate = true;
 			if (Main.netMode == NetmodeID.Server)
 				NetMessage.SendData(MessageID.KillProjectile, -1, -1, null, projectile.identity, projectile.owner);
 			return;

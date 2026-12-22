@@ -48,6 +48,7 @@ public sealed partial class MatterSystem : ModSystem
 	private static readonly Stopwatch Watch = new();
 	private static bool _loadingWorld;
 	[ThreadStatic] private static bool _dedicatedAutogenLoad;
+	[ThreadStatic] private static bool _internalLiquidWrite;
 	internal static bool DedicatedAutogenLoad => _dedicatedAutogenLoad;
 	private static bool PreserveLoadedLiquids => _loadingWorld && State.SavedLiquidsRestored && !WorldGen.generatingWorld;
 
@@ -95,8 +96,10 @@ public sealed partial class MatterSystem : ModSystem
 	{
 		NativeTerrainMasks.Load(Mod.GetFileBytes("Data/NativeTerrainMasks.bin"));
 		On_WorldGen.KillTile += KillTile;
+		On_Liquid.AddWater += AddWater;
 		On_Liquid.UpdateLiquid += UpdateLiquid;
 		On_Liquid.QuickWater += QuickWater;
+		On_NetMessage.sendWater += SendWater;
 		On_WorldGen.WaterCheck += WaterCheck;
 		On_WorldFile.LoadWorld += LoadWorld;
 		On_WorldGen.PlaceTile += PlaceTile;
@@ -111,8 +114,10 @@ public sealed partial class MatterSystem : ModSystem
 	public override void Unload()
 	{
 		On_WorldGen.KillTile -= KillTile;
+		On_Liquid.AddWater -= AddWater;
 		On_Liquid.UpdateLiquid -= UpdateLiquid;
 		On_Liquid.QuickWater -= QuickWater;
+		On_NetMessage.sendWater -= SendWater;
 		On_WorldGen.WaterCheck -= WaterCheck;
 		On_WorldFile.LoadWorld -= LoadWorld;
 		On_WorldGen.PlaceTile -= PlaceTile;
@@ -585,7 +590,78 @@ public sealed partial class MatterSystem : ModSystem
 			TakeQueued(Main.liquidBuffer[i].x, Main.liquidBuffer[i].y);
 		LiquidBuffer.numLiquidBuffer = 0;
 		foreach (Point p in State.Requeue)
-			Liquid.AddWater(p.X, p.Y);
+			NotifyInternalAddWater(p.X, p.Y);
+	}
+
+	internal static void NotifyInternalAddWater(int x, int y)
+	{
+		bool previous = _internalLiquidWrite;
+		_internalLiquidWrite = true;
+		try { Liquid.AddWater(x, y); }
+		finally { _internalLiquidWrite = previous; }
+	}
+
+	private static void AddWater(On_Liquid.orig_AddWater orig, int x, int y)
+	{
+		orig(x, y);
+		if (!_internalLiquidWrite)
+			SyncExternalHostLiquid(x, y, fromServerNet: false);
+	}
+
+	private static void SendWater(On_NetMessage.orig_sendWater orig, int x, int y)
+	{
+		orig(x, y);
+		if (Main.netMode == NetmodeID.Server && !_internalLiquidWrite)
+			SyncExternalHostLiquid(x, y, fromServerNet: true);
+	}
+
+	/// <summary>
+	/// Synchronizes the matter layer's cached host-liquid occupancy and active flow edges after external vanilla or
+	/// third-party liquid mutations (drains to 0 that vanilla <see cref="Liquid.AddWater"/> drops early, half-block/slope
+	/// writes that vanilla skips, and dedicated-server liquid syncs via <see cref="NetMessage.sendWater"/> or
+	/// <see cref="MessageID.LiquidUpdate"/>). Avoids recording dry chunks in <see cref="MatterWorldState.LiquidChunks"/>.
+	/// </summary>
+	internal static void SyncExternalHostLiquid(int x, int y, bool fromServerNet)
+	{
+		if (WorldGen.gen || PreserveLoadedLiquids || World is not { } world ||
+			Main.netMode == NetmodeID.MultiplayerClient || !WorldGen.InWorld(x, y) ||
+			(uint)x >= Main.tile.Width || (uint)y >= Main.tile.Height)
+			return;
+		Tile t = Main.tile[x, y];
+		bool cacheChanged = world.SyncHostLiquid(x, y);
+		if (t.LiquidAmount == 0) {
+			if (cacheChanged)
+				HostLiquidChanged(x, y);
+			WakeAdjacentHostLiquids(world, x, y);
+			if (Main.netMode == NetmodeID.Server && (fromServerNet || cacheChanged))
+				Multiplayer.WorldReplication.TileChanged(x, y);
+			return;
+		}
+		bool canFlow = world.Liquids is not { } liquids || !liquids.Sealed(x, y) || liquids.WaterPassage(x, y);
+		if (fromServerNet || (!t.CheckingLiquid && (canFlow || cacheChanged))) {
+			HostLiquidChanged(x, y);
+			world.Disturb(x, y);
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(x, y);
+		}
+		else if (cacheChanged && Main.netMode == NetmodeID.Server) {
+			Multiplayer.WorldReplication.TileChanged(x, y);
+		}
+	}
+
+	private static void WakeAdjacentHostLiquids(CellWorld world, int x, int y)
+	{
+		if (world.Liquids is { } liquids && liquids.Sealed(x, y) && !liquids.WaterPassage(x, y))
+			return;
+		WakeHostLiquid(world, x - 1, y);
+		WakeHostLiquid(world, x + 1, y);
+		WakeHostLiquid(world, x, y - 1);
+	}
+
+	private static void WakeHostLiquid(CellWorld world, int x, int y)
+	{
+		if (WorldGen.InWorld(x, y) && (uint)x < Main.tile.Width && (uint)y < Main.tile.Height && Main.tile[x, y].LiquidAmount > 0)
+			world.Disturb(x, y);
 	}
 
 	private static void ClearQueued(int x, int y)

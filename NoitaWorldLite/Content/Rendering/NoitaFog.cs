@@ -50,7 +50,7 @@ internal sealed class NoitaFog(GraphicsDevice device) : IDisposable
 	private float[] _coarse = Array.Empty<float>();
 	private readonly PostFxFogFilter _filter = new();
 	private readonly Dictionary<Point, byte> _magicOccupancy = new();
-	private readonly Dictionary<Point, byte> _cameraOccupancy = new();
+	private readonly Dictionary<Point, (ulong UpdatedAt, byte Occupancy)> _cameraOccupancy = new();
 	private readonly Dictionary<ushort, int> _cameraPlatform = new();
 	internal int MagicGeneration { get; private set; }
 
@@ -134,10 +134,11 @@ internal sealed class NoitaFog(GraphicsDevice device) : IDisposable
 					if (refill && biomeStep == 0)
 						ApplyOpacity(player.Center, elapsed, RefillPerUpdate);
 					if (HeldSunSeed.IsHeld(player) || LiteMovementDisplay.ClearsCameraFog(player)) _cameraFogFrame = now;
-					if (mode != FogExplorationMode.HeavyNoClear && CameraFog.Active(now, _cameraFogFrame))
-						RevealCameraWindow((first + last) * 0.5f);
+					bool cameraFogActive = mode != FogExplorationMode.HeavyNoClear && CameraFog.Active(now, _cameraFogFrame);
+					if (cameraFogActive)
+						RevealCameraWindow((first + last) * 0.5f, now);
 					if (mode is FogExplorationMode.Default or FogExplorationMode.HeavyClearAtPlayer)
-						Explore(player.Center, now, revealRays: mode == FogExplorationMode.Default);
+						Explore(player.Center, now, revealRays: !cameraFogActive && mode == FogExplorationMode.Default);
 				}
 				else _cameraFogFrame = null;
 				if (mode != FogExplorationMode.HeavyNoClear)
@@ -183,6 +184,7 @@ internal sealed class NoitaFog(GraphicsDevice device) : IDisposable
 		if (!sameGrid) {
 			_shown = (byte[])_explored.Clone();
 			_cameraFogFrame = null;
+			_cameraOccupancy.Clear();
 			_cameraPlatform.Clear();
 		}
 		MagicGeneration++;
@@ -329,7 +331,7 @@ internal sealed class NoitaFog(GraphicsDevice device) : IDisposable
 		return (byte)Math.Clamp(count / 16 - 1, 0, 255);
 	}
 
-	private void RevealCameraWindow(Vector2 camera)
+	private void RevealCameraWindow(Vector2 camera, ulong now)
 	{
 		int radius = CameraFog.Radius(CellWorld.ViewWidth);
 		Vector2 center = camera / FogCell;
@@ -339,7 +341,7 @@ internal sealed class NoitaFog(GraphicsDevice device) : IDisposable
 		bool remote = Main.netMode == NetmodeID.MultiplayerClient;
 		CellWorld cells = MatterSystem.World ?? ClientMatter.World;
 		if (cells?.Rules == null) return;
-		_cameraOccupancy.Clear();
+		if (_cameraOccupancy.Count > 1024) _cameraOccupancy.Clear();
 		for (int y = Math.Max(0, cy - radius); y <= Math.Min(cy + radius, _gridHeight - 1); y++) {
 			for (int x = Math.Max(0, cx - radius); x <= Math.Min(cx + radius, _gridWidth - 1); x++) {
 				int i = ExploredIndex(x, y);
@@ -352,10 +354,17 @@ internal sealed class NoitaFog(GraphicsDevice device) : IDisposable
 				if (chunk is { Population: > 0, IsCompacted: true }) continue;
 				bool solid = remote || chunk is { IsCompacted: true } ? ProjectedPlatform(cells, chunk, tx, ty) :
 					TWorld.Instance?.FlightGrid.FullSolid(new FlyingPathSearch.Point(tx << WorldScale.TileBits, ty << WorldScale.TileBits)) == true;
+				if (!solid && _explored[i] == byte.MaxValue) continue;
 				byte occupancy = 0;
-				if (solid && !_cameraOccupancy.TryGetValue(block, out occupancy)) {
-					if (remote && !CoarseBlockLoaded(block)) continue;
-					_cameraOccupancy.Add(block, occupancy = CoarseOccupancy(block, unionMatter: true));
+				if (solid) {
+					if (_cameraOccupancy.TryGetValue(block, out var cached) && now >= cached.UpdatedAt && now - cached.UpdatedAt < 8) {
+						occupancy = cached.Occupancy;
+					}
+					else {
+						if (remote && !CoarseBlockLoaded(block)) continue;
+						occupancy = CoarseOccupancy(block, unionMatter: true);
+						_cameraOccupancy[block] = (now, occupancy);
+					}
 				}
 				_explored[i] = CameraFog.Advance(_explored[i], occupancy, solid ? PathGridMask.FullSolid : (byte)0);
 			}
@@ -535,6 +544,7 @@ internal sealed class NoitaFog(GraphicsDevice device) : IDisposable
 	{
 		Holes.Clear();
 		_magicOccupancy.Clear();
+		_cameraOccupancy.Clear();
 		_gridWidth = _gridHeight = 0;
 		_world = Guid.Empty;
 		_owner = null;

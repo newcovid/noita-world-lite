@@ -214,7 +214,8 @@ internal static class CastOwnerGround
 	// owns ore, other special Terraria structures, and all ground outside the confirmed client pages.
 	internal static bool DelegatesCut(int x, int y)
 	{
-		if (CurrentDelegate is not { } peer || !InAppliedPage(peer, x, y)) return false;
+		if (CurrentDelegate is not { } peer || !InAppliedPage(peer, x, y) || Runtime.SpellTerrain.HasSupportedCuttableTree(x, y))
+			return false;
 		Tile tile = Main.tile[x, y];
 		return tile.HasUnactuatedTile && CanProposeCut(tile.TileType);
 	}
@@ -231,7 +232,7 @@ internal static class CastOwnerGround
 	internal static void Record(CastEventKey eventKey, int x, int y, PredictedTerrainTile before, PredictedTerrainTile after, bool detailedBreak = false)
 	{
 		if (!IsClient || CastEvents.OwnsFormalGround(eventKey) || before.SameForeground(after) ||
-			before.HasTile && (!before.BlocksRay || !CanProposeCut(before.Type)) ||
+			before.HasTile && (!before.BlocksRay || !CanProposeCut(before.Type) || Runtime.SpellTerrain.HasSupportedCuttableTree(x, y)) ||
 			after.HasTile && (!before.HasTile || before.Type != after.Type) &&
 				(after.Pixels != PixelMasks.Full || !CanProposePlacement(after.Type))) return;
 		if (!Outgoing.TryGetValue(eventKey, out var batch)) Outgoing.Add(eventKey, batch = new());

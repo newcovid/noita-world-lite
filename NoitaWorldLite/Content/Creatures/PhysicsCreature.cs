@@ -245,6 +245,44 @@ public class PhysicsCreature : ModNPC
 		NPC.life = Health.BarLife;
 	}
 
+	internal void ClampToPlayableBounds()
+	{
+		if (Replica || Main.netMode == NetmodeID.MultiplayerClient || Proxy is not { Alive: true })
+			return;
+		float shapeRadius = Proxy.First("PhysicsShapeComponent")?.F("radius_x", 8f) ?? 8f;
+		float boxRadius = MathF.Max(NPC.width, NPC.height) * 0.5f / NoitaScale.Px;
+		float clearance = MathF.Max(shapeRadius, boxRadius);
+		Core.Physics.BossNavigationRules.ComputePlayableBounds(Main.maxTilesX, Main.maxTilesY, clearance,
+			out float minX, out float minY, out float maxX, out float maxY);
+
+		bool clamped = false;
+		if (Proxy.First<PhysicsBodyBehaviour>()?.Body is { } body) {
+			var centerPx = Core.Physics.PhysicsWorld.ToPixels(body.GetWorldCenterPrecise());
+			var vel = body.GetLinearVelocity();
+			if (Core.Physics.BossNavigationRules.ClampPositionAndVelocity(
+				new System.Numerics.Vector2(centerPx.X, centerPx.Y), vel,
+				minX, minY, maxX, maxY, out var clampedCenter, out var clampedVel)) {
+				var deltaMeters = new Box2D.NetStandard.Numerics.Vector2d(
+					(clampedCenter.X - centerPx.X) / Core.Physics.PhysicsWorld.PxPerMeter,
+					(clampedCenter.Y - centerPx.Y) / Core.Physics.PhysicsWorld.PxPerMeter);
+				body.SetTransform(body.GetPositionPrecise() + deltaMeters, body.GetAngle());
+				body.SetLinearVelocity(clampedVel);
+				body.SetAwake(true);
+				clamped = true;
+			}
+		}
+
+		float px = Math.Clamp(Proxy.X, minX, maxX);
+		float py = Math.Clamp(Proxy.Y, minY, maxY);
+		if (px != Proxy.X || py != Proxy.Y) {
+			Proxy.X = px;
+			Proxy.Y = py;
+			clamped = true;
+		}
+		if (clamped && Main.netMode == NetmodeID.Server)
+			NPC.netUpdate = true;
+	}
+
 	public override void AI()
 	{
 		NPC.velocity = Vector2.Zero;
@@ -268,6 +306,7 @@ public class PhysicsCreature : ModNPC
 		RefreshHitbox();
 		NPC.dontTakeDamage = Protected || Health.Dead;
 		NPC.boss = Proxy.First("BossHealthBarComponent") != null || LiteEnemyRegistry.ForFile(File)?.Entry.Boss == true;
+		if (NPC.boss || IsKolmi) ClampToPlayableBounds();
 		SyncHealth();
 		if (!Health.Dead) _fatalCredit = null;
 		if (IsKolmi && !_announced && Proxy.HasTag("boss_centipede_active")) {
@@ -475,7 +514,9 @@ public class PhysicsCreature : ModNPC
 	public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor) => false;
 	public override void SendExtraAI(BinaryWriter writer)
 	{
-		writer.Write(File); writer.Write(Health?.Hp ?? 0); writer.Write(Health?.MaxHp ?? 0); writer.Write(Proxy?.HasTag("boss_centipede_active") == true);
+		double defaultNoitaLife = Math.Max(1, NPC.life) / (double)Balance.NoitaDamageUnit;
+		double defaultNoitaMax = Math.Max(1, NPC.lifeMax) / (double)Balance.NoitaDamageUnit;
+		writer.Write(File); writer.Write(Health?.Hp ?? defaultNoitaLife); writer.Write(Health?.MaxHp ?? defaultNoitaMax); writer.Write(Proxy?.HasTag("boss_centipede_active") == true);
 		writer.Write(Health?.Units ?? 25); writer.Write(Proxy?.Rotation ?? 0); writer.Write(Protected);
 		writer.Write(Proxy?.First("SpriteComponent")?.S("rect_animation") ?? "");
 		var multipliers = DamageData?.Objects.GetValueOrDefault("damage_multipliers");

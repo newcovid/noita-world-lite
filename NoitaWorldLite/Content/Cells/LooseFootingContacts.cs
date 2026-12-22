@@ -190,7 +190,7 @@ public static class LooseFootingContacts
 				blockedX ? 0f : (vel.X != 0f ? vel.X : stepX),
 				blockedY ? 0f : (vel.Y != 0f ? vel.Y : stepY));
 			bool stepMoved = Resolve(w, ref next, ref stepVel, width, height, out bool stepStands, viewAt);
-			stands = stepStands;
+			stands |= stepStands;
 			if (stepMoved) {
 				anyMoved = true;
 				if (!blockedX && stepX != 0f && (stepVel.X == 0f || (next.X - cur.X) * stepX < stepX * stepX * 0.5f)) {

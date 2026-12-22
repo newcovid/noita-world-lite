@@ -1623,6 +1623,7 @@ public sealed partial class CellWorld
 	public int EdgeCount => _host.EdgeCount;
 	public int SheetsStoppedAtShapedTiles { get => _host.SheetsStoppedAtShapedTiles; set => _host.SheetsStoppedAtShapedTiles = value; }
 	public void HostChanged(int tx, int ty) => _host.HostChanged(tx, ty);
+	public bool SyncHostLiquid(int tx, int ty) => _host.RefreshHost(tx, ty);
 
 	/// <summary>Coalesces repeated <see cref="TakeHostCell"/> debits on the same host tile into one host liquid write on dispose.</summary>
 	public HostLiquidBatchScope BatchHostLiquid()

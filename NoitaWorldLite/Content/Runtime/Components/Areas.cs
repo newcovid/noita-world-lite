@@ -121,7 +121,9 @@ public sealed class CellEaterBehaviour() : NoitaComponent("CellEaterComponent"),
 		int probability = _eatProbability;
 		bool blackHole = Entity.HasTag("black_hole");
 		// A long-lived hole can cross already received terrain while its owner's matter clock is still unavailable.
+		using var terrainSource = TerrainProtection.Enter(Entity);
 		using var operation = SpellTerrain.Begin(ownsFormalGround: blackHole);
+		bool canEatTree = !_limitedMaterials || accepts(Cells.Matter.Id("wood_static"));
 		int bonus = Entity.Root.First<ProjectileBehaviour>()?.DurabilityBonus ?? 0;
 		Vector2 c = NoitaScale.ToWorld(Entity);
 		float nr = _radius;
@@ -145,7 +147,7 @@ public sealed class CellEaterBehaviour() : NoitaComponent("CellEaterComponent"),
 					continue;
 				if (foreground.Bitable(out ushort ground, allowCursed: blackHole)) {
 					// pixel-exact ground: each pixel inside goes with the eater's probability
-					if (!accepts(ground) || !CanEatGround(foreground, BaseMaxDurability + bonus, blackHole))
+					if (!accepts(ground) || !CanEatGround(foreground, BaseMaxDurability + bonus, blackHole, allowSupportedTree: canEatTree))
 						continue;
 					ulong disc = 0;
 					for (int bit = 0; bit < Core.WorldScale.TileArea; bit++) {
@@ -153,6 +155,8 @@ public sealed class CellEaterBehaviour() : NoitaComponent("CellEaterComponent"),
 						int dy = j * Core.WorldScale.NoitaPixelsPerTile + (bit >> Core.WorldScale.TileBits) - (int)ncy;
 						if (dx * dx + dy * dy < nr * nr && SpellTerrain.Roll(101) < probability) disc |= 1UL << bit;
 					}
+					if (disc != 0 && canEatTree)
+						SpellTerrain.FellSupportedTreeIfAny(i, j, BaseMaxDurability + bonus, Entity, margin: 10);
 					Cells.GroundBites.Bite b = Cells.GroundBites.Take(i, j, disc, ref detailed);
 					if (b.Taken != 0) {
 						b.Material = ground;
@@ -170,7 +174,7 @@ public sealed class CellEaterBehaviour() : NoitaComponent("CellEaterComponent"),
 					continue;
 				ushort mapped = foreground.Material;
 				if (mapped != 0 && !accepts(mapped)) continue;
-				EatTile(i, j, BaseMaxDurability + bonus);
+				EatTile(i, j, BaseMaxDurability + bonus, drop: TerrainCut.IsCuttableTreeOrStalk(foreground.Type), allowSupportedTree: canEatTree);
 			}
 		}
 		if (bites.Count > 0) {
@@ -199,19 +203,17 @@ public sealed class CellEaterBehaviour() : NoitaComponent("CellEaterComponent"),
 	internal static bool CanEatGround(int i, int j, Tile tile, int limit, bool blackHole) =>
 		CanEatGround(new(i, j), limit, blackHole);
 
-	internal static bool CanEatGround(SpellTerrain.Foreground tile, int limit, bool blackHole)
-	{
-		if (!TerrainProtection.CanDamageTile(tile.X, tile.Y) || !WorldGen.CanKillTile(tile.X, tile.Y))
-			return false;
-		// The native black hole ignores indestructible material. Ordinary cursed rock carries the Matter Eater exclusion only.
-		if (blackHole && tile.Cursed)
-			return true;
-		return tile.Durability <= limit && Terraria.ModLoader.TileLoader.CanExplode(tile.X, tile.Y);
-	}
+	internal static bool CanEatGround(SpellTerrain.Foreground tile, int limit, bool blackHole, bool allowSupportedTree = true) =>
+		tile.CheckBreakable(limit, TerrainProtection.Source, margin: 0, delegatedBore: false,
+			allowSupportedTree: allowSupportedTree, blackHole: blackHole);
 
-	public static bool EatTile(int i, int j, int maxDurability, bool drop = false)
+	public static bool EatTile(int i, int j, int maxDurability, bool drop = false, bool allowSupportedTree = true)
 	{
-		if (!WorldGen.InWorld(i, j) || !new SpellTerrain.Foreground(i, j).Breakable(maxDurability) || !SpellTerrain.CutWhole(i, j, drop)) return false;
+		if (!WorldGen.InWorld(i, j) || !new SpellTerrain.Foreground(i, j).Breakable(maxDurability, TerrainProtection.Source, allowSupportedTree: allowSupportedTree))
+			return false;
+		if (allowSupportedTree)
+			SpellTerrain.FellSupportedTreeIfAny(i, j, maxDurability, TerrainProtection.Source);
+		if (!SpellTerrain.CutWhole(i, j, drop)) return false;
 		Explosion.TilesDestroyed++;
 		return true;
 	}

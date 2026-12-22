@@ -8,6 +8,7 @@ using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.Localization;
 using Terraria.GameContent.ItemDropRules;
+using Terraria.ModLoader;
 
 namespace NoitaWorld.Content;
 
@@ -123,37 +124,106 @@ public static class Ledger
 	/// Drops an item instance (keeping its per-item data) into the world; on a server, <paramref name="reservedFor"/> ≥ 0
 	/// keeps it for that player (only that player's client picks it up). <paramref name="still"/> puts it down without
 	/// Terraria's random toss (an item a Noita script places: a holy mountain's wares, a wand on its altar).
+	/// Returns the active world item placed in <see cref="Main.item"/>, or null if suppressed or consumed in <c>OnSpawn</c>.
 	/// </summary>
-	public static void Spawn(string source, IEntitySource entitySource, Vector2 center, Item item, int reservedFor = -1, bool still = false)
+	public static Item Spawn(string source, IEntitySource entitySource, Vector2 center, Item item, int reservedFor = -1, bool still = false)
 		=> PlaceOnGround(source, entitySource, center, item, reservedFor, still);
 
-	internal static void ReturnToGround(IEntitySource entitySource, Vector2 center, Item item, bool still = true) =>
+	internal static Item ReturnToGround(IEntitySource entitySource, Vector2 center, Item item, bool still = true) =>
 		PlaceOnGround(null, entitySource, center, item, -1, still);
 
-	private static void PlaceOnGround(string source, IEntitySource entitySource, Vector2 center, Item item, int reservedFor, bool still)
+	private static bool SpawnSuppressed(int itemType) =>
+		WorldGen.gen || NPCLoader.blockLoot.Contains(itemType);
+
+	private static Item PlaceOnGround(string source, IEntitySource entitySource, Vector2 center, Item item, int reservedFor, bool still)
 	{
-		if (item == null || item.IsAir || Main.netMode == NetmodeID.MultiplayerClient)
-			return;
-		if (source != null) Note(source, item);
-		int idx = Item.NewItem(entitySource, center, Vector2.Zero, item.type, noBroadcast: true);
+		if (item == null || item.IsAir || Main.netMode == NetmodeID.MultiplayerClient || SpawnSuppressed(item.type))
+			return null;
+		bool mayEvictOnServer = Main.netMode == NetmodeID.Server && !HasRoomForDrops(1);
+		int before = Item.numberOfNewItems;
+		int idx = Item.NewItem(entitySource, center, Vector2.Zero, item, noBroadcast: true);
+		if (Item.numberOfNewItems == before || (uint)idx >= (uint)Main.item.Length)
+			return null;
 		Item placed = Main.item[idx];
-		Vector2 pos = placed.position, vel = placed.velocity;
-		Main.item[idx] = item;
-		item.whoAmI = idx;
-		item.position = pos;
-		item.velocity = still ? Vector2.Zero : vel;
-		item.active = true;
-		GroundWandSlots.Place(item);
+		if (idx >= Main.maxItems) {
+			bool consumed = !placed.active || placed.IsAir;
+			placed.TurnToAir();
+			if (consumed && source != null)
+				Note(source, item);
+			return null;
+		}
+		if (source != null)
+			Note(source, item);
+		if (!placed.active || placed.IsAir) {
+			placed.TurnToAir();
+			if (mayEvictOnServer)
+				NetMessage.SendData(MessageID.SyncItem, -1, -1, null, idx);
+			return null;
+		}
+		placed.whoAmI = idx;
+		if (still)
+			placed.velocity = Vector2.Zero;
+		GroundWandSlots.Place(placed);
 		if (Main.netMode != NetmodeID.Server)
-			return;
+			return placed;
 		if (reservedFor >= 0) {
 			// Terraria leaves an item with its reserved player while keepTime runs (Item.FindOwner); then anyone near takes it
-			item.playerIndexTheItemIsReservedFor = reservedFor;
-			item.keepTime = 600;
+			placed.playerIndexTheItemIsReservedFor = reservedFor;
+			placed.keepTime = 600;
 		}
 		NetMessage.SendData(MessageID.SyncItem, -1, -1, null, idx);
 		if (reservedFor >= 0)
 			NetMessage.SendData(MessageID.ItemOwner, -1, -1, null, idx);
+		return placed;
+	}
+
+	private static void SpawnAtPlayer(string source, Player player, IEntitySource entitySource, Item item)
+	{
+		if (player == null || item == null || item.IsAir || SpawnSuppressed(item.type))
+			return;
+		int before = Item.numberOfNewItems;
+		int idx = Item.NewItem(entitySource, player.getRect(), item);
+		if (Item.numberOfNewItems == before)
+			return;
+		if (FinalizePlayerSpawn(idx) && source != null)
+			Note(source, item);
+	}
+
+	private static void SpawnAtPlayer(string source, Player player, IEntitySource entitySource, int itemType, int stack = 1)
+	{
+		if (player == null || itemType <= 0 || itemType >= ItemLoader.ItemCount || stack <= 0 || SpawnSuppressed(itemType))
+			return;
+		int cachedBefore = Item.cachedItemSpawnsByType[itemType];
+		int before = Item.numberOfNewItems;
+		int idx = Item.NewItem(entitySource, player.getRect(), itemType, stack, noBroadcast: false, prefixGiven: -1);
+		if (Item.numberOfNewItems == before) {
+			if (cachedBefore != -1 && Item.cachedItemSpawnsByType[itemType] > cachedBefore && source != null)
+				Note(source, new Item(itemType, stack));
+			return;
+		}
+		if (FinalizePlayerSpawn(idx) && source != null)
+			Note(source, new Item(itemType, stack));
+	}
+
+	private static bool FinalizePlayerSpawn(int idx)
+	{
+		if ((uint)idx >= (uint)Main.item.Length)
+			return false;
+		Item spawned = Main.item[idx];
+		if (Main.netMode != NetmodeID.MultiplayerClient && idx >= Main.maxItems) {
+			bool consumed = !spawned.active || spawned.IsAir;
+			spawned.TurnToAir();
+			return consumed;
+		}
+		if (!spawned.active || spawned.IsAir) {
+			spawned.TurnToAir();
+			return true;
+		}
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+			NetMessage.SendData(MessageID.SyncItem, -1, -1, null, idx, 1f);
+		else
+			spawned.whoAmI = idx;
+		return true;
 	}
 
 	/// <summary>Deliver an existing item through native pickup without counting a second source. Returns the native remainder.</summary>
@@ -179,8 +249,7 @@ public static class Ledger
 			l.Value += (long)item.value * given;
 		}
 		if (dropRest && !left.IsAir) {
-			Note(source, left);
-			player.QuickSpawnItem(new EntitySource_Misc(source), left, left.stack);
+			SpawnAtPlayer(source, player, new EntitySource_Misc(source), left);
 			return new Item();
 		}
 		return left;
@@ -205,12 +274,15 @@ public static class Ledger
 	{
 		if (item == null || item.IsAir || info.IsInSimulation || Main.netMode == NetmodeID.Server || info.player == null || info.player.whoAmI != Main.myPlayer)
 			return;
-		Note(source, item);
-		info.player.QuickSpawnItem(info.player.GetSource_OpenItem(info.item), item, item.stack);
+		SpawnAtPlayer(source, info.player, info.player.GetSource_OpenItem(info.item), item);
 	}
 
-	public static void ContainerDrop(string source, DropAttemptInfo info, int itemType) =>
-		ContainerDrop(source, info, new Item(itemType));
+	public static void ContainerDrop(string source, DropAttemptInfo info, int itemType)
+	{
+		if (itemType <= 0 || itemType >= ItemLoader.ItemCount || info.IsInSimulation || Main.netMode == NetmodeID.Server || info.player == null || info.player.whoAmI != Main.myPlayer)
+			return;
+		SpawnAtPlayer(source, info.player, info.player.GetSource_OpenItem(info.item), itemType);
+	}
 
 	/// <summary>One line per source and item: in, out, value (copper), most valuable first.</summary>
 	public static IEnumerable<string> Report() => Lines.Values.OrderByDescending(l => l.Value).ThenByDescending(l => l.In)

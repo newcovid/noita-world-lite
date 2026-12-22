@@ -534,21 +534,43 @@ internal sealed partial class CellHostExchange(CellWorld world)
 	/// (<see cref="CellChunk.HostMat"/>), and when that changed the cells round it wake (matter resting on a tile that
 	/// drained slept on over the water, 2026-10-17).
 	/// </summary>
-	public void HostChanged(int tx, int ty)
+	public void HostChanged(int tx, int ty) => RefreshHost(tx, ty);
+
+	/// <summary>
+	/// Reconciles an already-allocated chunk's cached host liquid occupancy for tile (tx, ty) without allocating
+	/// empty chunks. Returns true when <see cref="CellChunk.HostMat"/> or <see cref="CellChunk.HostCells"/> changed.
+	/// </summary>
+	internal bool RefreshHost(int tx, int ty)
 	{
 		int x = tx << WorldScale.TileBits, y = ty << WorldScale.TileBits;
 		CellChunk c = _world.GetChunk(x >> CellChunk.Bits, y >> CellChunk.Bits);
 		if (c == null || _world.Rules == null || _world.Liquids == null)
-			return;
-		int b = CellChunk.BlockOf(x & CellChunk.Mask, y & CellChunk.Mask);
+			return false;
 		byte kind = _world.Liquids.LiquidAt(tx, ty, out byte amount);
+		return RefreshHost(c, tx, ty, kind, amount);
+	}
+
+	private bool RefreshHost(CellChunk c, int tx, int ty, byte kind, byte amount)
+	{
+		int x = tx << WorldScale.TileBits, y = ty << WorldScale.TileBits;
+		int bx = x & CellChunk.Mask, by = y & CellChunk.Mask;
+		int b = CellChunk.BlockOf(bx, by);
 		ushort mat = kind != 0 && amount > 0 && kind < _world.Rules.LiquidMaterial.Length ? _world.Rules.LiquidMaterial[kind] : (ushort)0;
-		ulong cells = mat != 0 ? HostLiquid.Occupied(TileSolids(tx, ty), amount) : 0;
+		ulong cells = mat != 0 ? HostLiquid.Occupied(BlockSolids(c, bx, by), amount) : 0;
 		if (c.HostMat[b] == mat && c.HostCells[b] == cells)
-			return;
+			return false;
 		c.HostMat[b] = mat;
 		c.HostCells[b] = cells;
 		_world.WakeAround(x + WorldScale.NoitaPixelsPerTile / 2, y + WorldScale.NoitaPixelsPerTile / 2, WorldScale.NoitaPixelsPerTile);
+		return true;
+	}
+
+	private static ulong BlockSolids(CellChunk c, int bx, int by)
+	{
+		ulong mask = 0;
+		for (int row = 0; row < WorldScale.NoitaPixelsPerTile; row++)
+			mask |= ((c.Solid[by + row] >> bx) & WorldScale.TileRowMask) << (row * WorldScale.NoitaPixelsPerTile);
+		return mask;
 	}
 
 	/// <summary>The row of cells under a block (in its own chunk or the one below) is all external solid.</summary>
@@ -1784,17 +1806,15 @@ internal sealed partial class CellHostExchange(CellWorld world)
 		c ??= _world.GetOrCreateChunk(x >> CellChunk.Bits, y >> CellChunk.Bits);
 		if (c == null)
 			return WorldScale.FullTileMask;
-		ulong mask = 0;
-		int bx = x & CellChunk.Mask, by = y & CellChunk.Mask;
-		for (int row = 0; row < WorldScale.NoitaPixelsPerTile; row++)
-			mask |= ((c.Solid[by + row] >> bx) & WorldScale.TileRowMask) << (row * WorldScale.NoitaPixelsPerTile);
-		return mask;
+		return BlockSolids(c, x & CellChunk.Mask, y & CellChunk.Mask);
 	}
 
 	/// <summary>
 	/// Host liquid tiles in tiles [tx0, tx1] × [ty0, ty1] that may flow out are checked from the next step: the tile below
 	/// isn't a full tile of the same liquid and isn't all solid, or a tile beside it holds a cell's worth less (or another
-	/// liquid) and isn't all solid. A pool's inside and its level surface are not. Returns how many were found.
+	/// liquid) and isn't all solid. A pool's inside and its level surface are not. Also reconciles cached host-liquid
+	/// occupancy on already-allocated chunks so externally drained or mutated host tiles never leave stale caches.
+	/// Returns how many were found.
 	/// </summary>
 	public int ScanForEdges(int tx0, int ty0, int tx1, int ty1, Action<int, int> prepareWaterBank = null)
 	{
@@ -1802,9 +1822,20 @@ internal sealed partial class CellHostExchange(CellWorld world)
 			return 0;
 		int found = 0;
 		if (_world.Liquids != null) {
-			for (int ty = ty0; ty <= ty1; ty++)
+			CellChunk chunk = null;
+			int chunkX = int.MinValue, chunkY = int.MinValue;
+			for (int ty = ty0; ty <= ty1; ty++) {
+				int cy = ty >> CellChunk.TileSideBits;
 				for (int tx = tx0; tx <= tx1; tx++) {
+					int cx = tx >> CellChunk.TileSideBits;
+					if (cx != chunkX || cy != chunkY) {
+						chunkX = cx;
+						chunkY = cy;
+						chunk = _world.GetChunk(cx, cy);
+					}
 					byte kind = _world.Liquids.LiquidAt(tx, ty, out byte amount);
+					if (chunk != null)
+						RefreshHost(chunk, tx, ty, kind, amount);
 					if (kind == 0 || amount == 0 || kind >= _world.Rules.LiquidMaterial.Length || _world.Rules.LiquidMaterial[kind] == 0)
 						continue;
 					prepareWaterBank?.Invoke(tx, ty);
@@ -1814,6 +1845,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 						found++;
 					}
 				}
+			}
 		}
 		if (prepareWaterBank != null)
 			PreparePixelLiquidBanks(tx0, ty0, tx1, ty1, prepareWaterBank);

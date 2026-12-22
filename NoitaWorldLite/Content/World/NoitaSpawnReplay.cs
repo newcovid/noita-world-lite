@@ -371,12 +371,12 @@ public static class WorldLoot
 
 	public static void Drop(Item item, float noitaX, float noitaY) => DropLoot(item, noitaX, noitaY, Placing);
 
-	internal static void DropLoot(Item item, float noitaX, float noitaY, bool still)
+	internal static Item DropLoot(Item item, float noitaX, float noitaY, bool still)
 	{
 		if (item == null)
-			return;
+			return null;
 		ItemsDropped++;
-		Progression.Drop(new EntitySource_WorldGen(), new Vector2(noitaX, noitaY) * NoitaScale.Px, NoitaPersistence.MarkLoot(item), "noita loot", still: still);
+		return Progression.Drop(new EntitySource_WorldGen(), new Vector2(noitaX, noitaY) * NoitaScale.Px, NoitaPersistence.MarkLoot(item), "noita loot", still: still);
 	}
 
 	private static readonly int[] CoinTypes = { ItemID.CopperCoin, ItemID.SilverCoin, ItemID.GoldCoin, ItemID.PlatinumCoin };

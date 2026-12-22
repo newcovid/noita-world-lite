@@ -207,7 +207,8 @@ public sealed class Stains : ModSystem
 	/// <summary>Thresholds consumed by DamageModel burning. Read the same material stain state for actor sampling and live payment.</summary>
 	internal static (bool Protects, bool Oiled) FireLayers(NoitaEntity entity)
 	{
-		if (_rules == null || StateOf(entity) is not { } state) return default;
+		bool hostOiled = TerrariaStatusSync.HasHostOiled(entity);
+		if (_rules == null || StateOf(entity) is not { } state) return (false, hostOiled);
 		bool protects = false;
 		int[] protecting = _rules.FireProtectingIndices;
 		for (int i = 0; i < protecting.Length; i++) {
@@ -216,7 +217,7 @@ public sealed class Stains : ModSystem
 				break;
 			}
 		}
-		bool oiled = _rules.OiledIndex >= 0 && state.Values[_rules.OiledIndex] >= .15f;
+		bool oiled = hostOiled || (_rules.OiledIndex >= 0 && state.Values[_rules.OiledIndex] >= .15f);
 		return (protects, oiled);
 	}
 
@@ -287,17 +288,18 @@ public sealed class Stains : ModSystem
 			NpcProxy n => n.Npc.GetGlobalNPC<NoitaEffectsNPC>().Has(n, "PROTECTION_FIRE"),
 			_ => Electric.HasEffect(entity, "PROTECTION_FIRE"),
 		};
-		if (protection) return 15;
-		if (_rules == null || StateOf(entity) is not { } state) return 720;
+		if (protection) return NpcControlPolicy.ProtectedFireIgnitionFrames;
+		if (TerrariaStatusSync.HasHostOiled(entity)) return NpcControlPolicy.OiledIgnitionFrames;
+		if (_rules == null || StateOf(entity) is not { } state) return NpcControlPolicy.DefaultIgnitionFrames;
 		bool alcoholic = false, protectedStain = false;
 		for (int i = 0; i < _rules.Statuses.Count; i++) {
 			if (state.Values[i] < SpriteStains.On) continue;
 			var status = _rules.Statuses[i];
-			if (status.Id == "OILED") return 1800;
+			if (status.Id == "OILED") return NpcControlPolicy.OiledIgnitionFrames;
 			if (status.Id == "ALCOHOLIC") alcoholic = true;
 			protectedStain |= status.ProtectsFromFire;
 		}
-		return alcoholic ? 1200 : protectedStain ? 0 : 720;
+		return NpcControlPolicy.IgnitionDurationFrames(fireProtected: false, oiled: false, alcoholic, protectedStain);
 	}
 
 	/// <summary>Stained pixels of a player (tests).</summary>

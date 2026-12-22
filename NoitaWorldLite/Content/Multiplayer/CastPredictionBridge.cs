@@ -458,6 +458,12 @@ internal static class CastPredictionBridge
 			state.Held = Guid.Empty;
 	}
 
+	internal static void DeferCheckpointRequest(Guid wand)
+	{
+		if (NetworkSession.Ready && wand != Guid.Empty)
+			_pendingRequestWand = wand;
+	}
+
 	internal static void RequestCheckpoint(Guid wand)
 	{
 		if (!NetworkSession.Ready || wand == Guid.Empty) return;

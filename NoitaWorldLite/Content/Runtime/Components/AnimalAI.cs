@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Xna.Framework;
+using NoitaWorld.Content.Perks;
 using NoitaWorld.Core.Entities;
 using Terraria;
 
@@ -25,14 +26,20 @@ public sealed class AnimalAIBehaviour(string type) : NoitaComponent(type), IOrde
 		Vector2 pos = NoitaScale.ToWorld(Entity);
 		float range = F("creature_detection_range_x", 200) * NoitaScale.Px;
 		NPC target = null;
-		float best = range * range;
-		foreach (NPC npc in Main.ActiveNPCs) {
-			if (npc.life <= 0 || npc.friendly || npc.dontTakeDamage)
-				continue;
-			float d = Vector2.DistanceSquared(npc.Center, pos);
-			if (d < best) {
-				best = d;
-				target = npc;
+		Player owner = Damage.OwnerOf(Entity);
+		if (LitePerkCompanions.TryGetMinionAttackTarget(owner, pos, range, out NPC designated)) {
+			target = designated;
+		}
+		else {
+			float best = range * range;
+			foreach (NPC npc in Main.ActiveNPCs) {
+				if (npc.life <= 0 || npc.friendly || npc.dontTakeDamage)
+					continue;
+				float d = Vector2.DistanceSquared(npc.Center, pos);
+				if (d < best) {
+					best = d;
+					target = npc;
+				}
 			}
 		}
 		if (target == null)

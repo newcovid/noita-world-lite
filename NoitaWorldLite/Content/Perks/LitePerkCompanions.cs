@@ -48,6 +48,24 @@ public sealed partial class LitePerkCompanions : ModPlayer
 		Owners.Add(actor, player);
 	}
 
+	internal static bool TryGetMinionAttackTarget(Player owner, Vector2 fromWorld, float detectionRangeWorld, out NPC target)
+	{
+		target = null;
+		if (owner is not { active: true, dead: false, HasMinionAttackTargetNPC: true })
+			return false;
+		int index = owner.MinionAttackTargetNPC;
+		if ((uint)index >= (uint)Main.maxNPCs)
+			return false;
+		NPC designated = Main.npc[index];
+		if (!designated.active || designated.life <= 0 || designated.friendly || designated.dontTakeDamage || !designated.CanBeChasedBy())
+			return false;
+		float distSq = Vector2.DistanceSquared(designated.Center, fromWorld);
+		if (!NpcControlPolicy.IsWithinMinionWhipRange(distSq, detectionRangeWorld))
+			return false;
+		target = designated;
+		return true;
+	}
+
 	internal static bool RatPacified(NoitaEntity source, Player player)
 	{
 		if (!HasRatPeace(player) || source == null) return false;
@@ -142,7 +160,10 @@ public sealed partial class LitePerkCompanions : ModPlayer
 		for (int i = _companions.Count - 1; i >= 0; i--) {
 			var summon = _companions[i];
 			if (summon.Actor.Alive && !summon.Actor.Dying && (summon.Actor is not NpcProxy np || np.Npc.active) &&
-				world.Frame < summon.Until && Has(summon.Perk)) continue;
+				world.Frame < summon.Until && Has(summon.Perk)) {
+				DirectCompanionTarget(world, summon.Actor);
+				continue;
+			}
 			Remove(world, summon.Actor);
 			_companions.RemoveAt(i);
 		}
@@ -182,6 +203,21 @@ public sealed partial class LitePerkCompanions : ModPlayer
 		regions[key] = Main.GameUpdateCount + 60 * 120;
 		_observedRegion = worldKey;
 		return true;
+	}
+
+	private void DirectCompanionTarget(TWorld world, NoitaEntity actor)
+	{
+		if (actor.First("AnimalAIComponent") is not { } animal)
+			return;
+		float rangeWorld = MathF.Max(animal.F("creature_detection_range_x", 200f), animal.F("creature_detection_range_y", 200f)) * NoitaScale.Px;
+		if (!TryGetMinionAttackTarget(Player, NoitaScale.ToWorld(actor), rangeWorld, out NPC designated) ||
+			world.NpcEntity(designated) is not { Alive: true, Dying: false } designatedProxy)
+			return;
+		designatedProxy.HasAnimalReference = true;
+		animal.Set("mGreatestPrey", designatedProxy.Id);
+		animal.Set("mHasFoundPrey", true);
+		animal.Set("mHasStartedAttacking", true);
+		animal.Set("mCreatureDetectionNextCheck", unchecked((int)(world.Frame + 5)));
 	}
 
 	private static void Remove(TWorld world, NoitaEntity actor)

@@ -135,22 +135,23 @@ public sealed partial class TWorld
 				}
 				// The native pass permits ordinary pickup only after next_frame_pickable, including its last blocked frame.
 				projectedWand.PickupWaitFrames = (int)System.Math.Clamp((item?.I("next_frame_pickable", -1) ?? -1) - Frame + 1, 0, int.MaxValue);
+				Item placed;
 				if (returned == null) {
-					WorldLoot.DropLoot(loot, entity.X, entity.Y, still);
+					placed = WorldLoot.DropLoot(loot, entity.X, entity.Y, still);
 					LiteAcquisition.RecordNativeBossDelivery(entity, wand: true);
 				}
 				else if (Ledger.HasRoomForDrops(1))
-					Ledger.ReturnToGround(new EntitySource_WorldGen(), NoitaScale.ToWorld(entity.X, entity.Y), NoitaPersistence.MarkLoot(loot), still);
+					placed = Ledger.ReturnToGround(new EntitySource_WorldGen(), NoitaScale.ToWorld(entity.X, entity.Y), NoitaPersistence.MarkLoot(loot), still);
 				else {
 					GroundWandSlots.Place(loot);
 					NoitaPersistence.GroundItems.Add((NoitaScale.ToWorld(entity.X, entity.Y), ItemIO.Save(loot)));
 					Kill(entity);
 					continue;
 				}
-				if (thrown) {
-					loot.velocity = velocity;
+				if (thrown && placed != null) {
+					placed.velocity = velocity;
 					if (Terraria.Main.netMode == Terraria.ID.NetmodeID.Server)
-					Terraria.NetMessage.SendData(Terraria.ID.MessageID.SyncItem, -1, -1, null, loot.whoAmI);
+						Terraria.NetMessage.SendData(Terraria.ID.MessageID.SyncItem, -1, -1, null, placed.whoAmI);
 				}
 				World.WorldLoot.Wands++;
 				Kill(entity);

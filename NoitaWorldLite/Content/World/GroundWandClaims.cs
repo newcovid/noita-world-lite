@@ -128,9 +128,10 @@ internal static class GroundWandClaims
 			if (!Ledger.HasRoomForDrops(1)) return;
 			Item item = DecodeItem(claim.Payload, claim.Key);
 			((NoitaWand)item.ModItem).GroundDropId = claim.RestoreDrop;
-			Ledger.ReturnToGround(new EntitySource_Sync(), claim.Center, NoitaPersistence.MarkLoot(item));
-			item.velocity = claim.Velocity;
-			NetMessage.SendData(Terraria.ID.MessageID.SyncItem, -1, -1, null, item.whoAmI);
+			if (Ledger.ReturnToGround(new EntitySource_Sync(), claim.Center, NoitaPersistence.MarkLoot(item)) is { } placed) {
+				placed.velocity = claim.Velocity;
+				NetMessage.SendData(Terraria.ID.MessageID.SyncItem, -1, -1, null, placed.whoAmI);
+			}
 		} else if (claim.FirstPickup && !claim.LoadedCompletion) {
 			WandPickupVisuals.PublishClaim(peer, claim.Center);
 		}

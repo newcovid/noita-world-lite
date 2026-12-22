@@ -94,7 +94,8 @@ public static class LiteEnemyRegistry
 			npc.BannerItem = enemy.BannerItem;
 		}
 		var damage = enemy.Definition.Components.FirstOrDefault(c => c.Type == "DamageModelComponent");
-		npc.NPC.lifeMax = Math.Max(1, (int)Math.Min(int.MaxValue, NoitaComponent.ToFloat(damage?.Attrs.GetValueOrDefault("hp"), 1) * Balance.NoitaDamageUnit));
+		float rawHp = NoitaComponent.ToFloat(damage?.Attrs.GetValueOrDefault("hp"), 1);
+		npc.NPC.lifeMax = Difficulty.DefaultLifeMax(enemy.Entry.File, rawHp, enemy.Entry.Boss);
 		npc.NPC.boss = enemy.Entry.Boss;
 		npc.NPC.npcSlots = enemy.Entry.Boss ? 6 : 1;
 	}

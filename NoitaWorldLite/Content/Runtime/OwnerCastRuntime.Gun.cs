@@ -210,9 +210,10 @@ internal sealed partial class OwnerCastRuntime
 	{
 		if (_gun == null || wandId == Guid.Empty) return;
 		// Any carried wand's refreshed uses or dirty deck can change either the active wand or ZETA's carried pool.
+		// Defer the request until after the current packet drain so a same-tick server Checkpoint cancels it cleanly.
 		_gun.Ready = false;
 		if (Main.LocalPlayer?.HeldItem?.ModItem is NoitaWand held && held.NetworkId == _gun.Id)
-			CastPredictionBridge.RequestCheckpoint(_gun.Id);
+			CastPredictionBridge.DeferCheckpointRequest(_gun.Id);
 	}
 
 	internal static void NotifyWandSwitchedAway(Guid previousWandId)

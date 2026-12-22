@@ -121,15 +121,14 @@ public sealed class PerkCoinSystem : ModSystem
 		reward.Items = track ? new List<Item>() : null;
 		source ??= new EntitySource_Misc("enemy coin loot");
 		foreach (Item item in Ledger.CoinStacks(reward.Copper)) {
-			if (track) {
+			if (track)
 				item.GetGlobalItem<CombatCoinMarker>().Hold(reward.Heal > 0, reward.Explosive && !reward.Exploded);
-				reward.Items.Add(item);
-			}
 			else CombatCoinMarker.Mark(item);
-			Vector2 at = track ? reward.At + Vector2.UnitX * ((reward.Items.Count - 1) * 8) : reward.At;
-			Ledger.Spawn("enemy coin loot", source, at, item, still: track);
+			Vector2 at = track ? reward.At + Vector2.UnitX * (reward.Items.Count * 8) : reward.At;
+			if (Ledger.Spawn("enemy coin loot", source, at, item, still: track) is { } placed && track)
+				reward.Items.Add(placed);
 		}
-		return !track;
+		return !track || reward.Items.Count == 0;
 	}
 
 	public override void PostUpdateWorld()

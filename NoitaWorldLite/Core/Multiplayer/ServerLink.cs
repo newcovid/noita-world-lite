@@ -33,7 +33,7 @@ public readonly record struct LinkPacket(LinkKind Kind, int World, byte[] Body);
 public static class ServerLink
 {
 	public const byte Magic = 0xA7;
-	public const int Header = 9, MaxBody = 32 * 1024;
+	public const int Header = 10, MaxBody = 32 * 1024;
 
 	/// <summary>Reply routing converts a logical Noita world to the library's registered list index.</summary>
 	public static int ReplyDestination(int world, Func<int, int> idOf, int registeredCount)
@@ -60,7 +60,7 @@ public static class ServerLink
 	{
 		if (r.BaseStream.Length - r.BaseStream.Position < Header) throw new InvalidDataException("link header");
 		if (r.ReadByte() != Magic) throw new InvalidDataException("link magic");
-		if (r.ReadByte() != Protocol.Version) throw new InvalidDataException("link version");
+		if (r.ReadUInt16() != Protocol.Version) throw new InvalidDataException("link version");
 		var kind = (LinkKind)r.ReadByte();
 		if (!Enum.IsDefined(kind)) throw new InvalidDataException("link kind");
 		int world = r.ReadInt32();

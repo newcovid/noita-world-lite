@@ -316,6 +316,8 @@ public sealed class NetworkSession : ModSystem
 				WorldReplication.InvalidateTileSquare(self.readBuffer, start, length);
 			if (messageType == MessageID.TileManipulation && Main.netMode == NetmodeID.Server && length >= 6)
 				GroundClears.NativeEdit(BitConverter.ToInt16(self.readBuffer, start + 2), BitConverter.ToInt16(self.readBuffer, start + 4));
+			if (messageType == MessageID.LiquidUpdate && Main.netMode == NetmodeID.Server && length >= 7)
+				MatterSystem.SyncExternalHostLiquid(BitConverter.ToInt16(self.readBuffer, start + 1), BitConverter.ToInt16(self.readBuffer, start + 3), fromServerNet: true);
 		}
 		finally {
 			_packetEnd = previous;

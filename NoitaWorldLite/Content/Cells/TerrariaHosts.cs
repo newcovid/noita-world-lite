@@ -151,7 +151,7 @@ public sealed class TerrariaLiquids : ILiquidHost, IBarrelLiquidHost
 	private static void NotifyLiquidWritten(int tx, int ty)
 	{
 		MatterSystem.HostLiquidChanged(tx, ty);
-		Liquid.AddWater(tx, ty);
+		MatterSystem.NotifyInternalAddWater(tx, ty);
 		WorldGen.SquareTileFrame(tx, ty, resetFrame: false);
 		if (Main.netMode == NetmodeID.Server)
 			Multiplayer.WorldReplication.TileChanged(tx, ty);

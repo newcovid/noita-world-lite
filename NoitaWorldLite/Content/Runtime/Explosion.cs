@@ -710,7 +710,9 @@ public static partial class Explosion
 		}
 		if (cfg.OB(obj, "physics_throw_enabled", true) && radius >= 3)
 			Cells.PhysicsSystem.World?.BlastRange(x, y, radius, cfg.OF(obj, "physics_explosion_power.min"),
-				cfg.OF(obj, "physics_explosion_power.max", cfg.OF(obj, "physics_explosion_power", .2f)));
+				cfg.OF(obj, "physics_explosion_power.max", cfg.OF(obj, "physics_explosion_power", .2f)),
+				(b, dir, dist) => BodyDamage.CanBlastThrow(b) &&
+					(sampled == null || dist * dist <= sampled.Reach2[Core.Cells.Blast.Sector(dir.X, dir.Y)] + 64f));
 		spells?.AddVerletBlast(origin, radius, cfg.OF(obj, "stains_radius"));
 		PlayAudio(spells, cfg, obj, x, y, radius, center);
 	}
@@ -962,7 +964,7 @@ public static partial class Explosion
 					}
 					continue;
 				}
-				if (!CanExplodeHostTile(i, j, local, sourceComponent))
+				if (!CanExplodeHostTile(i, j, local, sourceComponent, maxDurability))
 					continue;
 				ushort ground = changed ? predicted.Material : (ushort)0;
 				bool bitable = changed ? predicted.BlocksRay && !Main.tileFrameImportant[type] && !Cells.FusionMap.DropsInsteadOfMatter(type) && ground != 0 :
@@ -971,6 +973,7 @@ public static partial class Explosion
 					ulong taken = disc & RayMask(rays, i, j, ground);
 					if (taken == 0)
 						continue;
+					SpellTerrain.FellSupportedTreeIfAny(i, j, maxDurability, sourceComponent?.Entity, margin: 10);
 					TileFragmentLook source = CaptureSource(i, j, t);
 					ushort loose = Cells.MatterSystem.LooseOf(ground);
 					CastGroundLook crystalLook = collectCrystals && rays != null && loose == 0
@@ -1000,6 +1003,7 @@ public static partial class Explosion
 				if (Main.tileFrameImportant[t.TileType] && !TerrainProtection.CanDamageFootprint(TerrainProtection.Footprint(i, j, t)))
 					continue;
 				TileFragmentLook wholeSource = CaptureSource(i, j, t);
+				SpellTerrain.FellSupportedTreeIfAny(i, j, maxDurability, sourceComponent?.Entity, margin: 10);
 				ulong hitPixels = disc & (changed ? predicted.Pixels : Cells.GroundBites.MaskOf(i, j, t));
 				ushort material = changed ? predicted.Material : Cells.MatterSystem.MaterialOfTile(i, j, t);
 				if (local) {
@@ -1169,12 +1173,14 @@ public static partial class Explosion
 		return !Main.tile[x, y].HasTile;
 	}
 
-	private static bool CanExplodeHostTile(int i, int j, bool local, NoitaComponent source)
+	private static bool CanExplodeHostTile(int i, int j, bool local, NoitaComponent source, int maxDurability = int.MaxValue)
 	{
 		if (local)
-			return WorldGen.CanKillTile(i, j) && Terraria.ModLoader.TileLoader.CanExplode(i, j);
+			return (WorldGen.CanKillTile(i, j) && Terraria.ModLoader.TileLoader.CanExplode(i, j)) ||
+				new SpellTerrain.Foreground(i, j).Breakable(maxDurability, source?.Entity, allowSupportedTree: true);
 		try {
-			return WorldGen.CanKillTile(i, j) && Terraria.ModLoader.TileLoader.CanExplode(i, j);
+			return (WorldGen.CanKillTile(i, j) && Terraria.ModLoader.TileLoader.CanExplode(i, j)) ||
+				new SpellTerrain.Foreground(i, j).Breakable(maxDurability, source?.Entity, allowSupportedTree: true);
 		}
 		catch (Exception ex) {
 			ReportTileHookError(source, ex);

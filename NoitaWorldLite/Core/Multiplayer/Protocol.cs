@@ -66,9 +66,9 @@ public readonly record struct Packet(PacketKind Kind, uint Stream, uint Sequence
 /// </summary>
 public static class Protocol
 {
-	public const byte Version = 223;
-	public const int MaxPacket = 32 * 1024 - 5, Header = 32, MaxBody = MaxPacket - Header;
-	public const int SequenceOffset = sizeof(byte) + sizeof(byte) + sizeof(uint);
+	public const ushort Version = 256;
+	public const int MaxPacket = 32 * 1024 - 5, Header = 33, MaxBody = MaxPacket - Header;
+	public const int SequenceOffset = sizeof(ushort) + sizeof(byte) + sizeof(uint);
 	private const int CompressedBody = 1 << 15, CompressFrom = 1024;
 	/// <summary>A world's side in tiles: Terraria's tile store is 16-bit a side (the sky at the x4 scale is 9200×7200).</summary>
 	public const int MinWorldWidth = 200, MinWorldHeight = 150, MaxWorldSide = ushort.MaxValue;
@@ -137,7 +137,7 @@ public static class Protocol
 	public static Packet Decode(BinaryReader r, int available)
 	{
 		if (available < Header || available > MaxPacket) throw new InvalidDataException("packet length");
-		if (r.ReadByte() != Version) throw new InvalidDataException("protocol version");
+		if (r.ReadUInt16() != Version) throw new InvalidDataException("protocol version");
 		var kind = (PacketKind)r.ReadByte();
 		if (!Enum.IsDefined(kind)) throw new InvalidDataException("packet kind");
 		uint stream = r.ReadUInt32(), sequence = r.ReadUInt32();

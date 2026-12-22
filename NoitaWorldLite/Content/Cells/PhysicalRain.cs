@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using NoitaWorld.Content.Runtime;
 using NoitaWorld.Core.Cells;
 using Terraria;
+using Terraria.GameContent.Events;
 using Terraria.ID;
 
 namespace NoitaWorld.Content.Cells;
@@ -30,14 +31,17 @@ internal sealed class PhysicalRain
 	internal bool StormSlush => SnowParticle.Slush(Main.worldID, StormNumber);
 	internal bool SnowStreaks { get; private set; }
 
-	internal static string RareRainMaterial(int worldId, int storm)
+	internal static string RareRainMaterial(int worldId, int storm) =>
+		RareRainMaterial(worldId, storm, bloodMoon: false);
+
+	internal static string RareRainMaterial(int worldId, int storm, bool bloodMoon)
 	{
 		// init.lua tests the rarest materials first, using a separate draw for each entry.
 		if (CellWorld.Hash(worldId, storm, 0x341) % 10000 == 0)
 			return "slime";
 		if (CellWorld.Hash(worldId, storm, 0x342) % 10000 < 2)
 			return "acid";
-		return CellWorld.Hash(worldId, storm, 0x343) % 10000 < 10 ? "blood" : null;
+		return CellWorld.Hash(worldId, storm, 0x343) % 10000 < WeatherAndPowderPolicy.BloodRainPermille(bloodMoon) ? "blood" : null;
 	}
 
 	internal void Reset()
@@ -87,7 +91,7 @@ internal sealed class PhysicalRain
 			return;
 		int interval = (int)MathF.Ceiling(MinInterval / Math.Clamp(strength, (float)MinInterval / MaxInterval, 1f));
 		_nextAttempt = world.Frame + interval;
-		string rareMaterial = rare ? RareRainMaterial(Main.worldID, StormNumber) : null;
+		string rareMaterial = rare ? RareRainMaterial(Main.worldID, StormNumber, Main.bloodMoon) : null;
 		string rainMaterial = rareMaterial ?? (rain ? "water" : null);
 		if (rainMaterial == null && !snow)
 			return;
@@ -145,6 +149,14 @@ internal sealed class PhysicalRain
 			(name == "water" && world.Rules.LiquidKind[material] != 1))
 			return false;
 		uint sample = CellWorld.Hash(focus.X, focus.Y, (int)world.Frame);
+		if (!winter && name == "water" && NoitaWorldConfig.PhysicalRareRain &&
+			WeatherAndPowderPolicy.ShouldUpgradeToBloodMoonDrop(sample >> 16, Main.bloodMoon)) {
+			ushort bloodMat = world.Rules.Id("blood");
+			if (bloodMat != 0 && world.M.Kind[bloodMat] == CellKind.Liquid && world.Particles.HasCapacity(bloodMat)) {
+				name = "blood";
+				material = bloodMat;
+			}
+		}
 		int x = focus.X + (int)(sample % (2 * ViewHalfWidth)) - ViewHalfWidth;
 		// Enter from near the top of the particle update rectangle, above the usual game view.
 		int height = Math.Min(world.ParticleView.Height / 2 - 6, (MatterSystem.RangeY - 1) * Side);
@@ -159,13 +171,15 @@ internal sealed class PhysicalRain
 
 		float speedRoll = ((sample >> 8) & 0xFFFF) / 65535f;
 		float vertical = (winter ? 30f + 30f * speedRoll : 200f + 20f * speedRoll) / NoitaScale.TicksPerSecondF;
-		float horizontal = winter ? 0f : Math.Clamp(Main.windSpeedCurrent, -1f, 1f) * (6f / NoitaScale.TicksPerSecondF);
+		bool sandstorm = Sandstorm.Happening;
+		float horizontal = WeatherAndPowderPolicy.RainHorizontalVelocity(Main.windSpeedCurrent, winter, sandstorm, NoitaScale.TicksPerSecondF);
+		float windGravityX = WeatherAndPowderPolicy.RainWindGravityX(Main.windSpeedCurrent, winter, sandstorm);
 		bool textured = winter || (name != "water" && world.Rules.Defs[world.Rules.EffectiveOf(material)].Graphics?.Attribute("texture_file") != null);
 		ushort texel = textured ? SnowParticle.Sample(CellWorld.Hash(x, y, (int)world.Frame ^ 0x33f1)) : (ushort)0;
 		bool onGrid = name == "water" ? (sample >> 24 & 3) == 0 : sample % 101 >= 75;
 		world.Particles.Add(x + .5f, y + .5f, horizontal, vertical, material, NoitaScale.NoitaGravityToTick(winter ? 10f : 200f),
 			bounces: !winter, drawLong: !winter || SnowStreaks, drawOnGrid: onGrid,
-			useMaterialAlpha: true, weatherTexel: texel);
+			useMaterialAlpha: true, weatherTexel: texel, gravityX: windGravityX);
 		return true;
 	}
 

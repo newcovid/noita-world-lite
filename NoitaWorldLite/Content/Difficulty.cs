@@ -47,8 +47,19 @@ public static class Difficulty
 		}
 	}
 	public static bool NightmareEncounters => NoitaWorldConfig.NightmareEncounters && Mode == NoitaDifficultyMode.Nightmare;
+	private static bool HasActiveWorld => !Main.gameMenu || Main.ActiveWorldFileData != null;
 	public static float PlayerDamageMultiplier(string type, bool native = true) =>
 		native && NoitaWorldConfig.BalanceAdjustment ? NoitaDifficultyRules.Susceptibility(Mode, type, native: true) : 1f;
+
+	internal static int DefaultLifeMax(string file, float rawNoitaHp, bool boss) =>
+		NoitaDifficultyRules.DefaultCatalogLifeMax(
+			file,
+			rawNoitaHp,
+			boss,
+			inWorld: HasActiveWorld,
+			balanceAdjustment: NoitaWorldConfig.BalanceAdjustment,
+			mode: HasActiveWorld ? Mode : NoitaDifficultyMode.Normal,
+			nativeWorld: false);
 
 	/// <summary>
 	/// Resolves the calibrated single-player combat profile for a creature spawning at <paramref name="at"/>.
@@ -64,7 +75,7 @@ public static class Difficulty
 		DamageResistanceProfile? resistance = null)
 	{
 		double baseHp = activatedNoitaHp > 0.0 && (skyApparition || rawNoitaHp <= 0.0) ? activatedNoitaHp : Math.Max(0.04, rawNoitaHp);
-		if (!NoitaWorldConfig.BalanceAdjustment || Main.ActiveWorldFileData == null) {
+		if (!HasActiveWorld || (!NoitaWorldConfig.BalanceAdjustment && !boss && !skyApparition)) {
 			double unscaled = activatedNoitaHp > 0.0 ? activatedNoitaHp : baseHp;
 			return new(unscaled, Math.Max(1, (int)Math.Ceiling(unscaled * NoitaDifficultyRules.DisplayUnits)), 0, 1f);
 		}
@@ -90,15 +101,17 @@ public static class Difficulty
 		}
 
 		return boss || skyApparition
-			? NoitaDifficultyRules.CalibrateBoss(mode, stage, combatBiome, depth, canonicalFile, rawNoitaHp, activatedNoitaHp, skyApparition, nativeNightmare, extraScale)
+			? (NoitaWorldConfig.BalanceAdjustment
+				? NoitaDifficultyRules.CalibrateBoss(mode, stage, combatBiome, depth, canonicalFile, rawNoitaHp, activatedNoitaHp, skyApparition, nativeNightmare, extraScale)
+				: NoitaDifficultyRules.CalibrateClassicBoss(canonicalFile, rawNoitaHp, activatedNoitaHp, skyApparition))
 			: NoitaDifficultyRules.CalibrateOrdinary(mode, stage, combatBiome, depth, rawNoitaHp, canonicalFile, nativeNightmare, extraScale, resistance);
 	}
 
 	/// <summary>Captured at creature construction; moving between biomes does not compound or replace its strength.</summary>
 	public static NativeEnemyDifficulty EnemyProfileAt(Vector2 at, string file = null, double rawNoitaHp = 1.0, bool boss = false)
 	{
-		if (!NoitaWorldConfig.BalanceAdjustment) return NativeEnemyDifficulty.Normal;
-		if (Main.ActiveWorldFileData == null) {
+		if (!NoitaWorldConfig.BalanceAdjustment && !boss) return NativeEnemyDifficulty.Normal;
+		if (!HasActiveWorld) {
 			CombatStage stage = Progression.Stage();
 			float surfaceY = (float)Main.worldSurface * WorldScale.TileWorldPixels;
 			float underworldY = Main.UnderworldLayer * (float)WorldScale.TileWorldPixels;
@@ -179,12 +192,14 @@ public static class Difficulty
 	/// </summary>
 	public static EnemyStrength CreatureStrength(bool boss = false, Vector2? at = null, bool nativeLife = true, string file = null, double rawNoitaHp = 1.0)
 	{
-		if (!NoitaWorldConfig.BalanceAdjustment || Main.ActiveWorldFileData == null)
+		if (!HasActiveWorld || (!NoitaWorldConfig.BalanceAdjustment && (!boss || !nativeLife)))
 			return EnemyStrength.Classic;
 		GameModeData mode = Main.GameModeInfo;
 		float slider = Slider;
 		EnemyStrength strength = EnemyStrength.For(mode.EnemyMaxLifeMultiplier, mode.EnemyDamageMultiplier, mode.KnockbackToEnemiesMultiplier,
 			mode.IsExpertMode, mode.IsMasterMode, mode.IsJourneyMode, slider, Main.getGoodWorld);
+		if (!NoitaWorldConfig.BalanceAdjustment)
+			return new(nativeLife ? EnemyProfileAt(at ?? Vector2.Zero, file, rawNoitaHp, boss: true).Hp : 1f, 1f, 1f);
 		float life = nativeLife ? EnemyProfileAt(at ?? Vector2.Zero, file, rawNoitaHp, boss).Hp : 1;
 		return new(life * (boss ? BossPlayerScaling(mode, slider) : 1), 1, strength.Knockback);
 	}

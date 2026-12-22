@@ -39,6 +39,7 @@ public sealed class XRayVision : ModSystem
 	public const float MaxRadius = 4096;
 	public const int MapVisitBudget = 2048, LightBudget = 1024;
 	private const int FogStepBudget = 64;
+	private const int PerkSourceId = int.MinValue;
 	private sealed class Source
 	{
 		public Vector2 At;
@@ -81,7 +82,8 @@ public sealed class XRayVision : ModSystem
 			s.FogProgress = 0;
 		s.FogAt = at;
 		s.FogSteps = Math.Clamp(stepsPerFrame, 0, FogStepBudget);
-		if (s.Scan == null || Vector2.DistanceSquared(s.At, at) >= 16 * 16 || s.Radius != radius) {
+		float rescanMoveThreshold = id == PerkSourceId ? 64f : 16f;
+		if (s.Scan == null || Vector2.DistanceSquared(s.At, at) >= rescanMoveThreshold * rescanMoveThreshold || s.Radius != radius) {
 			s.At = at; s.Radius = radius;
 			s.Scan = new XRayScan(at.X / 16, at.Y / 16, radius / 16, Main.maxTilesX, Main.maxTilesY);
 		}
@@ -92,7 +94,6 @@ public sealed class XRayVision : ModSystem
 	internal static void SubmitPlayerView()
 	{
 		if (Main.dedServ) return;
-		const int perkSource = int.MinValue;
 		Vector2 viewport = new(Main.screenWidth, Main.screenHeight);
 		Vector2 size = viewport / Main.GameViewMatrix.Zoom;
 		Vector2 at = Main.screenPosition + viewport * .5f;
@@ -100,7 +101,7 @@ public sealed class XRayVision : ModSystem
 		Vector2 to = (at + size * .5f) / 16;
 		int left = (int)MathF.Floor(from.X), top = (int)MathF.Floor(from.Y);
 		// The perk writes Noita exploration through the camera window. This source projects host light and map only.
-		if (Register(perkSource, at, size.Length() * .5f + 16, stepsPerFrame: 0) is { } source)
+		if (Register(PerkSourceId, at, size.Length() * .5f + 16, stepsPerFrame: 0) is { } source)
 			source.View = new Rectangle(left, top, (int)MathF.Ceiling(to.X) - left, (int)MathF.Ceiling(to.Y) - top);
 	}
 
@@ -108,10 +109,8 @@ public sealed class XRayVision : ModSystem
 	{
 		if (Main.dedServ || Main.gameMenu || Sources.Count == 0) return;
 		ulong now = Main.GameUpdateCount;
-		foreach (var pair in Sources.Where(p => p.Value.Seen + 1 < now).ToArray()) {
-			if (pair.Value.Changed) Main.refreshMap = true;
+		foreach (var pair in Sources.Where(p => p.Value.Seen + 1 < now).ToArray())
 			Sources.Remove(pair.Key);
-		}
 		Source[] active = Sources.Values.ToArray();
 		if (active.Length == 0) return;
 		int budget = MapVisitBudget;
@@ -126,11 +125,16 @@ public sealed class XRayVision : ModSystem
 				// Remote worlds can have undisclosed sections; wait for their ordinary section delivery.
 				if (s.View is { } view && !view.Contains(x, y) ||
 					Main.netMode == NetmodeID.MultiplayerClient && !Main.sectionManager.TileLoaded(x, y)) return;
-				if (Main.Map.UpdateLighting(x, y, 255)) { s.Changed = true; RevealedTiles++; }
+				// Skip MapTile rebuilds on tiles already at maximum map brightness (255), and queue newly brightened tiles incrementally.
+				if (Main.Map[x, y].Light >= 255) return;
+				if (Main.Map.UpdateLighting(x, y, 255)) {
+					s.Changed = true;
+					RevealedTiles++;
+					WorldGen.UpdateMapTile(x, y);
+				}
 			});
 			budget -= used; VisitedTiles += used;
 			if (s.Scan.Complete && used > 0) {
-				if (s.Changed) Main.refreshMap = true;
 				s.Changed = false;
 				s.NextScan = now + 120;
 			}
@@ -186,23 +190,33 @@ public sealed class XRayVision : ModSystem
 		int areaRight = area.X + width - 1;
 		int areaBottom = area.Y + height - 1;
 		ulong now = Main.GameUpdateCount;
+		bool viewApplied = false;
 		foreach (Source s in Sources.Values) {
 			if (s.Seen + 1 < now)
 				continue;
 			if (s.View.HasValue) {
-				// The active lighting area already matches the live camera viewport + offscreen padding across
-				// all lighting engines (Color 28-tile padding and White/Retro/Trippy 45-tile offscreen margin),
-				// avoiding stale-viewport dark flashes after teleports or rapid pans.
-				const float floor = XRayLightRules.BrightnessFloor;
-				for (int lx = 0; lx < width; lx++) {
-					for (int ly = 0; ly < height; ly++) {
-						Vector3 cur = outputMap[lx, ly];
-						if (cur.X < floor || cur.Y < floor || cur.Z < floor)
-							outputMap[lx, ly] = new Vector3(MathF.Max(cur.X, floor), MathF.Max(cur.Y, floor), MathF.Max(cur.Z, floor));
+				if (viewApplied) continue;
+				viewApplied = true;
+				// Clip to the live zoom-adjusted camera viewport + offScreenRange + 4-tile blur margin so we avoid
+				// lighting 28–45 tile offscreen rings outside the tile/wall render targets while keeping pans seamless.
+				Vector2 zoom = Main.GameViewMatrix.Zoom;
+				XRayLightRules.ComputeViewportTileBounds(
+					Main.screenPosition.X, Main.screenPosition.Y, Main.screenWidth, Main.screenHeight,
+					zoom.X, zoom.Y, Main.offScreenRange,
+					area.X, area.Y, width, height,
+					out int lx0, out int ly0, out int lx1, out int ly1);
+				if (lx0 <= lx1 && ly0 <= ly1) {
+					const float floor = XRayLightRules.BrightnessFloor;
+					for (int lx = lx0; lx <= lx1; lx++) {
+						for (int ly = ly0; ly <= ly1; ly++) {
+							Vector3 cur = outputMap[lx, ly];
+							if (cur.X < floor || cur.Y < floor || cur.Z < floor)
+								outputMap[lx, ly] = new Vector3(MathF.Max(cur.X, floor), MathF.Max(cur.Y, floor), MathF.Max(cur.Z, floor));
+						}
 					}
+					LightSamples += (long)(lx1 - lx0 + 1) * (ly1 - ly0 + 1);
 				}
-				LightSamples += (long)width * height;
-				return;
+				continue;
 			}
 			XRayLightRules.ComputeCircleTileBounds(s.At.X, s.At.Y, s.Radius, area.X, area.Y, areaRight, areaBottom,
 				out int cx0, out int cy0, out int cx1, out int cy1);

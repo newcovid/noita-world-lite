@@ -285,7 +285,7 @@ public class NoitaCreature : ModNPC
 		_baseMaxHp = rawNoitaHp * hostBossScale;
 		_newGamePlus = global::NoitaWorld.Content.World.SubworldRun.NewGamePlusCount;
 		NPC.lifeMax = Math.Max(1, NativeDamage.CreatureBar(ScaledMaxHp));
-		NPC.knockBackResist = 0.6f * Strength.Knockback;
+		NPC.knockBackResist = isBoss ? 0f : 0.6f * Strength.Knockback;
 		NPC.friendly = charmed || critter;
 		if (critter) NPC.chaseable = false;
 
@@ -510,18 +510,19 @@ public class NoitaCreature : ModNPC
 		if (_nativeAI != null) {
 			// Terraria moves the NPC after AI. Native platforming velocity belongs to this same frame.
 			_nativeAI.PrepareHostCharacterMotion(Proxy);
+			ConfineBossToPlayableWorld();
 			if (NPC.velocity.X != 0) NPC.direction = NPC.spriteDirection = Math.Sign(NPC.velocity.X);
 			Animate();
 			return;
 		}
-		if (_nativeFish?.PrepareHostMotion(Proxy) == true) return;
+		if (_nativeFish?.PrepareHostMotion(Proxy) == true) { ConfineBossToPlayableWorld(); return; }
 		_nativeFish?.ReleaseHostMotion(NPC);
-		if (Movement == Kind.Native) { NPC.velocity = Vector2.Zero; return; }
+		if (Movement == Kind.Native) { NPC.velocity = Vector2.Zero; ConfineBossToPlayableWorld(); return; }
 		if (--_targetTimer <= 0) {
 			_targetTimer = 10;
 			_target = PickTarget();
 		}
-		if (_target is NPC { active: false } || _target is Player { dead: true } || _target is Player { active: false })
+		if (_target is NPC { active: false } or NPC { life: <= 0 } or NPC { dontTakeDamage: true } || _target is Player { dead: true } || _target is Player { active: false })
 			_target = null;
 
 		Vector2 goal = Vector2.Zero;
@@ -568,7 +569,43 @@ public class NoitaCreature : ModNPC
 			NPC.direction = NPC.spriteDirection = Math.Sign(NPC.velocity.X);
 		if (_target != null && !Helpless && Math.Abs(NPC.velocity.X) < 0.3f)
 			NPC.direction = NPC.spriteDirection = Math.Sign(_target.Center.X - NPC.Center.X) is var s && s != 0 ? s : NPC.direction;
+		ConfineBossToPlayableWorld();
 		Animate();
+	}
+
+	private void ConfineBossToPlayableWorld()
+	{
+		if (!NPC.boss || PuppetOf >= 0 || Main.netMode == NetmodeID.MultiplayerClient || Proxy == null)
+			return;
+		float clearance = MathF.Max(NPC.width, NPC.height) * 0.5f / NoitaScale.Px;
+		Core.Physics.BossNavigationRules.ComputePlayableBounds(Main.maxTilesX, Main.maxTilesY, clearance,
+			out float minX, out float minY, out float maxX, out float maxY);
+		float minWorldX = minX * NoitaScale.Px, minWorldY = minY * NoitaScale.Px;
+		float maxWorldX = maxX * NoitaScale.Px, maxWorldY = maxY * NoitaScale.Px;
+
+		Vector2 center = NPC.Center;
+		Vector2 next = center + NPC.velocity;
+		bool clamped = false;
+		if (center.X < minWorldX || center.X > maxWorldX || center.Y < minWorldY || center.Y > maxWorldY) {
+			center = new Vector2(Math.Clamp(center.X, minWorldX, maxWorldX), Math.Clamp(center.Y, minWorldY, maxWorldY));
+			NPC.Center = center;
+			clamped = true;
+		}
+		if (next.X < minWorldX && NPC.velocity.X < 0f) { NPC.velocity.X = MathF.Max(0f, minWorldX - center.X); clamped = true; }
+		else if (next.X > maxWorldX && NPC.velocity.X > 0f) { NPC.velocity.X = MathF.Min(0f, maxWorldX - center.X); clamped = true; }
+		if (next.Y < minWorldY && NPC.velocity.Y < 0f) { NPC.velocity.Y = MathF.Max(0f, minWorldY - center.Y); clamped = true; }
+		else if (next.Y > maxWorldY && NPC.velocity.Y > 0f) { NPC.velocity.Y = MathF.Min(0f, maxWorldY - center.Y); clamped = true; }
+
+		if (Proxy.First<VelocityBehaviour>() is { } nativeVel) {
+			Vector2 v = nativeVel.Velocity;
+			if (center.X <= minWorldX + 1f && v.X < 0f) v.X = 0f;
+			else if (center.X >= maxWorldX - 1f && v.X > 0f) v.X = 0f;
+			if (center.Y <= minWorldY + 1f && v.Y < 0f) v.Y = 0f;
+			else if (center.Y >= maxWorldY - 1f && v.Y > 0f) v.Y = 0f;
+			nativeVel.Velocity = v;
+		}
+		if (clamped && Main.netMode == NetmodeID.Server)
+			NPC.netUpdate = true;
 	}
 
 	/// <summary>
@@ -599,7 +636,7 @@ public class NoitaCreature : ModNPC
 	/// Charmed: the nearest hostile NPC. Hostile: the nearest player or charmed creature (none after the peaceful ending).
 	/// Helpless: whatever is near (to flee).
 	/// </summary>
-	private Entity PickTarget()
+	internal Entity PickTarget()
 	{
 		Entity best = null;
 		float bestD = float.MaxValue;
@@ -614,9 +651,13 @@ public class NoitaCreature : ModNPC
 				best = e;
 			}
 		}
+		bool berserk = Proxy != null && (CreatureAllegiance.HasEffect(Proxy, "BERSERK") ||
+			NPC.GetGlobalNPC<NoitaEffectsNPC>().Has(Proxy, "BERSERK"));
 		// a healer (tries_to_ranged_attack_friends: Parantajahiisi) shoots its friends, the wounded ones, and no foe; its
 		// friends are its side's creatures (Noita's genome relation table is not read yet)
 		if (_ai?.B("tries_to_ranged_attack_friends") == true) {
+			if (berserk && !Charmed)
+				return null;
 			NoteOnce("healer", "a creature that shoots its friends takes its side's wounded creatures (and players, when charmed) for friends; Noita's herd relation table is not read");
 			if (Charmed)
 				foreach (Player p in Main.ActivePlayers)
@@ -628,18 +669,49 @@ public class NoitaCreature : ModNPC
 			return best;
 		}
 		if (Charmed) {
+			Player owner = Perks.LitePerkCompanions.OwnerOf(Proxy) ?? Damage.OwnerOf(Proxy);
+			if (Perks.LitePerkCompanions.TryGetMinionAttackTarget(owner, NPC.Center, MathF.Max(_detectX, _detectY), out NPC designated))
+				return designated;
 			foreach (NPC n in Main.ActiveNPCs)
 				if (n != NPC && !n.friendly && n.life > 0 && !n.dontTakeDamage && n.CanBeChasedBy())
 					Consider(n);
 			return best;
 		}
-		foreach (Player p in Main.ActivePlayers)
-			if (!p.dead && (NPC.boss || !p.GetModPlayer<Perks.LitePerkTactics>().Hidden &&
-				!Perks.LitePerkCompanions.RatPacified(Proxy, p)))
-				Consider(p);
-		foreach (NPC n in Main.ActiveNPCs)
-			if (n.ModNPC is NoitaCreature { Charmed: true, PuppetOf: < 0 } && n.life > 0)
+		Player bestPlayer = null;
+		float bestPlayerScore = float.MaxValue;
+		float bestPlayerDistSq = float.MaxValue;
+		foreach (Player p in Main.ActivePlayers) {
+			if (p.dead || !p.active || (!NPC.boss && (p.GetModPlayer<Perks.LitePerkTactics>().Hidden ||
+				!berserk && Perks.LitePerkCompanions.RatPacified(Proxy, p))))
+				continue;
+			Vector2 d = p.Center - NPC.Center;
+			if (Math.Abs(d.X) > _detectX || Math.Abs(d.Y) > _detectY)
+				continue;
+			float dd = d.LengthSquared();
+			float score = NpcControlPolicy.PlayerAggroTargetScore(dd, p.aggro);
+			if (score < bestPlayerScore || score == bestPlayerScore && dd < bestPlayerDistSq) {
+				bestPlayerScore = score;
+				bestPlayerDistSq = dd;
+				bestPlayer = p;
+			}
+		}
+		if (bestPlayer != null) {
+			best = bestPlayer;
+			bestD = bestPlayerDistSq;
+		}
+		bool protectBerserkFriends = berserk && Proxy?.First("GenomeDataComponent")?.B("berserk_dont_attack_friends") == true;
+		foreach (NPC n in Main.ActiveNPCs) {
+			if (n == NPC || n.life <= 0)
+				continue;
+			if (n.ModNPC is NoitaCreature { PuppetOf: < 0 } otherNoita) {
+				if (otherNoita.Charmed || berserk && !n.boss && !n.CountsAsACritter && !n.dontTakeDamage && !n.immortal &&
+					(!protectBerserkFriends || otherNoita.Herd != Herd))
+					Consider(n);
+				continue;
+			}
+			if (berserk && !TerrariaStatusSync.IsSpecialControlExcluded(n) && n.CanBeChasedBy())
 				Consider(n);
+		}
 		if (Perks.LitePerkEcology.HasHatredNear(Proxy) && TWorld.Instance is { HerdRelations: { } relations } world && _ai != null) {
 			float aggression = _ai.F("mAggression", 80);
 			foreach (NPC n in Main.ActiveNPCs) {
@@ -773,7 +845,20 @@ public class NoitaCreature : ModNPC
 		WormGoalSelected?.Invoke(this, NoitaScale.ToWorld(aim.X, aim.Y), null);
 		float turn = _worm.F(prey == null ? "direction_adjust_speed" : "direction_adjust_speed_hunt");
 		motion = motion.Advance(at, aim, _worm.F("speed"), _worm.F("acceleration"), turn, out Vec2 next);
-		if (!WorldGen.InWorld((int)next.X >> WorldScale.TileBits, (int)next.Y >> WorldScale.TileBits, 0)) {
+		if (NPC.boss) {
+			float clearance = MathF.Max(NPC.width, NPC.height) * 0.5f / NoitaScale.Px;
+			Core.Physics.BossNavigationRules.ComputePlayableBounds(Main.maxTilesX, Main.maxTilesY, clearance,
+				out float minX, out float minY, out float maxX, out float maxY);
+			if (next.X < minX || next.X > maxX || next.Y < minY || next.Y > maxY) {
+				next = new Vec2(Math.Clamp(next.X, minX, maxX), Math.Clamp(next.Y, minY, maxY));
+				float dirX = motion.Direction.X, dirY = motion.Direction.Y;
+				if ((next.X <= minX && dirX < 0f) || (next.X >= maxX && dirX > 0f)) dirX = -dirX * 0.5f;
+				if ((next.Y <= minY && dirY < 0f) || (next.Y >= maxY && dirY > 0f)) dirY = -dirY * 0.5f;
+				float len = MathF.Sqrt(dirX * dirX + dirY * dirY);
+				if (len > 1e-4f) motion = motion with { Direction = new Vec2(dirX / len, dirY / len) };
+			}
+		}
+		else if (!WorldGen.InWorld((int)next.X >> WorldScale.TileBits, (int)next.Y >> WorldScale.TileBits, 0)) {
 			next = at;
 			motion = motion with { Speed = 0f };
 		}

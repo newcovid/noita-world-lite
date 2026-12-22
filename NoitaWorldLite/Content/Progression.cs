@@ -227,7 +227,7 @@ public static class Progression
 	/// Drops an item instance (keeps its per-item data) into the world, noted in the <see cref="Ledger"/> under
 	/// <paramref name="why"/>; <paramref name="still"/> = put down where it is, without Terraria's toss.
 	/// </summary>
-	public static void Drop(IEntitySource source, Vector2 center, Item item, string why = null, bool still = false) =>
+	public static Item Drop(IEntitySource source, Vector2 center, Item item, string why = null, bool still = false) =>
 		Ledger.Spawn(why ?? (source is EntitySource_Misc m ? m.Context : source?.GetType().Name.Replace("EntitySource_", "") ?? "drop"), source, center, item, still: still);
 }
 

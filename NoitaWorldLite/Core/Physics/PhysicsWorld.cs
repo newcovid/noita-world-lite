@@ -290,7 +290,8 @@ public sealed partial class PhysicsWorld
 	public int Blast(float xPx, float yPx, float radiusPx, float power = 1) => BlastRange(xPx, yPx, radiusPx, 0, power);
 
 	/// <summary>Native power range interpolates from max at the centre to min at the edge, without another random draw.</summary>
-	public int BlastRange(float xPx, float yPx, float radiusPx, float powerMin, float powerMax)
+	public int BlastRange(float xPx, float yPx, float radiusPx, float powerMin, float powerMax,
+		Func<Body, Vector2, float, bool> filter = null)
 	{
 		if (radiusPx < 1)
 			return 0;
@@ -303,10 +304,12 @@ public sealed partial class PhysicsWorld
 			if (dist >= radiusPx)
 				continue;
 			Vector2 dir = dist < 0.01f ? new Vector2(0, -1) : d / dist;
-			// a bomb (radius 60) flings a crate several metres; small blasts nudge
+			if (filter != null && !filter(b, dir, dist))
+				continue;
+			// Native ExplosionSystem caps the mass factor at min(1, mass) so light props fly freely while multi-kilogram bodies resist blast throw.
 			float power = powerMin + (powerMax - powerMin) * (1 - dist / radiusPx);
 			float speed = BlastSpeed * power * MathF.Sqrt(radiusPx / 60f);
-			ApplyImpulse(b, dir * speed * b.GetMass());
+			ApplyImpulse(b, dir * speed * MathF.Min(1f, b.GetMass()));
 			n++;
 		}
 		return n;
@@ -704,13 +707,13 @@ public sealed partial class PhysicsWorld
 
 	/// <summary>A round body (radius in px), for things without an image.</summary>
 	public Body CreateCircle(float radiusPx, float xPx, float yPx, BodyType type, float density = 1f, float friction = 0.5f,
-		float restitution = 0.1f, object userData = null)
+		float restitution = 0.1f, object userData = null, bool carries = true)
 	{
 		Body b = B2.CreateBody(new BodyDef { type = type, position = new Box2D.NetStandard.Numerics.Vector2d((double)xPx / NativeRateX, (double)yPx / NativeRateY), userData = userData });
 		_ownedBodies.Add(b);
 		_ownedBodySet.Add(b);
 		BodySetVersion++;
-		b.CreateFixture(new FixtureDef { shape = new CircleShape { Radius = Math.Max(0.05f, radiusPx / PxPerMeter) }, density = density, friction = friction, restitution = restitution });
+		b.CreateFixture(new FixtureDef { shape = new CircleShape { Radius = Math.Max(0.05f, radiusPx / PxPerMeter) }, density = density, friction = friction, restitution = restitution, userData = carries ? null : PassThrough });
 		if (type == BodyType.Dynamic)
 			_dynamic.Add(b);
 		return b;
@@ -718,12 +721,12 @@ public sealed partial class PhysicsWorld
 
 	/// <summary>A primitive box, with half extents in Noita pixels.</summary>
 	public Body CreateBox(float radiusX, float radiusY, float xPx, float yPx, float angle, BodyType type,
-		float density = 1f, float friction = .75f, float restitution = .1f, object userData = null)
+		float density = 1f, float friction = .75f, float restitution = .1f, object userData = null, bool carries = true)
 	{
 		var body = CreateEmpty(xPx, yPx, angle, type, userData);
 		PolygonShape shape = new NativePolygonShape();
 		shape.SetAsBox(radiusX / PxPerMeter, radiusY / PxPerMeter);
-		body.CreateFixture(new FixtureDef { shape = shape, density = density, friction = friction, restitution = restitution });
+		body.CreateFixture(new FixtureDef { shape = shape, density = density, friction = friction, restitution = restitution, userData = carries ? null : PassThrough });
 		return body;
 	}
 

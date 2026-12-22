@@ -46,18 +46,22 @@ public sealed class LiteContainerLoot : GlobalItem
 internal sealed class LiteSpellLootRule(int itemType) : IItemDropRule
 {
 	public List<IItemDropRuleChainAttempt> ChainedRules { get; } = new();
+	private int ContainerItemType(DropAttemptInfo info) => info.item > 0 && info.item < ItemLoader.ItemCount ? info.item : itemType;
 	internal static LiteAcquisitionSource ResolveContainerSource(int itemType, int tier, Player player = null) => LiteAcquisition.Match(
 		ItemID.Sets.BossBag[itemType] ? "boss" : "crate", player?.Center ?? Vector2.Zero, itemType: itemType, player: player, tier: tier);
 	public bool CanDrop(DropAttemptInfo info) => NoitaRuntime.Available && info.player != null &&
-		ResolveContainerSource(itemType, Progression.Tier(), info.player) != null;
+		(info.IsInSimulation || Main.netMode != NetmodeID.Server && info.player.whoAmI == Main.myPlayer) &&
+		ResolveContainerSource(ContainerItemType(info), Progression.Tier(), info.player) != null;
 	public ItemDropAttemptResult TryDroppingItem(DropAttemptInfo info)
 	{
 		int tier = Progression.Tier();
+		int containerType = ContainerItemType(info);
 		if (!NoitaRuntime.Available || info.player == null ||
-			ResolveContainerSource(itemType, tier, info.player) is not { } source)
+			ResolveContainerSource(containerType, tier, info.player) is not { } source)
 			return new() { State = ItemDropAttemptResultState.DoesntFillConditions };
 		if (!info.IsInSimulation && (Main.netMode == NetmodeID.Server || info.player.whoAmI != Main.myPlayer))
 			return new() { State = ItemDropAttemptResultState.DoesntFillConditions };
+		info.item = containerType;
 		bool any = false;
 		foreach (Item reward in LiteAcquisition.Rewards(source, info.player.Center, info.rng, wand: true, tier: tier, clientProcedural: true)) {
 			if (!info.IsInSimulation) Ledger.ContainerDrop(source.Id, info, reward);

@@ -286,8 +286,22 @@ public static class BodyDamage
 	internal static void PushProjectile(NoitaEntity e, Vector2 atWorld, Vector2 velocity, float coeff, float mass) =>
 		PushEntity(e, atWorld, velocity, coeff, mass, accumulate: true);
 
+	/// <summary>
+	/// Native ExplosionSystem throws only dynamic bodies whose grid cells were struck by blast rays; primitive/fixtureless
+	/// PhysicsCreature bodies (such as Kolmi, Forgotten, Meat Boss, Limbs Boss) have no grid cells and take zero blast throw.
+	/// </summary>
+	internal static bool CanBlastThrow(Body body)
+	{
+		if (body == null) return false;
+		if (OwnerOf(body) is not { } owner) return true;
+		if (owner.First<FallingGround>() != null || Shapes(owner, body).Any()) return true;
+		return owner is not NpcProxy and not PlayerProxy;
+	}
+
 	private static void PushEntity(NoitaEntity e, Vector2 atWorld, Vector2 velocity, float coeff, float mass, bool accumulate)
 	{
+		if (e is NpcProxy or PlayerProxy)
+			return;
 		if ((BodyRig.Of(e)?.Root ?? e.First<PhysicsBodyBehaviour>()?.Body ?? OwnerBodies.Current?.Target(e)?.Body) is { } body && body.Type() == BodyType.Dynamic)
 			Push(body, atWorld, velocity, coeff, mass, accumulate);
 	}

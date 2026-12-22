@@ -158,6 +158,7 @@ public sealed class NoitaEffectsPlayer : ModPlayer
 			RecordDamageFlash(info.Damage, kind);
 		if (HasLocalFlash && info.Damage > 0)
 			NativeAudioSystem.ObserveMusicDamage(Player, Damage.OwnerOf(Damage.HurtSource)?.whoAmI ?? info.DamageSource.SourcePlayerIndex);
+		TerrariaProjectileBridge.EvaluateMeleeThorns(Player, info, Damage.HurtSource);
 	}
 
 	internal bool ReplacesHurtText(Player.HurtInfo info) => _replacedHurtText && ReferenceEquals(info.DamageSource, _flashHurtSource);
@@ -689,6 +690,15 @@ public sealed class NoitaEffectsNPC : GlobalNPC
 		}
 		if (teleport is { } rule)
 			_teleportRules[effect] = rule;
+	}
+
+	internal bool ForgetEffect(string effect)
+	{
+		if (string.IsNullOrEmpty(effect))
+			return false;
+		_teleportRules.Remove(effect);
+		_teleports.Remove(effect);
+		return _until.Remove(effect);
 	}
 
 	internal void PublishInvisibleHolder() => _invisibleHolderFrame = Main.GameUpdateCount;

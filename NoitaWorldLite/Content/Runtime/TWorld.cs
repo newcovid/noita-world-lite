@@ -473,7 +473,8 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 
 	protected override void OnDying(NoitaEntity entity)
 	{
-		if (entity is ProjectileProxy shot && shot.Projectile.active) shot.Projectile.Kill();
+		if (entity is ProjectileProxy shot && shot.Projectile.active)
+			TerrariaProjectileBridge.TryKill(shot.Projectile);
 		// The native pass marks the creature for removal. Its ordinary teardown runs without a DamageModel death message.
 		if (entity is CreatureProxy { Retired: false, Npc: { active: true, life: > 0 } native } && IsMarkedForRemoval(entity)) {
 			native.life = 0;
@@ -523,16 +524,33 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 				proxy.DeadCleaned = false;
 		}
 		InvalidateHostActorRegistration();
+		bool needsProxies = TerrariaProjectileBridge.NeedsHostProjectileProxies(this);
 		if (_projectiles.Count > 0) {
 			_projectileSyncScratch.Clear();
 			foreach (var kv in _projectiles) _projectileSyncScratch.Add(kv);
 			for (int i = 0; i < _projectileSyncScratch.Count; i++) {
 				var (id, shot) = _projectileSyncScratch[i];
-				if (shot.Alive && shot.Projectile.active && shot.Projectile.identity == shot.Identity) continue;
+				if (needsProxies && shot.Alive && shot.Projectile.active && shot.Projectile.whoAmI == id &&
+					shot.Projectile.identity == shot.Identity && TerrariaProjectileFilter.IsNativeCombatProjectile(shot.Projectile)) {
+					shot.SyncFromHost(this);
+					continue;
+				}
 				Unload(shot);
 				_projectiles.Remove(id);
 			}
 			_projectileSyncScratch.Clear();
+		}
+		if (needsProxies) {
+			foreach (Projectile shot in Main.ActiveProjectiles) {
+				if (_projectiles.ContainsKey(shot.whoAmI) || !TerrariaProjectileFilter.IsNativeCombatProjectile(shot))
+					continue;
+				NoitaEntity shooter = shot.friendly && !shot.hostile && shot.owner is >= 0 and < Main.maxPlayers && Main.player[shot.owner].active
+					? PlayerEntity(Main.player[shot.owner])
+					: null;
+				var proxy = Register(new ProjectileProxy(shot, shooter));
+				proxy.SyncFromHost(this);
+				_projectiles[shot.whoAmI] = proxy;
+			}
 		}
 	}
 

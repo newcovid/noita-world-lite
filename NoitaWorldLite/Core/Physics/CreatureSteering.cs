@@ -18,9 +18,14 @@ public static class CreatureSteering
 		// of distance; gravity compensation and velocity damping precede the force limit.
 		float px = PhysicsWorld.PxPerMeter;
 		Vector2 centre = PhysicsWorld.NativeFloatPosition(body.GetWorldCenterPrecise());
+		Vector2 centrePx = PhysicsWorld.PixelsFromNativeFloat(centre);
+		Vector2 targetNat = PhysicsWorld.NativeFloatPosition(target);
+		Vector2 targetPx = PhysicsWorld.PixelsFromNativeFloat(targetNat);
+		Vector2 linearVel = body.GetLinearVelocity();
 		bool boundary = ai.B("keep_inside_world", true) && available != null &&
-			NeedsBoundaryBrake(PhysicsWorld.PixelsFromNativeFloat(centre), body.GetLinearVelocity(), available);
-		Vector2 delta = boundary || holdPosition ? Vector2.Zero : PhysicsWorld.NativeFloatPosition(target) - centre;
+			NeedsBoundaryBrake(centrePx, linearVel, available) &&
+			!CanRecoverTowardAvailableTarget(centrePx, targetPx, linearVel, available);
+		Vector2 delta = boundary || holdPosition ? Vector2.Zero : targetNat - centre;
 		Vector2 direction = delta.LengthSquared() > 0 ? Vector2.Normalize(delta) : Vector2.Zero;
 		// The native pass adds the swimming compensation separately, outside the thrust limit. The native pass is -1:
 		// cancel velocity plus gravity, scaled by the combined body mass.
@@ -55,6 +60,21 @@ public static class CreatureSteering
 		// The native pass checks five Noita pixels ahead, with float-to-int truncation.
 		Vector2 ahead = centre + (velocity.LengthSquared() > 0 ? Vector2.Normalize(velocity) * 5 : Vector2.Zero);
 		return !available((int)ahead.X, (int)ahead.Y);
+	}
+
+	/// <summary>
+	/// In a finite host world, once a body has crossed outside <paramref name="available"/> (or is skimming the border) while
+	/// its <paramref name="target"/> lies inside <paramref name="available"/>, suppressing thrust would lock it outside forever.
+	/// Allow inward thrust whenever already out-of-bounds or steering opposite an outward velocity.
+	/// </summary>
+	public static bool CanRecoverTowardAvailableTarget(Vector2 centre, Vector2 target, Vector2 velocity, Func<int, int, bool> available)
+	{
+		if (available == null || !available((int)target.X, (int)target.Y))
+			return false;
+		if (!available((int)centre.X, (int)centre.Y))
+			return true;
+		Vector2 inward = target - centre;
+		return inward.LengthSquared() > 0f && Vector2.Dot(inward, velocity) < 0f;
 	}
 
 	/// <summary>The native LimbBoss state numbers; move targets and phase timing are written by its Lua script.</summary>

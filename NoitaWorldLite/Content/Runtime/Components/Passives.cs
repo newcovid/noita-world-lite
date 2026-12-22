@@ -276,7 +276,58 @@ public sealed class PassivePlayer : ModPlayer
 public sealed class EnergyShieldBehaviour() : NoitaComponent("EnergyShieldComponent"), IOrdered
 {
 	public int Order => 80;
+	private static readonly HashSet<EnergyShieldBehaviour> ActiveShields = new();
+	private static readonly List<EnergyShieldBehaviour> PruneScratch = new();
 	private Vector2? _previousReflectionCentre;
+
+	public override void OnAdded()
+	{
+		base.OnAdded();
+		if (Enabled) {
+			lock (ActiveShields) ActiveShields.Add(this);
+		}
+	}
+
+	protected override void OnEnabledChanged(bool enabled)
+	{
+		lock (ActiveShields) {
+			if (enabled) ActiveShields.Add(this);
+			else ActiveShields.Remove(this);
+		}
+	}
+
+	public override void OnEntityDeath()
+	{
+		lock (ActiveShields) ActiveShields.Remove(this);
+	}
+
+	public override void OnUnloaded()
+	{
+		lock (ActiveShields) ActiveShields.Remove(this);
+	}
+
+	internal static bool HasActiveShield(EntityWorld world)
+	{
+		if (world == null) return false;
+		lock (ActiveShields) {
+			if (ActiveShields.Count == 0) return false;
+			bool found = false;
+			PruneScratch.Clear();
+			foreach (var shield in ActiveShields) {
+				if (shield.Entity is not { Alive: true } || !shield.Enabled) {
+					PruneScratch.Add(shield);
+					continue;
+				}
+				if (shield.World == world)
+					found = true;
+			}
+			for (int i = 0; i < PruneScratch.Count; i++)
+				ActiveShields.Remove(PruneScratch[i]);
+			PruneScratch.Clear();
+			return found;
+		}
+	}
+
 	private bool IsOrdinaryDroneShield => Entity.HasTag("energy_shield") &&
 		Entity.Parent is PhysicsCreatureProxy { FilePath: "data/entities/animals/drone_physics.xml" };
 	private bool IsDetachedProjectileShield => Entity is not NpcProxy && Entity.Parent == null &&
@@ -309,31 +360,6 @@ public sealed class EnergyShieldBehaviour() : NoitaComponent("EnergyShieldCompon
 		if ((nativeKolmiShield || droneShield && NativeAudioSystem.CanPublish) && previousEnergy < F("energy_required_to_shield", 0.2f) &&
 			energy >= F("energy_required_to_shield", 0.2f))
 			w.PlayEntitySound(Entity, "activate");
-		Vector2 c = NoitaScale.ToWorld(Entity);
-		float r = F("radius", 16) * NoitaScale.Px;
-		float sector = F("sector_degrees", 360);
-		Vector2 facing = Facing();
-		bool guardsEnemy = Entity.Root is NpcProxy { Npc.friendly: false };
-		double units = Entity.Root.Host is global::NoitaWorld.Content.Creatures.PhysicsCreature creature ? creature.Health.Units : Balance.NoitaDamageUnit;
-		foreach (Projectile p in Main.ActiveProjectiles) {
-			if (!(guardsEnemy ? p.friendly : p.hostile) || p.damage <= 0 || !Explosion.Overlaps(p.Hitbox, c, r))
-				continue;
-			if (sector < 360 && facing != Vector2.Zero) {
-				Vector2 d = p.Center - c;
-				if (d != Vector2.Zero && MathHelper.ToDegrees(MathF.Acos(Math.Clamp(Vector2.Dot(Vector2.Normalize(d), facing), -1, 1))) > sector / 2)
-					continue;
-			}
-			if (energy < F("energy_required_to_shield", 0.2f))
-				break;
-			energy -= (float)(p.damage / units) * F("damage_multiplier", 1.5f);
-			p.Kill();
-			PresentInterception();
-			for (int i = 0; i < 40; i++) {
-				float a = Main.rand.NextFloat(MathHelper.TwoPi);
-				w.Particles.Emit(c + new Vector2(MathF.Cos(a), MathF.Sin(a)) * r, new Vector2(MathF.Cos(a), MathF.Sin(a)) * 0.6f,
-					new Color(255, 120, 255), Main.rand.Next(12, 30), 0, glow: true);
-			}
-		}
 		if (droneShield || spellShield || kolmiWeak) {
 			Set("energy", kolmiWeak ? Math.Max(0f, energy) : energy);
 			if (spellShield)
@@ -341,6 +367,36 @@ public sealed class EnergyShieldBehaviour() : NoitaComponent("EnergyShieldCompon
 			else
 				w.DeferInstalledShieldReflection(this);
 			return;
+		}
+		Vector2 c = NoitaScale.ToWorld(Entity);
+		float r = F("radius", 16) * NoitaScale.Px;
+		float sector = F("sector_degrees", 360);
+		Vector2 facing = Facing();
+		bool guardsEnemy = Entity.Root is NpcProxy { Npc.friendly: false };
+		double units = Entity.Root.Host is global::NoitaWorld.Content.Creatures.PhysicsCreature creature ? creature.Health.Units : Balance.NoitaDamageUnit;
+		if (Authority.Write()) {
+			foreach (Projectile p in Main.ActiveProjectiles) {
+				if (!TerrariaProjectileFilter.CanDeflectOrEat(p) ||
+					!TerrariaProjectileRules.ShouldDeflect(p.friendly, p.hostile, guardsEnemy) ||
+					!Explosion.Overlaps(p.Hitbox, c, r))
+					continue;
+				if (sector < 360 && facing != Vector2.Zero) {
+					Vector2 d = p.Center - c;
+					if (d != Vector2.Zero && MathHelper.ToDegrees(MathF.Acos(Math.Clamp(Vector2.Dot(Vector2.Normalize(d), facing), -1, 1))) > sector / 2)
+						continue;
+				}
+				if (energy < F("energy_required_to_shield", 0.2f))
+					break;
+				if (!TerrariaProjectileBridge.TryKill(p))
+					continue;
+				energy -= (float)(p.damage / units) * F("damage_multiplier", 1.5f);
+				PresentInterception();
+				for (int i = 0; i < 40; i++) {
+					float a = Main.rand.NextFloat(MathHelper.TwoPi);
+					w.Particles.Emit(c + new Vector2(MathF.Cos(a), MathF.Sin(a)) * r, new Vector2(MathF.Cos(a), MathF.Sin(a)) * 0.6f,
+						new Color(255, 120, 255), Main.rand.Next(12, 30), 0, glow: true);
+				}
+			}
 		}
 		var slots = w.ProjectileSlots;
 		for (int i = 0; i < slots.Count; i++) {
@@ -434,44 +490,91 @@ public sealed class EnergyShieldBehaviour() : NoitaComponent("EnergyShieldCompon
 	private float ReflectNativeShots(TWorld world, Vector2 centre, Vector2 previous, float radius, float energy, float threshold, bool perkShield,
 		bool kolmiWeak = false)
 	{
+		if (!Authority.Write())
+			return energy;
 		// The native pass samples the moving ring after projectile motion and charges the authored damage field.
 		float squared = radius * radius;
 		// Detached spell shields start the native ancestor check with the default herd.
 		bool spellShield = IsDetachedProjectileShield;
 		int herd = spellShield ? -1 : world.HerdRelations?.IdOf(CreatureAllegiance.Herd(Entity.Root)) ?? -1;
-		bool guardsEnemy = kolmiWeak && Entity.Root is NpcProxy { Npc.friendly: false };
+		bool guardsEnemy = (kolmiWeak || !spellShield) && Entity.Root is NpcProxy { Npc.friendly: false };
+		int shieldTeam = guardsEnemy ? TerrariaProjectileRules.TeamEnemy : TerrariaProjectileRules.TeamPlayer;
+		double units = Entity.Root.Host is global::NoitaWorld.Content.Creatures.PhysicsCreature creature ? creature.Health.Units : Balance.NoitaDamageUnit;
 		float sector = kolmiWeak ? F("sector_degrees", 360) : 360;
 		Vector2 facing = sector < 360 ? Facing() : Vector2.Zero;
+		Vector2 worldCentre = NoitaScale.ToWorld(centre.X, centre.Y);
+		float worldRadius = radius * NoitaScale.Px;
 		foreach (var shot in world.Live.ToArray()) {
-			if (!shot.Alive || shot.First<ProjectileBehaviour>() is not { } projectile || shot.First<VelocityBehaviour>() is not { } velocity ||
-				projectile.I("mShooterHerdId", -1) == herd || projectile.OF("damage_by_type", "healing") < 0 ||
-				kolmiWeak && (shot.Root == Entity.Root || (projectile.Shooter is PlayerProxy) != guardsEnemy))
+			if (!shot.Alive)
 				continue;
-			Vector2 at = new(shot.X, shot.Y), offset = at - centre;
-			Vector2 prior = at - velocity.Velocity * NoitaScale.Dt - previous;
-			if (!InstalledShieldRules.CrossesIntoRing(squared, offset.LengthSquared(), prior.LengthSquared(), offset == Vector2.Zero))
-				continue;
-			Vector2 radial = Vector2.Normalize(offset);
-			if (facing != Vector2.Zero && MathHelper.ToDegrees(MathF.Acos(Math.Clamp(Vector2.Dot(radial, facing), -1, 1))) > sector / 2)
-				continue;
-			velocity.Velocity = Vector2.Reflect(velocity.Velocity, Rotate(radial, Main.rand.NextFloat(-.04f, .04f)));
-			shot.X = centre.X + radial.X * radius;
-			shot.Y = centre.Y + radial.Y * radius;
-			foreach (var emitter in Entity.ComponentsOf("ParticleEmitterComponent", includeDisabled: true, tag: "shield_hit").OfType<ParticleEmitterBehaviour>())
-				emitter.EmitCosmeticBurst();
-			if (perkShield) EmitPerkSparks(world, at, velocity.Velocity);
-			else OwnerCastReconciliation.HandOverReflectedShot(shot);
-			energy = InstalledShieldRules.ConsumeAuthoredDamage(energy, F("damage_multiplier", 1.5f), projectile.F("damage"));
-			if (perkShield || NativeAudioSystem.CanPublish) {
-				string cue = energy < threshold ? "deactivate" : "block";
-				if (spellShield)
-					PlayInstalledImpact(cue);
-				else
-					world.PlayEntitySound(Entity, cue);
+			if (shot.First<ProjectileBehaviour>() is { } projectile && shot.First<VelocityBehaviour>() is { } velocity) {
+				if (projectile.I("mShooterHerdId", -1) == herd || projectile.OF("damage_by_type", "healing") < 0 ||
+					kolmiWeak && (shot.Root == Entity.Root || (projectile.Shooter is PlayerProxy) != guardsEnemy))
+					continue;
+				Vector2 at = new(shot.X, shot.Y), offset = at - centre;
+				Vector2 prior = at - velocity.Velocity * NoitaScale.Dt - previous;
+				if (!InstalledShieldRules.CrossesIntoRing(squared, offset.LengthSquared(), prior.LengthSquared(), offset == Vector2.Zero))
+					continue;
+				Vector2 radial = Vector2.Normalize(offset);
+				if (facing != Vector2.Zero && MathHelper.ToDegrees(MathF.Acos(Math.Clamp(Vector2.Dot(radial, facing), -1, 1))) > sector / 2)
+					continue;
+				velocity.Velocity = Vector2.Reflect(velocity.Velocity, Rotate(radial, Main.rand.NextFloat(-.04f, .04f)));
+				shot.X = centre.X + radial.X * radius;
+				shot.Y = centre.Y + radial.Y * radius;
+				foreach (var emitter in Entity.ComponentsOf("ParticleEmitterComponent", includeDisabled: true, tag: "shield_hit").OfType<ParticleEmitterBehaviour>())
+					emitter.EmitCosmeticBurst();
+				if (perkShield) EmitPerkSparks(world, at, velocity.Velocity);
+				else OwnerCastReconciliation.HandOverReflectedShot(shot);
+				energy = InstalledShieldRules.ConsumeAuthoredDamage(energy, F("damage_multiplier", 1.5f), projectile.F("damage"));
+				PlayShieldImpactSound(world, energy, threshold, perkShield, spellShield);
+				if (energy < threshold) break;
 			}
-			if (energy < threshold) break;
+			else if (shot is ProjectileProxy hostProxy) {
+				Projectile p = hostProxy.Projectile;
+				if (!TerrariaProjectileState.CanReflect(p, shieldTeam) ||
+					!TerrariaProjectileRules.ShouldDeflect(p.friendly, p.hostile, guardsEnemy) ||
+					hostProxy.First("ProjectileComponent")?.I("mShooterHerdId", -1) == herd ||
+					kolmiWeak && shot.Root == Entity.Root)
+					continue;
+				Vector2 at = new(shot.X, shot.Y), offset = at - centre;
+				Vector2 prior = at - (p.velocity / NoitaScale.Px) - previous;
+				bool crosses = InstalledShieldRules.CrossesIntoRing(squared, offset.LengthSquared(), prior.LengthSquared(), offset == Vector2.Zero);
+				bool overlaps = Explosion.Overlaps(p.Hitbox, worldCentre, worldRadius);
+				if (!crosses && !overlaps)
+					continue;
+				Vector2 radial = offset != Vector2.Zero
+					? Vector2.Normalize(offset)
+					: (p.velocity != Vector2.Zero ? Vector2.Normalize(-p.velocity) : Vector2.UnitX);
+				if (facing != Vector2.Zero && MathHelper.ToDegrees(MathF.Acos(Math.Clamp(Vector2.Dot(radial, facing), -1, 1))) > sector / 2)
+					continue;
+				int rawDamage = p.damage;
+				float jitter = Main.rand.NextFloat(-.04f, .04f);
+				if (!TerrariaProjectileBridge.TryReflect(p, (Entity.Root as PlayerProxy)?.Player, worldCentre, jitter, shieldTeam))
+					continue;
+				Vector2 exitNoita = centre + radial * radius;
+				TerrariaProjectileBridge.TrySetPosition(p, exitNoita.X, exitNoita.Y);
+				hostProxy.SyncFromHost(world);
+				foreach (var emitter in Entity.ComponentsOf("ParticleEmitterComponent", includeDisabled: true, tag: "shield_hit").OfType<ParticleEmitterBehaviour>())
+					emitter.EmitCosmeticBurst();
+				if (perkShield)
+					EmitPerkSparks(world, at, NoitaScale.FromWorld(p.velocity) * NoitaScale.TicksPerSecondF);
+				energy = InstalledShieldRules.ConsumeAuthoredDamage(energy, F("damage_multiplier", 1.5f), (float)(rawDamage / units));
+				PlayShieldImpactSound(world, energy, threshold, perkShield, spellShield);
+				if (energy < threshold) break;
+			}
 		}
 		return energy;
+	}
+
+	private void PlayShieldImpactSound(TWorld world, float energy, float threshold, bool perkShield, bool spellShield)
+	{
+		if (!perkShield && !NativeAudioSystem.CanPublish)
+			return;
+		string cue = energy < threshold ? "deactivate" : "block";
+		if (spellShield)
+			PlayInstalledImpact(cue);
+		else
+			world.PlayEntitySound(Entity, cue);
 	}
 
 	private void PlayInstalledImpact(string cue)

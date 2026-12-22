@@ -239,11 +239,13 @@ public static class Damage
 				float playerDamage = healing ? -Math.Abs(terrariaDamage) * pp.Multiplier("healing")
 					: Progression.ToPlayer(terrariaDamage, ScaleOf(source), damageType, projectile, scaled) * HostileOf(source) * pp.Multiplier(projectile, damageType, Current);
 				if (playerDamage > 0) playerDamage *= BannerDefense(pp.Player, source);
+				bool meleeBlow = !healing && projectile == null && NewGamePlusRules.TypeName(damageType) == "melee";
 				HitPlayerWithBlow(pp.Player, Math.Abs(playerDamage), owner, knockbackDir, playerDamage < 0,
 					source != null ? Current : null, () => DeathMessages.For(pp.Player, TypeOf(projectile, damageType), owner, source, cause),
 					source: source, flashKind: DamageFlashPulse.KindOf(damageType),
 					nativeHurtCue: IsMeleeBite(projectile, Current) ? "player/damage/melee" : PlayerHurtCue(damageType, HasProjectileHurtCue(projectile)),
-					wardType: !healing && terrariaDamage > 0 ? TypeOf(projectile, damageType) : null);
+					wardType: !healing && terrariaDamage > 0 ? TypeOf(projectile, damageType) : null,
+					melee: meleeBlow);
 				break;
 			default:
 				target.First<MortalBehaviour>()?.TakeDamage((healing ? Math.Abs(terrariaDamage) : terrariaDamage) / Balance.NoitaDamageUnit,
@@ -732,7 +734,7 @@ public static class Damage
 
 	internal static void HitPlayerWithBlow(Player p, float damage, Player owner, Vector2 dir, bool healing, Blow? selfBlow,
 		Func<PlayerDeathReason> death = null, NoitaEntity source = null, DamageFlashKind flashKind = DamageFlashKind.Ordinary,
-		string nativeHurtCue = null, string wardType = null, SelfExplosionFeedback? feedback = null)
+		string nativeHurtCue = null, string wardType = null, SelfExplosionFeedback? feedback = null, bool melee = false)
 	{
 		if (!Authority.Write() || !p.active || p.dead || PlayerCessation.IsAbsent(p))
 			return;
@@ -746,6 +748,7 @@ public static class Damage
 		}
 		int before = p.statLife;
 		double dealt;
+		using var meleeScope = melee ? TerrariaProjectileBridge.EnterMeleeBlow() : null;
 		if (Main.netMode == NetmodeID.Server) {
 			int amount = (int)Math.Clamp(Math.Round(healing ? Math.Abs(damage) : damage), healing ? 0 : 1, int.MaxValue);
 			dealt = AsNoita(() => NetworkDamage.Apply(p, Reason(p, damage, healing, death), amount,

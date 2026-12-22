@@ -348,6 +348,39 @@ public static class NoitaDifficultyRules
 		return new(maxNoitaHp, displayLife, defense, interval);
 	}
 
+	/// <summary>
+	/// Ordinary-world Classic Terraria boss baseline used when difficulty balance scaling is disabled, keeping bosses at
+	/// their debut Terraria HP and host weapon defense (e.g. High Alchemist 10,500 HP) rather than unscaled raw Noita HP.
+	/// </summary>
+	public static CalibratedEnemyProfile CalibrateClassicBoss(
+		string fileOrId,
+		double rawNoitaHp = 40.0,
+		double activatedNoitaHp = 0.0,
+		bool skyApparition = false)
+	{
+		CombatStage debut = TryGetBossCurve(fileOrId, out var boss, skyApparition) ? boss.DebutStage : CombatStage.PreBoss;
+		return CalibrateBoss(NoitaDifficultyMode.Normal, debut, biome: null, depth: -1f, fileOrId, rawNoitaHp, activatedNoitaHp, skyApparition);
+	}
+
+	/// <summary>
+	/// Resolves <c>NPC.lifeMax</c> during <c>SetDefaults</c> so Bestiary, ContentSamples, helper-mod browsers, and external
+	/// <c>OnSpawn</c> hooks observe Terraria-calibrated boss HP immediately rather than raw Noita XML HP.
+	/// </summary>
+	public static int DefaultCatalogLifeMax(
+		string file,
+		float rawNoitaHp,
+		bool boss,
+		bool inWorld,
+		bool balanceAdjustment,
+		NoitaDifficultyMode mode,
+		bool nativeWorld = false)
+	{
+		int rawLife = Math.Max(1, (int)Math.Min(int.MaxValue, rawNoitaHp * (float)DisplayUnits));
+		if (!nativeWorld && boss && TryGetBossCurve(file, out var curve))
+			return inWorld && balanceAdjustment ? curve.BaseHp(mode) : curve.ClassicHp;
+		return rawLife;
+	}
+
 	public static float NormalizedDepth(float worldY, float surfaceY, float underworldY) =>
 		Math.Clamp((worldY - surfaceY) / Math.Max(1f, underworldY - surfaceY), 0f, 1f);
 
