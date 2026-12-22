@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace NoitaWorld.Core.Entities;
 
@@ -16,6 +17,7 @@ internal sealed class ComponentSlots : IReadOnlyList<NoitaComponent>
 	internal long ReuseRevision { get; private set; }
 	public int Count => _slots.Count;
 	public NoitaComponent this[int index] => _slots[index];
+	internal ReadOnlySpan<NoitaComponent> AsSpan() => CollectionsMarshal.AsSpan(_slots);
 	public List<NoitaComponent>.Enumerator GetEnumerator() => _slots.GetEnumerator();
 	IEnumerator<NoitaComponent> IEnumerable<NoitaComponent>.GetEnumerator() => _slots.GetEnumerator();
 	IEnumerator IEnumerable.GetEnumerator() => _slots.GetEnumerator();

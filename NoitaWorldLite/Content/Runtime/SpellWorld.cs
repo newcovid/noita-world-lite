@@ -641,6 +641,13 @@ public abstract partial class SpellWorld : EntityWorld
 		_phaseRetireAndPruneTicks, _phasePostBatchTicks;
 	private static readonly double ProfileTicksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	private static void AddProfileTicks(NoitaComponent component, long ticks)
+	{
+		int slot = EnsureProfileSlot(component);
+		_profileTicks[slot] += ticks;
+	}
+
 	private static int EnsureProfileSlot(NoitaComponent component)
 	{
 		int slot = component.ProfileSlot;
@@ -814,7 +821,7 @@ public abstract partial class SpellWorld : EntityWorld
 		}
 		if (profile && skippedSample != null) {
 			long net = (System.Diagnostics.Stopwatch.GetTimestamp() - skipStart) - expiredUpdateTicks;
-			if (net > 0) _profileTicks[EnsureProfileSlot(skippedSample)] += net;
+			if (net > 0) AddProfileTicks(skippedSample, net);
 		}
 		if (!_pruneLifetimes) return;
 		_lifetimes.RemoveAll(lifetime => !IsRegistered(lifetime));
@@ -1105,11 +1112,11 @@ public abstract partial class SpellWorld : EntityWorld
 				long cpuTotal = homingTotal + velTotal + sineTotal;
 				if (wallTicks > 0 && cpuTotal > 0) {
 					if (homingSample != null && homingTotal > 0)
-						_profileTicks[EnsureProfileSlot(homingSample)] += (long)(wallTicks * ((double)homingTotal / cpuTotal));
+						AddProfileTicks(homingSample, (long)(wallTicks * ((double)homingTotal / cpuTotal)));
 					if (velSample != null && velTotal > 0)
-						_profileTicks[EnsureProfileSlot(velSample)] += (long)(wallTicks * ((double)velTotal / cpuTotal));
+						AddProfileTicks(velSample, (long)(wallTicks * ((double)velTotal / cpuTotal)));
 					if (sineSample != null && sineTotal > 0)
-						_profileTicks[EnsureProfileSlot(sineSample)] += (long)(wallTicks * ((double)sineTotal / cpuTotal));
+						AddProfileTicks(sineSample, (long)(wallTicks * ((double)sineTotal / cpuTotal)));
 				}
 			}
 		}
@@ -1350,7 +1357,7 @@ public abstract partial class SpellWorld : EntityWorld
 					for (int i = 0; i < initialCount; i++) {
 						if (ProjectileSlots[i] is ProjectileBehaviour p) { sample = p; break; }
 					}
-					if (sample != null && dt > 0) _profileTicks[EnsureProfileSlot(sample)] += dt;
+					if (sample != null && dt > 0) AddProfileTicks(sample, dt);
 				}
 			}
 
@@ -1535,7 +1542,7 @@ public abstract partial class SpellWorld : EntityWorld
 			if (profile) {
 				long dt = System.Diagnostics.Stopwatch.GetTimestamp() - tLua0;
 				NoitaComponent sample = _projectileScripts[0].Script;
-				if (dt > 0) _profileTicks[EnsureProfileSlot(sample)] += dt;
+				if (dt > 0) AddProfileTicks(sample, dt);
 			}
 			for (int g = 0; g < groupCount; g++) {
 				var (start, len) = _projectileScriptGroups[g];
@@ -1609,16 +1616,16 @@ public abstract partial class SpellWorld : EntityWorld
 				slots.Count >= 128) {
 				if (Profile) {
 					long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-					ParticleEmitterBehaviour.UpdateParticleEmitterSlotsParallel(this, slots, slots.Count, _updateComponentCached);
-					long dt = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+					ParticleEmitterBehaviour.UpdateParticleEmitterSlotsParallel(this, slots, slots.Count, _updateComponentCached, out long serialFallbackTicks, measureSerialFallback: true);
+					long dt = System.Diagnostics.Stopwatch.GetTimestamp() - t0 - serialFallbackTicks;
 					NoitaComponent sample = null;
 					for (int i = 0; i < slots.Count; i++) {
 						if (slots[i] is ParticleEmitterBehaviour pe) { sample = pe; break; }
 					}
-					if (sample != null && dt > 0) _profileTicks[EnsureProfileSlot(sample)] += dt;
+					if (sample != null && dt > 0) AddProfileTicks(sample, dt);
 				}
 				else {
-					ParticleEmitterBehaviour.UpdateParticleEmitterSlotsParallel(this, slots, slots.Count, _updateComponentCached);
+					ParticleEmitterBehaviour.UpdateParticleEmitterSlotsParallel(this, slots, slots.Count, _updateComponentCached, out _);
 				}
 				return;
 			}
@@ -1662,7 +1669,7 @@ public abstract partial class SpellWorld : EntityWorld
 						if (allowFast) satMask = Particles.GetAuthoredSaturatedPoolMask(cells);
 						if (profile) {
 							long dt = System.Diagnostics.Stopwatch.GetTimestamp() - fb0;
-							_profileTicks[EnsureProfileSlot(pe)] += dt;
+							AddProfileTicks(pe, dt);
 							fallbackTicks += dt;
 						}
 						continue;
@@ -1687,17 +1694,23 @@ public abstract partial class SpellWorld : EntityWorld
 			}
 			if (profile && fastSample != null) {
 				long net = (System.Diagnostics.Stopwatch.GetTimestamp() - fastStart) - fallbackTicks;
-				if (net > 0) _profileTicks[EnsureProfileSlot(fastSample)] += net;
+				if (net > 0) AddProfileTicks(fastSample, net);
 			}
 			return;
 		}
 		for (int i = 0; i < slots.Count; i++) {
-			if (slots[i] is not { } emitter || emitter.Entity is not { } emitterOwner || !CanUpdateSlottedComponent(emitterOwner))
+			if (slots[i] is not { } emitter)
 				continue;
-			if (emitter.Enabled) {
-				UpdatedEntity = emitterOwner;
-				UpdateComponent(emitter, emitterOwner);
+			if (!emitter.Enabled) {
+				if (retireOwners && _markedForRemoval.Count != 0 && emitter.Entity is { } deadOwner &&
+					IsMarkedForRemoval(deadOwner) && CanUpdateSlottedComponent(deadOwner))
+					_componentPassRetirements.Add(deadOwner);
+				continue;
 			}
+			if (emitter.Entity is not { } emitterOwner || !CanUpdateSlottedComponent(emitterOwner))
+				continue;
+			UpdatedEntity = emitterOwner;
+			UpdateComponent(emitter, emitterOwner);
 			if (retireOwners && _markedForRemoval.Count != 0 && IsMarkedForRemoval(emitterOwner)) _componentPassRetirements.Add(emitterOwner);
 		}
 	}
@@ -1744,7 +1757,7 @@ public abstract partial class SpellWorld : EntityWorld
 		if (Profile) {
 			long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
 			SafeCallUpdate(component);
-			_profileTicks[EnsureProfileSlot(component)] += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+			AddProfileTicks(component, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
 		}
 		else SafeCallUpdate(component);
 	}

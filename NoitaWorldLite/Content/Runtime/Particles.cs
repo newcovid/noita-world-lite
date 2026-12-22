@@ -296,58 +296,103 @@ public sealed class Particles
 		rem2 = Math.Max(0, max - _batchCacheOther2 - _haloCount);
 	}
 
+	internal readonly struct AuthoredStagedTemplate
+	{
+		private readonly float _lifeMin, _lifeMax, _gravity, _drag, _airForce, _airScale, _baseAlpha;
+		private readonly uint _baseColor;
+		private readonly ushort _textureMaterial, _flags, _glowWeight;
+		private readonly bool _fade, _hasSpecGlow;
+		private readonly GridParticleAppearance _appearance;
+		private readonly byte _cellType;
+
+		internal AuthoredStagedTemplate(EmitterSpec spec, bool keepBirthFrame)
+		{
+			float[] v = spec.Values;
+			_lifeMin = v[EmitterSpec.P.LifeMin];
+			_lifeMax = v[EmitterSpec.P.LifeMax];
+			_gravity = v[EmitterSpec.P.Gravity];
+			_drag = v[EmitterSpec.P.Drag];
+			_airForce = v[EmitterSpec.P.AirForce];
+			_airScale = v[EmitterSpec.P.AirScale];
+			_baseColor = spec.Color;
+			_textureMaterial = spec.TextureMaterial;
+			_appearance = spec.ParticleAppearance;
+			_cellType = spec.CellType;
+			_fade = (spec.Flags & EmitterSpec.P.Fade) != 0;
+			bool glow = (spec.Flags & EmitterSpec.P.Glow) != 0;
+			bool collide = (spec.Flags & EmitterSpec.P.NoCollide) == 0;
+			bool drawLong = (spec.Raster & ParticleShot.DrawLong) != 0;
+			bool drawOnGrid = (spec.Raster & ParticleShot.DrawOnGrid) != 0;
+			_flags = (ushort)(FlagNoitaAlpha | FlagNativeSlot |
+				(glow ? FlagGlow : 0) |
+				(_fade ? FlagFade : 0) |
+				(collide ? FlagCollide : 0) |
+				(drawLong ? FlagDrawLong : 0) |
+				(drawOnGrid ? FlagDrawOnGrid : 0) |
+				(keepBirthFrame ? FlagKeepBirthFrame : 0) |
+				(spec.CellType != 1 ? FlagBounces : 0));
+			_hasSpecGlow = spec.HasGlowWeight;
+			_glowWeight = _hasSpecGlow ? spec.GlowWeight : (_textureMaterial == 0 ? MaterialGlowWeightByColor(_baseColor) : (ushort)255);
+			_baseAlpha = new Color { PackedValue = _baseColor }.A / 255f;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		internal void Build(float noitaX, float noitaY, float velNoitaX, float velNoitaY, ref double particleRandom, out P particle)
+		{
+			var (life, _) = Core.Physics.BodyImpactSplash.RollAppearance(ref particleRandom, _lifeMin, _lifeMax);
+			uint color;
+			ushort glowWeight;
+			float alpha;
+			if (_textureMaterial != 0) {
+				color = Cells.MatterRenderer.CellColor(_textureMaterial, (int)noitaX, (int)noitaY);
+				glowWeight = _hasSpecGlow ? _glowWeight : MaterialGlowWeightByColor(color);
+				alpha = new Color { PackedValue = color }.A / 255f;
+			}
+			else {
+				color = _baseColor;
+				glowWeight = _glowWeight;
+				alpha = _baseAlpha;
+			}
+			Vector2 pos = new(noitaX * NoitaScale.Px + NoitaScale.Px * .5f, noitaY * NoitaScale.Px + NoitaScale.Px * .5f);
+			Vector2 vel = new(velNoitaX * (NoitaScale.Px * NoitaScale.Dt), velNoitaY * (NoitaScale.Px * NoitaScale.Dt));
+			float lifeTicks = NoitaScale.SecondsToTicks(life);
+			particle = new P {
+				StampIndex = -1,
+				Pos = pos, PrevPos = pos, Vel = vel, Color = new Color { PackedValue = color },
+				Life = lifeTicks, MaxLife = lifeTicks,
+				Gravity = _gravity, Drag = _drag, AirForce = _airForce, AirScale = _airScale, Flags = _flags,
+				GlowWeight = glowWeight,
+				Previous = pos, Appearance = _appearance, LastCell = pos, CellType = _cellType,
+				Alpha = alpha, AlphaSpeed = _fade ? -1f / (lifeTicks / NoitaScale.TicksPerSecondF) : 0f,
+				Pull = 0,
+			};
+		}
+	}
+
 	internal static void BuildAuthoredStagedParticle(EmitterSpec spec, float noitaX, float noitaY, float velNoitaX, float velNoitaY,
 		bool keepBirthFrame, ref double particleRandom, out P particle)
 	{
-		float[] v = spec.Values;
-		var (life, _) = Core.Physics.BodyImpactSplash.RollAppearance(ref particleRandom,
-			v[EmitterSpec.P.LifeMin], v[EmitterSpec.P.LifeMax]);
-		uint color = spec.TextureMaterial != 0
-			? Cells.MatterRenderer.CellColor(spec.TextureMaterial, (int)noitaX, (int)noitaY)
-			: spec.Color;
-		Vector2 rawPos = new(noitaX * NoitaScale.Px, noitaY * NoitaScale.Px);
-		Vector2 vel = new(velNoitaX * NoitaScale.Px * NoitaScale.Dt, velNoitaY * NoitaScale.Px * NoitaScale.Dt);
-		float lifeTicks = NoitaScale.SecondsToTicks(life);
-		Color c = new() { PackedValue = color };
-		Vector2 pos = rawPos + new Vector2(NoitaScale.Px * .5f);
-		bool glow = (spec.Flags & EmitterSpec.P.Glow) != 0;
-		bool fade = (spec.Flags & EmitterSpec.P.Fade) != 0;
-		bool collide = (spec.Flags & EmitterSpec.P.NoCollide) == 0;
-		bool drawLong = (spec.Raster & ParticleShot.DrawLong) != 0;
-		bool drawOnGrid = (spec.Raster & ParticleShot.DrawOnGrid) != 0;
-		ushort flags = (ushort)(FlagNoitaAlpha | FlagNativeSlot |
-			(glow ? FlagGlow : 0) |
-			(fade ? FlagFade : 0) |
-			(collide ? FlagCollide : 0) |
-			(drawLong ? FlagDrawLong : 0) |
-			(drawOnGrid ? FlagDrawOnGrid : 0) |
-			(keepBirthFrame ? FlagKeepBirthFrame : 0) |
-			(spec.CellType != 1 ? FlagBounces : 0));
-		particle = new P {
-			StampIndex = -1,
-			Pos = pos, PrevPos = pos, Vel = vel, Color = c, Life = lifeTicks, MaxLife = lifeTicks,
-			Gravity = v[EmitterSpec.P.Gravity], Drag = v[EmitterSpec.P.Drag],
-			AirForce = v[EmitterSpec.P.AirForce], AirScale = v[EmitterSpec.P.AirScale], Flags = flags,
-			GlowWeight = ResolveSpecGlowWeight(spec, color),
-			Previous = pos, Appearance = spec.ParticleAppearance, LastCell = pos, CellType = spec.CellType,
-			Alpha = c.A / 255f, AlphaSpeed = fade ? -1f / (lifeTicks / NoitaScale.TicksPerSecondF) : 0f,
-			Pull = 0,
-		};
+		var template = new AuthoredStagedTemplate(spec, keepBirthFrame);
+		template.Build(noitaX, noitaY, velNoitaX, velNoitaY, ref particleRandom, out particle);
 	}
 
 	internal int AppendStagedParticles(CellWorld cells, List<P>[] chunkBuffers, int chunkCount)
 	{
 		GetPoolRemainingCapacities(cells, out int rem0, out int rem1, out int rem2);
+		int totalStaged = 0;
+		for (int c = 0; c < chunkCount; c++)
+			totalStaged += chunkBuffers[c].Count;
+		int maxAdmit = (int)Math.Min(totalStaged, (long)rem0 + rem1 + rem2);
+		if (maxAdmit > 0 && _count + maxAdmit > _p.Length) {
+			int newLen = _p.Length;
+			while (newLen < _count + maxAdmit) newLen *= 2;
+			Array.Resize(ref _p, newLen);
+		}
 		int totalAdmitted = 0;
 		for (int c = 0; c < chunkCount; c++) {
 			List<P> list = chunkBuffers[c];
 			int n = list.Count;
 			if (n == 0) continue;
-			if (_count + n > _p.Length) {
-				int newLen = _p.Length;
-				while (newLen < _count + n) newLen *= 2;
-				Array.Resize(ref _p, newLen);
-			}
 			var span = CollectionsMarshal.AsSpan(list);
 			for (int i = 0; i < span.Length; i++) {
 				ref readonly P p = ref span[i];
@@ -2908,7 +2953,6 @@ public sealed class Particles
 	private static volatile Dictionary<string, (Color color, bool glow, bool authoredGlow)> _materialLooks;
 	private static volatile Dictionary<string, ushort> _materialGlows;
 	private static volatile Dictionary<uint, ushort> _colorGlows;
-	private static readonly ConditionalWeakTable<EmitterSpec, StrongBox<ushort>> SpecGlows = new();
 
 	internal static void SetMaterialLooks(Materials materials)
 	{
@@ -2954,17 +2998,16 @@ public sealed class Particles
 		return colorGlows != null && colorGlows.TryGetValue(packedColor, out ushort weight) ? weight : (ushort)255;
 	}
 
-	internal static void TagSpecGlowWeight(EmitterSpec spec, ushort weight)
-	{
-		if (spec != null)
-			SpecGlows.AddOrUpdate(spec, new StrongBox<ushort>(weight));
-	}
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal static void TagSpecGlowWeight(EmitterSpec spec, ushort weight) => spec?.SetGlowWeight(weight);
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static ushort GetSpecGlowWeight(EmitterSpec spec) =>
-		spec != null && SpecGlows.TryGetValue(spec, out var box) ? box.Value : (ushort)255;
+		spec != null && spec.HasGlowWeight ? spec.GlowWeight : (ushort)255;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static ushort ResolveSpecGlowWeight(EmitterSpec spec, uint packedColor) =>
-		spec != null && SpecGlows.TryGetValue(spec, out var box) ? box.Value : MaterialGlowWeightByColor(packedColor);
+		spec != null && spec.HasGlowWeight ? spec.GlowWeight : MaterialGlowWeightByColor(packedColor);
 
 	/// <summary>A Noita material colour's own alpha (spark's 0x7f; 255 for an unknown material).</summary>
 	public static byte MaterialAlpha(string material) => GridMaterialLook(material).color.A;

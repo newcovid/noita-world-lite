@@ -899,6 +899,34 @@ public class NoitaComponent
 		NotifyHitboxDirty();
 	}
 
+	internal void SetSeedField(string field, object value)
+	{
+		if (_fields != null) {
+			_fields[field] = value;
+		}
+		else {
+			byte n = _ovCount;
+			if (n > 0 && string.Equals(_ovKey0, field, StringComparison.Ordinal)) {
+				_ovVal0 = value;
+			}
+			else if (n > 1 && string.Equals(_ovKey1, field, StringComparison.Ordinal)) {
+				_ovVal1 = value;
+			}
+			else if (n < 2) {
+				if (n == 0) { _ovKey0 = field; _ovVal0 = value; }
+				else { _ovKey1 = field; _ovVal1 = value; }
+				_ovCount = (byte)(n + 1);
+			}
+			else {
+				var fields = new Dictionary<string, object>(4, StringComparer.Ordinal);
+				FlushInlineFields(fields);
+				fields[field] = value;
+				_fields = fields;
+			}
+		}
+		FieldVersion++;
+	}
+
 	public virtual object GetObjectField(string obj, string field)
 	{
 		RareState r = _rare;

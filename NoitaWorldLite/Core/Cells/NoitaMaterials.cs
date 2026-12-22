@@ -245,6 +245,9 @@ public sealed class NoitaMaterials
 		Func<string, PngImage> image = null, NoitaVfs assets = null) => Build(new(defs, reactions, fusion ?? new(), image, assets), null);
 
 	/// <summary>The native pass checks texture alpha before allocating a loose cell. Coordinates are world pixels.</summary>
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	internal bool HasCreationMask(ushort material) => _creationMasks[material] != null;
+
 	internal bool TextureAllowsCreation(ushort material, int x, int y)
 	{
 		if (_creationMasks[material] is not { } mask) return true;

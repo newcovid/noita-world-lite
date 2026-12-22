@@ -12,26 +12,42 @@ public sealed partial class CellChunk
 {
 	private static long _waterGeneration;
 	private ConcurrentDictionary<int, long> _barrelWater;
+	private ulong[] _barrelMask;
 	internal List<NaturalBarrelSoil> BarrelSoil;
 	internal bool MayHaveBarrelWater => Volatile.Read(ref _barrelWater) != null;
 
-	internal long BarrelGeneration(int index) =>
-		Volatile.Read(ref _barrelWater)?.TryGetValue(index, out long generation) == true ? generation : 0;
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	internal long BarrelGeneration(int index)
+	{
+		ulong[] mask = Volatile.Read(ref _barrelMask);
+		if (mask == null || (Volatile.Read(ref mask[index >> 6]) & (1UL << (index & 63))) == 0)
+			return 0;
+		return Volatile.Read(ref _barrelWater)?.TryGetValue(index, out long generation) == true ? generation : 0;
+	}
 
 	internal void PrepareBarrelSlot()
 	{
-		if (_barrelWater == null)
+		if (Volatile.Read(ref _barrelMask) == null)
+			Interlocked.CompareExchange(ref _barrelMask, new ulong[Area / 64], null);
+		if (Volatile.Read(ref _barrelWater) == null)
 			Interlocked.CompareExchange(ref _barrelWater, new(), null);
 	}
 
 	internal void SetBarrelWater(int index, bool present)
 	{
+		int word = index >> 6;
+		ulong bit = 1UL << (index & 63);
 		if (!present) {
+			ulong[] mask = Volatile.Read(ref _barrelMask);
+			if (mask == null || (Volatile.Read(ref mask[word]) & bit) == 0)
+				return;
+			Interlocked.And(ref mask[word], ~bit);
 			Volatile.Read(ref _barrelWater)?.TryRemove(index, out _);
 			return;
 		}
 		PrepareBarrelSlot();
 		_barrelWater[index] = Interlocked.Increment(ref _waterGeneration);
+		Interlocked.Or(ref _barrelMask[word], bit);
 	}
 
 	internal int[] SnapshotBarrelWater()

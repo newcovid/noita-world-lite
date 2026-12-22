@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -2224,6 +2225,30 @@ public sealed partial class CellWorld
 		}
 	}
 
+	/// <summary>
+	/// Fast path for an emitter particle landing at birth when the particle pool is saturated and no cast tracking
+	/// context is active. Produces the exact same <see cref="LiftedCell"/> as <see cref="Drop"/> with precomputed material flags.
+	/// </summary>
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	internal void DropEmitterDirect(int x, int y, ushort m, sbyte heat, byte flags, CellBirth birth, uint made, long placementDeadline)
+	{
+		_displaced.Add(new LiftedCell(x, y, m, birth.Life, birth.Born, heat, birth.Direction, 0, 0,
+			(uint)(ushort)x | (uint)(ushort)y << 16, flags, Made: made, EmitterCell: true, PlacementDeadline: placementDeadline));
+	}
+
+	internal void EnsureDisplacedCapacity(int extra)
+	{
+		if (extra > 0)
+			_displaced.EnsureCapacity(_displaced.Count + extra);
+	}
+
+	internal Span<LiftedCell> ReserveDisplacedSpan(int extra)
+	{
+		int start = _displaced.Count;
+		CollectionsMarshal.SetCount(_displaced, start + extra);
+		return CollectionsMarshal.AsSpan(_displaced).Slice(start, extra);
+	}
+
 	/// <summary>Cells of <paramref name="m"/> waiting for a place (lifted, displaced or dropped by particles; tests).</summary>
 	public int WaitingOf(ushort m)
 	{
@@ -2247,6 +2272,51 @@ public sealed partial class CellWorld
 	/// frame is deleted when its turn comes (Noita: its frame in (0, now) clear; a placed cell's is −1), and the
 	/// waiting cells past <see cref="MaxHomeless"/> go. The electrified frame is stored on the lifted pixel.
 	/// </summary>
+	private readonly List<CellChunk> _rehomeForcedChunks = new();
+	private float[] _placeDensity;
+
+	private float[] EnsurePlaceDensity()
+	{
+		var m = M;
+		float[] dens = m.Density;
+		bool[] rigids = m.Rigid;
+		int len = dens.Length;
+		float[] pd = _placeDensity;
+		if (pd == null || pd.Length < len)
+			_placeDensity = pd = new float[len];
+		pd[0] = float.NegativeInfinity;
+		for (int k = 1; k < len; k++)
+			pd[k] = rigids[k] ? float.NaN : dens[k];
+		return pd;
+	}
+
+	private struct RehomeCache
+	{
+		internal float[] PlaceDensities;
+		internal float[] Densities;
+		internal bool[] Rigids;
+		internal CellKind[] Kinds;
+		internal bool[] LiquidCell;
+		internal byte[] LiquidKind;
+		internal CellChunk[] ChunkGrid;
+		internal long StepGen;
+		internal int GridW, GridH, WorldW, WorldH, FrameInt;
+		internal ushort Stamp;
+		internal bool FastChunkGrid, TrackLiquids, HasCastTracking;
+		internal CellCastSource CurrentCast;
+
+		// Cached chunk across rows and consecutive Place calls
+		internal CellChunk Chunk;
+		internal int CX, CY;
+		internal ulong[] Solid;
+		internal ushort[] SolidMat;
+		internal ushort[] Mat;
+		internal ulong[] HostCells;
+		internal ushort[] HostMat;
+		internal int MinSolidY;
+		internal bool HasHost;
+	}
+
 	private void Rehome(ref uint engineRandom, bool useSharedRandom, uint? authoritativeFresh)
 	{
 		LastFreshPlacementRandom = null;
@@ -2254,73 +2324,245 @@ public sealed partial class CellWorld
 		var fresh = _placing;
 		// The native scheduler drains workers in its active-list order, before queued writes. Parity passes determine
 		// which worker runs first, but do not regroup the queue handed to cell grid.
-		foreach (CellChunk c in _active) {
-			fresh.AddRange(c.Lifted);
-			Merged += c.Lifted.Count;
-			c.Lifted.Clear();
+		int totalLifted = 0;
+		for (int k = 0; k < _active.Count; k++)
+			totalLifted += _active[k].Lifted.Count;
+		if (totalLifted > 0) {
+			fresh.EnsureCapacity(fresh.Count + totalLifted);
+			for (int k = 0; k < _active.Count; k++) {
+				var lifted = _active[k].Lifted;
+				if (lifted.Count == 0)
+					continue;
+				fresh.AddRange(lifted);
+				Merged += lifted.Count;
+				lifted.Clear();
+			}
 		}
 		if (fresh.Count == 0 && _homeless.Count == 0)
 			return;
+
+		var cache = new RehomeCache {
+			PlaceDensities = EnsurePlaceDensity(),
+			Densities = M.Density,
+			Rigids = M.Rigid,
+			Kinds = M.Kind,
+			LiquidCell = Rules?.LiquidCell,
+			LiquidKind = Rules?.LiquidKind,
+			ChunkGrid = _chunkGrid,
+			StepGen = StepGeneration,
+			GridW = _chunkGridWidth,
+			GridH = _chunkGridHeight,
+			WorldW = _width,
+			WorldH = _height,
+			FrameInt = (int)Frame,
+			Stamp = (ushort)(Frame % 65535 + 1),
+			FastChunkGrid = _chunkGrid != null && LoadPage == null && HandoffMissingLanding == null,
+			TrackLiquids = Liquids != null,
+			HasCastTracking = CastPageWrite != null || CastDirectPageWrite != null,
+			CurrentCast = CellCastOrigin.Current,
+			CX = int.MinValue,
+			CY = int.MinValue,
+		};
+
 		uint localRandom = 0;
 		ref uint rng = ref (useSharedRandom ? ref engineRandom : ref localRandom);
-		if (_homeless.Count > 0) {
-			if (!useSharedRandom) rng = Hash((int)Frame, 5, 0x40e1);
-			int i = PlacementRoll(ref rng, _homeless.Count);
-			if (fresh.Count > 0 && _homelessTries > 300)
-				_homelessTries = 300;
-			if (_homeless.Count < _homelessTries)
-				_homelessTries = _homeless.Count;
-			bool any = false;
-			for (int tries = 0; tries < _homelessTries && _homeless.Count > 0; tries++) {
-				if (i >= _homeless.Count)
-					i = 0;
-				var waiting = _homeless[i];
-				if (waiting.PlacementDeadline < Frame || (waiting.Flags & CellChunk.SeaFlash) == 0 && waiting.Shocked > 0 && waiting.Shocked < Frame) {
-					if (waiting.GroundSprite is { } sprite) RetireGroundSprite(new(waiting.X, waiting.Y, sprite));
-					_homeless[i] = _homeless[^1];
-					_homeless.RemoveAt(_homeless.Count - 1);
-					HomelessDeleted++;
+		try {
+			if (_homeless.Count > 0) {
+				if (!useSharedRandom) rng = Hash((int)Frame, 5, 0x40e1);
+				int i = PlacementRoll(ref rng, _homeless.Count);
+				if (fresh.Count > 0 && _homelessTries > 300)
+					_homelessTries = 300;
+				if (_homeless.Count < _homelessTries)
+					_homelessTries = _homeless.Count;
+				bool any = false;
+				for (int tries = 0; tries < _homelessTries && _homeless.Count > 0; tries++) {
+					if (i >= _homeless.Count)
+						i = 0;
+					var waiting = _homeless[i];
+					if (waiting.PlacementDeadline < Frame || (waiting.Flags & CellChunk.SeaFlash) == 0 && waiting.Shocked > 0 && waiting.Shocked < Frame) {
+						if (waiting.GroundSprite is { } sprite) RetireGroundSprite(new(waiting.X, waiting.Y, sprite));
+						_homeless[i] = _homeless[^1];
+						_homeless.RemoveAt(_homeless.Count - 1);
+						HomelessDeleted++;
+					}
+					else if (Place(in waiting, _homeless, ref rng, ref cache)) {
+						any = true;
+						_homeless[i] = _homeless[^1];
+						_homeless.RemoveAt(_homeless.Count - 1);
+					}
+					else
+						i++;
 				}
-				else if (Place(waiting, _homeless, ref rng)) {
-					any = true;
-					_homeless[i] = _homeless[^1];
-					_homeless.RemoveAt(_homeless.Count - 1);
+				if (any)
+					_homelessTries = 500;
+				else if (_homelessTries > 20)
+					_homelessTries /= 2;
+				if (_homeless.Count > MaxHomeless) {
+					for (int removed = MaxHomeless; removed < _homeless.Count; removed++) {
+						var cell = _homeless[removed];
+						if (cell.GroundSprite is { } sprite) RetireGroundSprite(new(cell.X, cell.Y, sprite));
+					}
+					HomelessDeleted += _homeless.Count - MaxHomeless;
+					_homeless.RemoveRange(MaxHomeless, _homeless.Count - MaxHomeless);
 				}
-				else
-					i++;
 			}
-			if (any)
-				_homelessTries = 500;
-			else if (_homelessTries > 20)
-				_homelessTries /= 2;
-			if (_homeless.Count > MaxHomeless) {
-				for (int removed = MaxHomeless; removed < _homeless.Count; removed++) {
-					var cell = _homeless[removed];
-					if (cell.GroundSprite is { } sprite) RetireGroundSprite(new(cell.X, cell.Y, sprite));
+			if (fresh.Count == 0)
+				return;
+			// The native pass uses the same engine state after the waiting tries. Adopt an observed boundary here, after any
+			// entries already waiting in this world have run.
+			if (authoritativeFresh is uint reported) rng = reported;
+			if (useSharedRandom) LastFreshPlacementRandom = rng;
+			else rng = Hash((int)Frame, 6, 0x40e1);
+			var freshSpan = CollectionsMarshal.AsSpan(fresh);
+			for (int k = 0; k < freshSpan.Length; k++) {
+				ref readonly LiftedCell cell = ref freshSpan[k];
+				// a display copy keeps no waiting cells: the server places its own when it can and its snapshot brings them
+				if (!Place(in cell, _displaced, ref rng, ref cache) && !DisplayOnly) {
+					// The native pass starts the thrown emitter cell's 60-frame grace period at handoff.
+					_homeless.Add(cell.PlacementDeadline == long.MinValue ? cell with { PlacementDeadline = Frame + WorldScale.TicksPerSecond } : cell);
+					_homelessTries = 500;
 				}
-				HomelessDeleted += _homeless.Count - MaxHomeless;
-				_homeless.RemoveRange(MaxHomeless, _homeless.Count - MaxHomeless);
 			}
+			fresh.Clear();
 		}
-		if (fresh.Count == 0)
-			return;
-		// The native pass uses the same engine state after the waiting tries. Adopt an observed boundary here, after any
-		// entries already waiting in this world have run.
-		if (authoritativeFresh is uint reported) rng = reported;
-		if (useSharedRandom) LastFreshPlacementRandom = rng;
-		else rng = Hash((int)Frame, 6, 0x40e1);
-		foreach (LiftedCell cell in fresh) {
-			// a display copy keeps no waiting cells: the server places its own when it can and its snapshot brings them
-			if (!Place(cell, _displaced, ref rng) && !DisplayOnly) {
-				// The native pass starts the thrown emitter cell's 60-frame grace period at handoff.
-				_homeless.Add(cell.PlacementDeadline == long.MinValue ? cell with { PlacementDeadline = Frame + WorldScale.TicksPerSecond } : cell);
-				_homelessTries = 500;
-			}
+		finally {
+			FlushRehomeForcedChunks();
 		}
-		fresh.Clear();
 	}
 
+	private void FlushRehomeForcedChunks()
+	{
+		int count = _rehomeForcedChunks.Count;
+		if (count == 0)
+			return;
+		for (int i = 0; i < count; i++) {
+			CellChunk c = _rehomeForcedChunks[i];
+			int ox = c.CX << CellChunk.Bits, oy = c.CY << CellChunk.Bits;
+			int x0 = ox + c.RehomeMinX, y0 = oy + c.RehomeMinY;
+			int x1 = ox + c.RehomeMaxX, y1 = oy + c.RehomeMaxY;
+			c.RehomeMaxX = -1;
+			MarkForced(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
+		}
+		_rehomeForcedChunks.Clear();
+	}
+
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	private static int PlacementRoll(ref uint rng, int count) => (int)((uint)NoitaRandom.EngineRoll15(ref rng) % (uint)count);
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void ScanChunkRehomeFlags(CellChunk c, long stepGen)
+	{
+		ulong[] s = c.Solid;
+		int minSolidY = CellChunk.Size;
+		for (int row = 0; row < CellChunk.Size; row++) {
+			if (s[row] != 0) {
+				minSolidY = row;
+				break;
+			}
+		}
+		c.RehomeMinSolidY = minSolidY;
+
+		ulong[] hc = c.HostCells;
+		ulong anyH = 0;
+		for (int k = 0; k < CellChunk.TileCount; k += 4)
+			anyH |= hc[k] | hc[k + 1] | hc[k + 2] | hc[k + 3];
+		c.RehomeHasHost = anyH != 0;
+		c.RehomeHasOptional = c.HasAnyOptionalArrays;
+		c.RehomeScanGen = stepGen;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private bool ResolveRehomeChunkSlow(in LiftedCell cell, int cx, int cy, ref RehomeCache cache, out bool handedOff)
+	{
+		handedOff = false;
+		CellChunk c;
+		if (HandoffMissingLanding != null) {
+			try { c = GetOrCreateChunk(cx, cy); }
+			catch (Exception error) when (HandoffMissingLanding(cell, error)) {
+				// Authority takes this landing. Finish the queue so entries already placed do not run again.
+				cache.Chunk = null;
+				cache.CX = int.MinValue;
+				cache.CY = int.MinValue;
+				handedOff = true;
+				return false;
+			}
+		}
+		else {
+			c = GetOrCreateChunk(cx, cy);
+		}
+		BindRehomeChunk(c, cx, cy, ref cache);
+		return true;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static void BindRehomeChunk(CellChunk c, int cx, int cy, ref RehomeCache cache)
+	{
+		cache.Chunk = c;
+		cache.CX = cx;
+		cache.CY = cy;
+		if (c != null) {
+			if (c.RehomeScanGen != cache.StepGen)
+				ScanChunkRehomeFlags(c, cache.StepGen);
+			cache.MinSolidY = c.RehomeMinSolidY;
+			cache.HasHost = c.RehomeHasHost;
+			cache.Solid = c.Solid;
+			cache.SolidMat = c.RawSolidMat;
+			cache.Mat = c.RawMat ?? (c.IsCompacted ? c.Mat : null);
+			cache.HostCells = c.HostCells;
+			cache.HostMat = c.HostMat;
+		}
+		else {
+			cache.MinSolidY = CellChunk.Size;
+			cache.HasHost = false;
+			cache.Solid = null;
+			cache.SolidMat = null;
+			cache.Mat = null;
+			cache.HostCells = null;
+			cache.HostMat = null;
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private void CommitRehomePlacement(CellChunk c, in LiftedCell cell, int lx, int ly, int i, int x, int y,
+		ushort displacedMat, List<LiftedCell> pushed, ref RehomeCache cache)
+	{
+		bool hasOpt = c.RehomeHasOptional;
+		if (displacedMat != 0) {
+			pushed.Add(c.LiftAt(i, x, y, cache.CurrentCast, hasOpt));
+			if (cache.Kinds[displacedMat] == CellKind.Solid)
+				Interlocked.Increment(ref c.SolidVersion);
+		}
+		else {
+			c.Population++;
+		}
+		ushort mat = cell.Mat;
+		bool wakeLiquid = cache.LiquidCell != null
+			? cache.LiquidCell[mat]
+			: (!cache.Rigids[mat] && cache.Kinds[mat] is CellKind.Liquid or CellKind.Powder or CellKind.Solid);
+		c.PutLifted(i, in cell, cache.Stamp, cache.HasCastTracking, wakeLiquid, hasOpt);
+		if (cache.Mat == null)
+			cache.Mat = c.RawMat;
+		if (cell.Charge == null && cell.Shocked > 0 && Electricity != null) {
+			Electricity.Inject(x, y, cell.Shocked);
+			c.RehomeHasOptional = true;
+		}
+		int b = CellChunk.BlockOf(lx, ly);
+		c.BlockChanged[b] = cache.FrameInt;
+		if (cache.TrackLiquids)
+			c.RequestHostExchange(b);
+		if (c.RehomeMaxX < 0) {
+			c.RehomeMinX = c.RehomeMaxX = lx;
+			c.RehomeMinY = c.RehomeMaxY = ly;
+			c.ProjectionDirty = c.RenderDirty = true;
+			_rehomeForcedChunks.Add(c);
+		}
+		else {
+			if (lx < c.RehomeMinX) c.RehomeMinX = lx;
+			else if (lx > c.RehomeMaxX) c.RehomeMaxX = lx;
+			if (ly < c.RehomeMinY) c.RehomeMinY = ly;
+			else if (ly > c.RehomeMaxY) c.RehomeMaxY = ly;
+		}
+	}
 
 	/// <summary>
 	/// a lifted cell takes the first spot up its column, up to 128 above where it was, that is empty or holds a cell
@@ -2331,60 +2573,225 @@ public sealed partial class CellWorld
 	/// surface from that ground. Loose grains searching from open space stay on their side of a host ceiling. The spot
 	/// is marked as any made cell (<see cref="MarkForced"/>).
 	/// </summary>
-	private bool Place(LiftedCell cell, List<LiftedCell> pushed, ref uint rng)
+	private bool Place(in LiftedCell cell, List<LiftedCell> pushed, ref uint rng, ref RehomeCache cache)
 	{
-		float own = M.Density[cell.Mat];
+		ushort cellMat = cell.Mat;
+		float[] placeDensities = cache.PlaceDensities;
+		bool[] rigids = cache.Rigids;
+		float own = cache.Densities[cellMat];
 		int x = cell.X;
-		bool looseStopsAtTile = LooseFooting.Holds(this, cell.Mat);
+		int startY = cell.Y;
+		int minY = startY - 128;
+		int rngStartY = startY - 5;
+		CellKind cellKind = cache.Kinds[cellMat];
+		bool looseStopsAtTile = cellMat != 0 && (cellKind == CellKind.Powder || cellKind == CellKind.Solid) &&
+			!(cache.LiquidKind != null && cache.LiquidKind[cellMat] > 0);
 		bool canPassMappedGround = true;
-		CellChunk c = null;
-		int lastCX = int.MinValue, lastCY = int.MinValue;
-		for (int y = cell.Y; y >= cell.Y - 128; y--) {
-			if (!InBounds(x, y))
+
+		int worldW = cache.WorldW, worldH = cache.WorldH;
+		CellChunk[] chunkGrid = cache.ChunkGrid;
+		int gridW = cache.GridW, gridH = cache.GridH;
+		bool fastChunkGrid = cache.FastChunkGrid;
+
+		ref float placeDensRef = ref MemoryMarshal.GetArrayDataReference(placeDensities);
+		ref bool rigidsRef = ref MemoryMarshal.GetArrayDataReference(rigids);
+
+		for (int y = startY; y >= minY; y--) {
+			if ((worldW > 0 && (uint)x >= (uint)worldW) || (worldH > 0 && (uint)y >= (uint)worldH))
 				continue;
-			// a chunk not made yet gets its tiles when made
+
 			int cx = x >> CellChunk.Bits, cy = y >> CellChunk.Bits;
-			if (cx != lastCX || cy != lastCY) {
-				lastCX = cx;
-				lastCY = cy;
-				try { c = GetOrCreateChunk(cx, cy); }
-				catch (Exception error) when (HandoffMissingLanding?.Invoke(cell, error) == true) {
-					// Authority takes this landing. Finish the queue so entries already placed do not run again.
-					return true;
+			if (cx != cache.CX || cy != cache.CY) {
+				if (fastChunkGrid && (uint)cx < (uint)gridW && (uint)cy < (uint)gridH) {
+					CellChunk next = chunkGrid[cy * gridW + cx];
+					if (next != null) {
+						BindRehomeChunk(next, cx, cy, ref cache);
+					}
+					else if (!ResolveRehomeChunkSlow(in cell, cx, cy, ref cache, out bool handedOff)) {
+						return handedOff;
+					}
+				}
+				else if (!ResolveRehomeChunkSlow(in cell, cx, cy, ref cache, out bool handedOff)) {
+					return handedOff;
 				}
 			}
-			int lx = x & CellChunk.Mask, ly = y & CellChunk.Mask, i = ly << CellChunk.Bits | lx;
-			bool tile = c != null && c.IsSolidAt(lx, ly);
-			if (!tile && looseStopsAtTile) canPassMappedGround = false;
-			if (tile && (!canPassMappedGround || c.SolidMatAt(i) == 0 || M.Rigid[c.SolidMatAt(i)]))
-				return false;
-			ushort t = c?.Mat[i] ?? 0;
-			bool host = c != null && t == 0 && c.HostAt(lx, ly) != 0;
-			if (!tile && !host && (t == 0 || !M.Rigid[t] && M.Density[t] < own)) {
-				if (t != 0) {
-					pushed.Add(LiftedCell.Of(c, i, x, y));
-					c.Population--;
-					if (M.Kind[t] == CellKind.Solid)
-						System.Threading.Interlocked.Increment(ref c.SolidVersion);
-				}
-				cell.Put(c, i, (ushort)(Frame % 65535 + 1));
-				// cell grid wakes the cell it just placed (liquid cell wake).
-				if (Rules?.LiquidCell[cell.Mat] ?? (!M.Rigid[cell.Mat] && M.Kind[cell.Mat] is CellKind.Liquid or CellKind.Powder or CellKind.Solid))
-					c.Rest[i] = Math.Min(c.Rest[i], (byte)45);
-				if (cell.Charge == null && cell.Shocked > 0) Electricity?.Inject(x, y, cell.Shocked);
-				c.Population++;
-				c.MarkBlock(lx, ly, (int)Frame, Liquids != null);
-				c.InvalidatePool(CellChunk.BlockOf(lx, ly));
-				c.ProjectionDirty = c.RenderDirty = true;
-				MarkForced(x - 1, y - 1, x + 1, y + 1);
+			CellChunk c = cache.Chunk;
+			if (c == null)
+				continue;
+
+			int chunkStopY = Math.Max(minY, cy << CellChunk.Bits);
+			int maxLocalX = worldW > 0 ? Math.Min(CellChunk.Mask, worldW - 1 - (cx << CellChunk.Bits)) : CellChunk.Mask;
+			int lx = x & CellChunk.Mask;
+			int ly = y & CellChunk.Mask;
+			int i = (ly << CellChunk.Bits) | lx;
+			ushort[] mat = cache.Mat;
+			bool hasCells = mat != null && c.Population > 0;
+
+			bool openAirHere = ly < cache.MinSolidY;
+
+			// Instant O(1) placement into completely empty open-air area of chunk (no solids at or above ly, no cells, no host liquid)
+			if (openAirHere && !hasCells && !cache.HasHost) {
+				CommitRehomePlacement(c, in cell, lx, ly, i, x, y, 0, pushed, ref cache);
 				return true;
 			}
-			if (t != 0 && M.Rigid[t])
-				return false;
-			if (y < cell.Y - 5 && PlacementRoll(ref rng, 101) < 20)
-				x += PlacementRoll(ref rng, 101) < 50 ? 1 : -1;
+
+			// Ultra-fast open-air populated chunk path: single fused placeDensity[] check, ZERO solid-tile loads, ZERO bounds checks!
+			if (openAirHere && hasCells) {
+				if (looseStopsAtTile)
+					canPassMappedGround = false;
+				ref ushort matRef = ref MemoryMarshal.GetArrayDataReference(mat);
+				bool hasHost = cache.HasHost;
+
+				// Phase 1: y >= rngStartY (at most 6 rows, x never moves, rng never advances)
+				if (y >= rngStartY) {
+					int phase1Stop = Math.Max(chunkStopY, rngStartY);
+					while (true) {
+						ushort t = Unsafe.Add(ref matRef, i);
+						if (!(Unsafe.Add(ref placeDensRef, t) >= own)) {
+							if (t == 0) {
+								if (!hasHost || !IsHostOccupied(cache.HostCells, cache.HostMat, lx, i >> CellChunk.Bits)) {
+									CommitRehomePlacement(c, in cell, lx, i >> CellChunk.Bits, i, x, y, 0, pushed, ref cache);
+									return true;
+								}
+							}
+							else if (Unsafe.Add(ref rigidsRef, t)) {
+								return false;
+							}
+							else {
+								CommitRehomePlacement(c, in cell, lx, i >> CellChunk.Bits, i, x, y, t, pushed, ref cache);
+								return true;
+							}
+						}
+						if (y <= phase1Stop)
+							break;
+						y--;
+						i -= CellChunk.Size;
+					}
+					if (y <= chunkStopY)
+						continue;
+					y--;
+					i -= CellChunk.Size;
+				}
+
+				// Phase 2: y < rngStartY (always advances RNG on blocked row)
+				while (true) {
+					ushort t = Unsafe.Add(ref matRef, i);
+					if (!(Unsafe.Add(ref placeDensRef, t) >= own)) {
+						if (t == 0) {
+							if (!hasHost || !IsHostOccupied(cache.HostCells, cache.HostMat, lx, i >> CellChunk.Bits)) {
+								CommitRehomePlacement(c, in cell, lx, i >> CellChunk.Bits, i, x, y, 0, pushed, ref cache);
+								return true;
+							}
+						}
+						else if (Unsafe.Add(ref rigidsRef, t)) {
+							return false;
+						}
+						else {
+							CommitRehomePlacement(c, in cell, lx, i >> CellChunk.Bits, i, x, y, t, pushed, ref cache);
+							return true;
+						}
+					}
+
+					rng = unchecked(rng * NoitaRandom.EngineMultiplier + NoitaRandom.EngineIncrement);
+					uint r1 = (rng >> 16) & 0x7fffu;
+					if (r1 - ((r1 * 5191u) >> 19) * 101u < 20u) {
+						rng = unchecked(rng * NoitaRandom.EngineMultiplier + NoitaRandom.EngineIncrement);
+						uint r2 = (rng >> 16) & 0x7fffu;
+						uint rem2 = r2 - ((r2 * 5191u) >> 19) * 101u;
+						int dx = ((int)((rem2 - 50u) >> 31) << 1) - 1;
+						x += dx;
+						lx += dx;
+						if ((uint)lx > (uint)maxLocalX)
+							break;
+						i += dx;
+					}
+
+					if (y <= chunkStopY)
+						break;
+					y--;
+					i -= CellChunk.Size;
+				}
+				continue;
+			}
+
+			// General chunk path (ly >= MinSolidY or empty chunk with host liquid).
+			// Stop as soon as y reaches MinSolidY so the outer loop transitions immediately to the zero-solid open-air path!
+			ulong[] solid = cache.Solid;
+			ushort[] solidMat = cache.SolidMat;
+			ulong[] hostCells = cache.HostCells;
+			ushort[] hostMat = cache.HostMat;
+			bool hasHostGen = cache.HasHost;
+			ulong lxBit = 1UL << lx;
+			int genStopY = hasCells && ly >= cache.MinSolidY && cache.MinSolidY > 0
+				? Math.Max(chunkStopY, (cy << CellChunk.Bits) + cache.MinSolidY)
+				: chunkStopY;
+			ref ulong solidRef = ref MemoryMarshal.GetArrayDataReference(solid);
+			ref ushort genMatRef = ref (hasCells ? ref MemoryMarshal.GetArrayDataReference(mat) : ref Unsafe.NullRef<ushort>());
+
+			while (true) {
+				bool tile = (Unsafe.Add(ref solidRef, ly) & lxBit) != 0;
+				if (!tile) {
+					if (looseStopsAtTile)
+						canPassMappedGround = false;
+				}
+				else {
+					if (!canPassMappedGround || solidMat == null)
+						return false;
+					ushort sm = solidMat[i];
+					if (sm == 0 || Unsafe.Add(ref rigidsRef, sm))
+						return false;
+				}
+
+				ushort t = hasCells ? Unsafe.Add(ref genMatRef, i) : (ushort)0;
+				if (!(Unsafe.Add(ref placeDensRef, t) >= own)) {
+					if (t == 0) {
+						if (!tile && (!hasHostGen || !IsHostOccupied(hostCells, hostMat, lx, ly))) {
+							CommitRehomePlacement(c, in cell, lx, ly, i, x, y, 0, pushed, ref cache);
+							return true;
+						}
+					}
+					else if (Unsafe.Add(ref rigidsRef, t)) {
+						return false;
+					}
+					else if (!tile) {
+						CommitRehomePlacement(c, in cell, lx, ly, i, x, y, t, pushed, ref cache);
+						return true;
+					}
+				}
+
+				if (y < rngStartY) {
+					rng = unchecked(rng * NoitaRandom.EngineMultiplier + NoitaRandom.EngineIncrement);
+					uint r1 = (rng >> 16) & 0x7fffu;
+					if (r1 - ((r1 * 5191u) >> 19) * 101u < 20u) {
+						rng = unchecked(rng * NoitaRandom.EngineMultiplier + NoitaRandom.EngineIncrement);
+						uint r2 = (rng >> 16) & 0x7fffu;
+						uint rem2 = r2 - ((r2 * 5191u) >> 19) * 101u;
+						int dx = ((int)((rem2 - 50u) >> 31) << 1) - 1;
+						x += dx;
+						lx += dx;
+						if ((uint)lx > (uint)maxLocalX)
+							break;
+						i += dx;
+						lxBit = 1UL << lx;
+					}
+				}
+
+				if (y <= genStopY)
+					break;
+				y--;
+				ly--;
+				i -= CellChunk.Size;
+			}
 		}
 		return false;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool IsHostOccupied(ulong[] hostCells, ushort[] hostMat, int lx, int ly)
+	{
+		int b = ((ly >> WorldScale.TileBits) << CellChunk.TileSideBits) | (lx >> WorldScale.TileBits);
+		ulong hc = hostCells[b];
+		return hc != 0 && ((hc >> (((ly & WorldScale.TileMask) << WorldScale.TileBits) | (lx & WorldScale.TileMask))) & 1UL) != 0 && hostMat[b] != 0;
 	}
 
 	private static readonly ParallelOptions SmallPass = new() { MaxDegreeOfParallelism = 4 };

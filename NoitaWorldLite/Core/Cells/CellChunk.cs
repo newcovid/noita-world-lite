@@ -220,6 +220,7 @@ public sealed partial class CellChunk
 	/// <summary>Material an external solid stands for (rock_static for stone...), 0 = unknown/inert.</summary>
 	private ushort[] _solidMat;
 	public ushort[] SolidMat => _solidMat ??= RentUshortArea();
+	internal ushort[] RawSolidMat => _solidMat;
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	internal ushort SolidMatAt(int i) => _solidMat != null ? _solidMat[i] : (ushort)0;
 	internal void ClearSolidMat() { if (_solidMat != null) Array.Clear(_solidMat); }
@@ -417,15 +418,26 @@ public sealed partial class CellChunk
 	internal void SetNaturalBoxHeat(int i, bool on)
 	{
 		if (!on) InvalidateNaturalBurnout(i);
+		SetNaturalBoxHeatOnly(i, on);
+	}
+
+	internal void SetNaturalBoxHeatOnly(int i, bool on)
+	{
 		long[] words = Volatile.Read(ref _naturalBoxHeat);
 		if (words == null) {
 			if (!on) return;
 			var fresh = new long[Area / 64];
 			words = Interlocked.CompareExchange(ref _naturalBoxHeat, fresh, null) ?? fresh;
 		}
+		int word = i >> 6;
 		long bit = 1L << (i & 63);
-		if (on) Interlocked.Or(ref words[i >> 6], bit);
-		else Interlocked.And(ref words[i >> 6], ~bit);
+		if (on) {
+			if ((Volatile.Read(ref words[word]) & bit) == 0)
+				Interlocked.Or(ref words[word], bit);
+		}
+		else if ((Volatile.Read(ref words[word]) & bit) != 0) {
+			Interlocked.And(ref words[word], ~bit);
+		}
 	}
 
 	private long[] _terminalBoxHeat;
@@ -443,9 +455,15 @@ public sealed partial class CellChunk
 	{
 		if (on) EnsureTerminalBoxHeat();
 		if (Volatile.Read(ref _terminalBoxHeat) is not { } words) return;
+		int word = index >> 6;
 		long bit = 1L << (index & 63);
-		if (on) Interlocked.Or(ref words[index >> 6], bit);
-		else Interlocked.And(ref words[index >> 6], ~bit);
+		if (on) {
+			if ((Volatile.Read(ref words[word]) & bit) == 0)
+				Interlocked.Or(ref words[word], bit);
+		}
+		else if ((Volatile.Read(ref words[word]) & bit) != 0) {
+			Interlocked.And(ref words[word], ~bit);
+		}
 	}
 
 	public int Population;
@@ -537,6 +555,10 @@ public sealed partial class CellChunk
 	internal int ScanX0, ScanY0, ScanX1 = -1, ScanY1 = -1;
 	internal bool ScanFull;
 	internal int NextMinX = Size, NextMinY = Size, NextMaxX = -1, NextMaxY = -1;
+	internal int RehomeMinX, RehomeMinY, RehomeMaxX = -1, RehomeMaxY;
+	internal long RehomeScanGen;
+	internal int RehomeMinSolidY;
+	internal bool RehomeHasHost, RehomeHasOptional;
 	internal readonly object DirtyLock = new();
 
 	/// <summary>Frames since anything changed (chunks idle long enough and empty are freed).</summary>
@@ -603,7 +625,7 @@ public sealed partial class CellChunk
 				NextMaxY = Math.Max(NextMaxY, maxY);
 			}
 		}
-		if (CastWorld != null && Interlocked.Exchange(ref InPendingSwap, 1) == 0)
+		if (CastWorld != null && Volatile.Read(ref InPendingSwap) == 0 && Interlocked.Exchange(ref InPendingSwap, 1) == 0)
 			CastWorld.EnqueuePendingSwap(this);
 		if (!RenderDirty) RenderDirty = true;
 		if (!ProjectionDirty) ProjectionDirty = true;
@@ -662,6 +684,90 @@ public sealed partial class CellChunk
 	}
 
 	public void WakeAll() => MarkNext(0, 0, Mask, Mask);
+
+	internal bool HasAnyOptionalArrays =>
+		_verticalSpeeds != null || _damage != null || Charge != null || Made != null || Fragments != null ||
+		Stain != null || _groundDecorations != null || _naturalBurnouts != null || _naturalBoxHeat != null ||
+		_terminalBoxHeat != null || _barrelMask != null || _castRows != null;
+
+	internal LiftedCell LiftAt(int i, int x, int y, CellCastSource currentCast) =>
+		LiftAt(i, x, y, currentCast, HasAnyOptionalArrays);
+
+	internal LiftedCell LiftAt(int i, int x, int y, CellCastSource currentCast, bool chunkHasOptional)
+	{
+		if (_mat == null) EnsureCells();
+		if (!chunkHasOptional && currentCast == null) {
+			return new LiftedCell(x, y, _mat[i], _life[i], _born[i], _heat[i], _vx[i], _rest[i], _fall[i], _origin[i], _flags[i]);
+		}
+		var charge = Charge != null ? Charge[i] : null;
+		bool natHeat = _naturalBoxHeat != null && (_naturalBoxHeat[i >> 6] & (1L << (i & 63))) != 0;
+		bool termHeat = _terminalBoxHeat != null && (_terminalBoxHeat[i >> 6] & (1L << (i & 63))) != 0;
+		var cast = _castRows != null ? CellCastSource.Join(CastAt(i), currentCast) : currentCast;
+		return new LiftedCell(x, y, _mat[i], _life[i], _born[i], _heat[i], _vx[i], _rest[i], _fall[i], _origin[i], _flags[i],
+			Stain != null ? Stain[i] : 0u,
+			Shocked: charge?.Frame ?? 0,
+			Made: Made != null ? Made[i] : 0u,
+			Fragment: Fragments != null ? Fragments[i] : default,
+			NaturalBoxHeat: natHeat,
+			TerminalBoxHeat: termHeat,
+			BarrelWater: BarrelGeneration(i) != 0,
+			Damage: _damage != null ? _damage[i] : 0,
+			Charge: charge,
+			GroundSprite: _groundDecorations != null ? GroundSprite(i) : null) {
+			CastSource = cast,
+			VerticalSpeedBits = _verticalSpeeds != null ? _verticalSpeeds[i] : 0u,
+		};
+	}
+
+	internal void PutLifted(int i, in LiftedCell cell, ushort stamp, bool hasCastTracking, bool wakeLiquid, bool chunkHasOptional)
+	{
+		if (_mat == null) EnsureCells();
+		ushort before = _mat[i];
+		_mat[i] = cell.Mat;
+		_life[i] = cell.Life;
+		_born[i] = cell.Born;
+		_heat[i] = cell.Heat;
+		_vx[i] = cell.Vx;
+		_rest[i] = wakeLiquid && cell.Rest > 45 ? (byte)45 : cell.Rest;
+		_fall[i] = cell.Fall;
+		_origin[i] = cell.Origin;
+		// the cell grid's placement clears the cell's persistent dirty byte.
+		_flags[i] = (byte)(cell.Flags & ~SeaFlash);
+		_stamp[i] = stamp;
+
+		if (!chunkHasOptional && !hasCastTracking && !cell.HasOptionalState)
+			return;
+		if (cell.HasOptionalState)
+			RehomeHasOptional = true;
+
+		if (_verticalSpeeds != null || cell.VerticalSpeedBits != 0)
+			SetVerticalSpeedBits(i, cell.VerticalSpeedBits);
+		if (_damage != null || cell.Damage != 0)
+			SetDamage(i, cell.Damage);
+		if (Charge != null || cell.Charge != null)
+			SetCharge(i, cell.Charge);
+		if (Made != null || cell.Made != 0)
+			SetMade(i, cell.Made);
+		if (Fragments != null || cell.Fragment.IsPresent)
+			SetFragment(i, cell.Fragment);
+		if (Stain != null || cell.Stain != 0)
+			SetStain(i, cell.Stain);
+		if (_groundDecorations != null || cell.GroundSprite != null)
+			SetGroundSprite(i, cell.GroundSprite?.AtCellOrigin());
+		if (_naturalBurnouts != null)
+			InvalidateNaturalBurnout(i);
+		if (_naturalBoxHeat != null || cell.NaturalBoxHeat)
+			SetNaturalBoxHeatOnly(i, cell.NaturalBoxHeat);
+		if (_terminalBoxHeat != null || cell.TerminalBoxHeat)
+			SetTerminalBoxHeat(i, cell.TerminalBoxHeat);
+		if (_barrelMask != null || cell.BarrelWater)
+			SetBarrelWater(i, cell.BarrelWater);
+
+		if (hasCastTracking || _castRows != null || cell.CastSource != null || cell.DirectWrite != null) {
+			SetMaterialCast(i, cell.CastSource == null ? null : CellCastSource.Join(cell.CastSource, CastAt(i)), before, cell.Mat);
+			NotifyCast(i, cell.DirectWrite, carried: true);
+		}
+	}
 }
 
 /// <summary>
@@ -682,42 +788,21 @@ public readonly record struct CellRect(byte MinX, byte MinY, byte MaxX, byte Max
 internal readonly record struct LiftedCell(int X, int Y, ushort Mat, ushort Life, uint Born, sbyte Heat, float Vx, byte Rest, byte Fall, uint Origin, byte Flags,
 	uint Stain = 0, int Shocked = 0, uint Made = 0, TileFragmentLook Fragment = default, bool NaturalBoxHeat = false, bool TerminalBoxHeat = false, bool BarrelWater = false, bool CarriedLiquid = false, int Damage = 0, Electricity.CellStamp Charge = null, bool EmitterCell = false, long PlacementDeadline = long.MaxValue, CellGroundSprite GroundSprite = null)
 {
-	public static LiftedCell Of(CellChunk c, int i, int x, int y) =>
-		new(x, y, c.Mat[i], c.Life[i], c.Born[i], c.Heat[i], c.Vx[i], c.Rest[i], c.Fall[i], c.Origin[i], c.Flags[i], c.StainAt(i), Made: c.MadeAt(i), Fragment: c.FragmentAt(i), NaturalBoxHeat: c.HasNaturalBoxHeat(i), TerminalBoxHeat: c.HasTerminalBoxHeat(i), BarrelWater: c.BarrelGeneration(i) != 0, Damage: c.DamageAt(i), Charge: c.ChargeAt(i), Shocked: c.ChargeAt(i)?.Frame ?? 0, GroundSprite: c.GroundSprite(i))
-			{ CastSource = CellCastSource.Join(c.CastAt(i), CellCastOrigin.Current), VerticalSpeedBits = c.VerticalSpeedBits(i) };
+	public static LiftedCell Of(CellChunk c, int i, int x, int y) => c.LiftAt(i, x, y, CellCastOrigin.Current);
 
 	internal CellCastSource CastSource { get; init; }
 	internal CastStamp DirectWrite { get; init; }
 	internal uint VerticalSpeedBits { get; init; }
+	internal bool HasOptionalState =>
+		(Stain | Made | VerticalSpeedBits | (uint)Damage) != 0 ||
+		Fragment.IsPresent || NaturalBoxHeat || TerminalBoxHeat || BarrelWater ||
+		Charge != null || GroundSprite != null || CastSource != null || DirectWrite != null;
 
 	/// <summary>Writes the cell at index i of chunk c (counts and marks are the caller's).</summary>
 	public void Put(CellChunk c, int i, ushort stamp)
 	{
-		ushort before = c.Mat[i];
-		c.Mat[i] = Mat;
-		c.Life[i] = Life;
-		c.Born[i] = Born;
-		c.Heat[i] = Heat;
-		c.Vx[i] = Vx;
-		c.Rest[i] = Rest;
-		c.Fall[i] = Fall;
-		c.SetVerticalSpeedBits(i, VerticalSpeedBits);
-		c.Origin[i] = Origin;
-		c.SetDamage(i, Damage);
-		c.SetCharge(i, Charge);
-		c.SetMade(i, Made);
-		c.SetFragment(i, Fragment);
-		c.SetStain(i, Stain);
-		c.SetGroundSprite(i, GroundSprite?.AtCellOrigin());
-		// the cell grid's placement clears the cell's persistent dirty byte.
-		c.Flags[i] = (byte)(Flags & ~CellChunk.SeaFlash);
-		c.InvalidateNaturalBurnout(i);
-		c.SetNaturalBoxHeat(i, NaturalBoxHeat);
-		c.SetTerminalBoxHeat(i, TerminalBoxHeat);
-		c.SetBarrelWater(i, BarrelWater);
-		c.Stamp[i] = stamp;
+		bool hasCast = c.CastWorld is { } w && (w.CastPageWrite != null || w.CastDirectPageWrite != null);
+		c.PutLifted(i, in this, stamp, hasCast, wakeLiquid: false, chunkHasOptional: c.HasAnyOptionalArrays);
 		c.InvalidatePool(CellChunk.BlockOf(i & CellChunk.Mask, i >> CellChunk.Bits));
-		c.SetMaterialCast(i, CastSource == null ? null : CellCastSource.Join(CastSource, c.CastAt(i)), before, Mat);
-		c.NotifyCast(i, DirectWrite, carried: true);
 	}
 }

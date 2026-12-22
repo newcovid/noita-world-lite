@@ -191,6 +191,10 @@ public sealed class EmitterSpec : IEquatable<EmitterSpec>
 	public uint Color;
 	// Textured authored slots are sampled at birth and sent as individual particles.
 	internal ushort TextureMaterial;
+	// Runtime-only cached glow weight for local emission (replaces ConditionalWeakTable lookup).
+	internal ushort GlowWeight { get; private set; } = 255;
+	internal bool HasGlowWeight { get; private set; }
+	internal void SetGlowWeight(ushort weight) { GlowWeight = weight; HasGlowWeight = true; }
 	public SpriteParticleLayer SpriteLayer => Kind == Sprite ? (SpriteParticleLayer)Color : SpriteParticleLayer.Legacy;
 	public byte Flags;
 	/// <summary>Ordinary particle emitter draw style (the <see cref="ParticleShot.RasterFlags"/> bits).</summary>

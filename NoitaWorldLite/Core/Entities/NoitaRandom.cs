@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace NoitaWorld.Core.Entities;
 
@@ -31,9 +32,10 @@ public sealed class NoitaRandom
 		return table;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static uint EngineAdvance(uint state) => unchecked(state * EngineMultiplier + EngineIncrement);
 
-	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static uint EngineAdvanceSteps(uint state, uint steps)
 	{
 		if (steps < 256u) {
@@ -75,6 +77,7 @@ public sealed class NoitaRandom
 	}
 
 	/// <summary>One 15-bit draw from the native engine LCG stream. Lua uses its own state.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static int EngineRoll15(ref uint state)
 	{
 		state = EngineAdvance(state);
@@ -99,9 +102,11 @@ public sealed class NoitaRandom
 		}
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static float EngineUnit(ref uint state) => EngineRoll15(ref state) / LcgScale;
 
 	/// <summary>The native pass draws an integer from the inclusive bounds, or returns a fixed bound without advancing.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static int EngineRange(ref uint state, int first, int second)
 	{
 		if (first == second) return first;
@@ -165,6 +170,7 @@ public sealed class NoitaRandom
 	}
 
 	/// <summary>One step of the generator: the new state as an integer in [1, 2³¹ − 1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static int Step(ref double state)
 	{
 		unchecked {
@@ -178,6 +184,7 @@ public sealed class NoitaRandom
 	}
 
 	/// <summary>Random(a, b) on a state: a − (int)((b − a + 1) × next × −1 / (2³¹ − 1)), in 32-bit integers as Noita.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static int Range(ref double state, int a, int b)
 	{
 		unchecked {
@@ -187,6 +194,7 @@ public sealed class NoitaRandom
 	}
 
 	/// <summary>Randomf(a, b) on a state: (float)(next) × (b − a) + a, all in float.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static float RangeF(ref double state, float a, float b)
 	{
 		int n = Step(ref state);

@@ -21,6 +21,23 @@ public sealed partial class CellWorld
 
 	private static int FactoryDraw(ref uint state) => NoitaRandom.EngineRoll15(ref state);
 
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	internal bool HasConstantBirth(ushort material, out CellBirth birth)
+	{
+		CellKind kind = M.Kind[material];
+		if (kind == CellKind.Fire || kind == CellKind.Gas) {
+			birth = default;
+			return false;
+		}
+		int limit = M.Lifetime[material];
+		if (limit > 0 && (Rules?.LiquidCell[material] ?? kind is CellKind.Liquid or CellKind.Powder)) {
+			birth = default;
+			return false;
+		}
+		birth = new((uint)Frame, 0, 0);
+		return true;
+	}
+
 	internal CellBirth RollCellBirth(ushort material, ref uint state)
 	{
 		uint frame = (uint)Frame;

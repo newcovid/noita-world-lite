@@ -133,6 +133,26 @@ public sealed class CellParticles
 	internal int CountInPool(GridParticleAppearance appearance) => _poolCounts[GridParticleGlow.PoolIndex(appearance)] + _w.PendingShards(appearance);
 	internal bool HasCapacity(GridParticleAppearance appearance) =>
 		CountInPool(appearance) + (CosmeticCount?.Invoke(appearance) ?? 0) < Max;
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal int RemainingCapacity(GridParticleAppearance appearance) =>
+		Math.Max(0, Max - CountInPool(appearance) - (CosmeticCount?.Invoke(appearance) ?? 0));
+	internal ushort SparkId => _spark;
+	internal int AttractorCount => _attractors.Count;
+	internal bool IsSolidType(ushort material) => SolidType(material);
+	internal void EnsureAddCapacity(int extra)
+	{
+		if (extra > 0)
+			_list.EnsureCapacity(_list.Count + extra);
+	}
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal void AppendEmitterDirect(in P p, int poolIdx)
+	{
+		NoitaRandom.Step(ref _w.MaterialParticleRandom); // The native pass slot, then the native pass bounce.
+		NoitaRandom.Step(ref _w.MaterialParticleRandom);
+		NoitaRandom.Step(ref _w.MaterialParticleRandom); // DrawOnGrid draw (component emitters overwrite DrawOnGrid).
+		_list.Add(p);
+		_poolCounts[poolIdx]++;
+	}
 	internal GridParticleAppearance AppearanceOf(ushort material, bool renderBack) =>
 		GridParticleGlow.Classify(_w.Rules?.Glow[material] > 0, renderBack, false);
 	internal bool HasCapacity(ushort material, bool renderBack = true) => HasCapacity(AppearanceOf(material, renderBack));
@@ -192,7 +212,9 @@ public sealed class CellParticles
 			if (_w.Rules != null && !_w.Rules.TextureAllowsCreation(material, cx, cy)) return false;
 			// The native pass uses the engine stream before the class constructor uses the world stream.
 			if (_w.Rules?.OnFireByDefault[material] == true) _w.RollBurningBirth?.Invoke();
-			birth = _w.RollCellBirth(material, ref _w.FactoryRandom);
+			birth = _w.HasConstantBirth(material, out CellBirth fixedBirth)
+				? fixedBirth
+				: _w.RollCellBirth(material, ref _w.FactoryRandom);
 			birthColour = look.Colour;
 			if (birthColour == 0) {
 				int ty = look.ColourAtPosition ? cy : NoitaRandom.Range(ref _w.MaterialParticleRandom, 0, 32);
@@ -301,6 +323,13 @@ public sealed class CellParticles
 	private void Land(in P p, int x, int y)
 	{
 		if (!p.CarriesCell) return;
+		bool needsCastScope = p.CastSource != null || p.CastBirth != null || CellCastOrigin.Current != null || _w.CastDirectPageWrite != null;
+		if (!needsCastScope) {
+			if (p.LandingOwner != 0 && ConvertOwnedLanding?.Invoke(p.LandingOwner, x, y, p.Material) == true) return;
+			if (p.PickedUp is { } picked) _w.Drop(picked.Cell with { X = x, Y = y, Flags = (byte)(picked.Cell.Flags | p.SourceFlags), CastSource = null, DirectWrite = null });
+			else _w.Drop(x, y, p.Material, p.Spent, p.SourceFlags, p.Fragment, p.BarrelWater, p.BirthColour, birth: p.Birth, placementDeadline: p.ExpiresIfUnplaced ? long.MinValue : long.MaxValue);
+			return;
+		}
 		using var cast = CellCastOrigin.EnterPlacement(_w.ActiveSources(p.CastSource), p.CastBirth);
 		if (p.LandingOwner != 0 && ConvertOwnedLanding?.Invoke(p.LandingOwner, x, y, p.Material) == true) return;
 		if (p.PickedUp is { } source) _w.Drop(source.Cell with { X = x, Y = y, Flags = (byte)(source.Cell.Flags | p.SourceFlags), CastSource = p.CastSource, DirectWrite = p.CastBirth });

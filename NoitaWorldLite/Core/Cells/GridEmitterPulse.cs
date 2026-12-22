@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using NoitaWorld.Core.Entities;
 
 namespace NoitaWorld.Core.Cells;
@@ -31,6 +32,10 @@ internal readonly struct GridEmitterPulse
 	private readonly float _angle, _sin, _cos;
 	private readonly Vec2 _commonOffset;
 
+	internal float Cos => _cos;
+	internal float Sin => _sin;
+	internal float VelSin => _angle == 0f ? 0f : _sin;
+
 	internal GridEmitterPulse(GridEmitterShape shape, float rotation, ref uint state)
 	{
 		_shape = shape;
@@ -40,17 +45,36 @@ internal readonly struct GridEmitterPulse
 		_commonOffset = RandomOffset(shape, ref state);
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal bool Next(ref uint state, ref Vec2 origin, Vec2 stride, bool imagePulse, ImageEmitterPoint point, out Vec2 position)
 	{
 		if (!NextPosition(ref state, ref origin, stride, imagePulse, point, out position))
 			return false;
 		// A direct cell write ignores velocity; the native pass still samples Y, X and direction before it writes.
-		NoitaRandom.EngineRoll15(ref state);
-		NoitaRandom.EngineRoll15(ref state);
-		NoitaRandom.EngineRoll15(ref state);
+		state = NoitaRandom.EngineAdvanceSteps(state, 3u);
 		return true;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal bool NextPositionNonRadial(ref uint state, ref float originX, ref float originY, float strideX, float strideY, out float px, out float py)
+	{
+		float jx = Range(_shape.MinOffset.X, _shape.MaxOffset.X, ref state);
+		float jy = Range(_shape.MinOffset.Y, _shape.MaxOffset.Y, ref state);
+		if (NoitaRandom.EngineRoll15(ref state) % 100 + 1 > _shape.Chance) {
+			px = 0f;
+			py = 0f;
+			return false;
+		}
+		float localX = _shape.Offset.X + jx;
+		float localY = _shape.Offset.Y + jy;
+		px = originX + (_cos * localX - _sin * localY);
+		py = originY + (_cos * localY + _sin * localX);
+		originX += strideX;
+		originY += strideY;
+		return true;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal bool NextPosition(ref uint state, ref Vec2 origin, Vec2 stride, bool imagePulse, ImageEmitterPoint point, out Vec2 position)
 	{
 		Vec2 jitter = imagePulse ? _commonOffset : RandomOffset(_shape, ref state);
@@ -91,21 +115,30 @@ internal readonly struct GridEmitterPulse
 		return true;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal Vec2 NextVelocity(Vec2 min, Vec2 max, Vec2 scale, float directionRandomDegrees, ref uint state)
 	{
 		float y = VelocityRange(min.Y, max.Y, ref state) * scale.Y;
 		float x = VelocityRange(min.X, max.X, ref state) * scale.X;
+		if (directionRandomDegrees == 0f) {
+			NoitaRandom.EngineRoll15(ref state);
+			float baseSin = VelSin;
+			return new(x * _cos - y * baseSin, x * baseSin + y * _cos);
+		}
 		float jitter = MathF.Abs(directionRandomDegrees) * RadiansPerDegree;
 		float angle = _angle + Range(-jitter, jitter, ref state);
 		float sin = (float)Math.Sin(angle), cos = (float)Math.Cos(angle);
 		return new(x * cos - y * sin, x * sin + y * cos);
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static Vec2 RandomOffset(GridEmitterShape shape, ref uint state) =>
 		new(Range(shape.MinOffset.X, shape.MaxOffset.X, ref state), Range(shape.MinOffset.Y, shape.MaxOffset.Y, ref state));
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static float VelocityRange(float a, float b, ref uint state) =>
 		Range(MathF.Min(a, b), MathF.Max(a, b), ref state);
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static float Range(float min, float max, ref uint state) => (max - min) * NoitaRandom.EngineUnit(ref state) + min;
 }

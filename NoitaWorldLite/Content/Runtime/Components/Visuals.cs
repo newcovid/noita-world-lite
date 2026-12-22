@@ -719,20 +719,28 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 	private NoitaMaterials _specMaterialRules;
 	private uint _clock;
 	private uint _controlFieldVersion = uint.MaxValue;
+	private uint _materialFieldVersion = uint.MaxValue;
 	private uint _kindFieldVersion = uint.MaxValue;
+	private uint _cachedMaterialIdVersion = uint.MaxValue;
+	private ushort _cachedMaterialId;
+	private NoitaMaterials _cachedMaterialIdRules;
 	private bool _kindMatterActive, _kindEnemyDeathMatter;
 	private Emission _cachedKind;
 	private bool _isEmitting = true, _useMaterialInventory, _materialBlank = true, _fire;
 	private bool _createRealParticles, _emitRealParticles, _emitCosmeticParticles;
 	private bool _collideWithGasAndFire = true, _noIgnition, _magicCreation;
-	private float _attractorForce, _directionRandomDeg, _areaCircleSectorDeg = 360f;
-	private int _emitterLifetimeFrames = -1;
+	private bool _emitOnlyIfSpace, _renderBack = true;
+	private float _attractorForce, _directionRandomDeg, _areaCircleSectorDeg = 360f, _b2Force;
+	private int _emitterLifetimeFrames = -1, _createCountMin = 1, _createCountMax = 3;
+	private CellParticles.EmitterAppearance _cachedRealAppearance;
 	private string _emittedMaterialName = "";
 	internal float DirectionRandomDeg { get { EnsureControlFields(); return _directionRandomDeg; } }
 	internal float AreaCircleSectorDeg { get { EnsureControlFields(); return _areaCircleSectorDeg; } }
 	internal bool CollideWithGasAndFire { get { EnsureControlFields(); return _collideWithGasAndFire; } }
 	internal bool NoIgnition { get { EnsureControlFields(); return _noIgnition; } }
 	internal bool MagicCreation { get { EnsureControlFields(); return _magicCreation; } }
+	internal int CreateCountMin { get { EnsureMaterialFields(); return _createCountMin; } }
+	internal int CreateCountMax { get { EnsureMaterialFields(); return _createCountMax; } }
 	internal bool ForwardParticles { get; set; }
 	internal bool IsMuzzleFlash => Entity.FilePath?.StartsWith("data/entities/particles/muzzle_flashes/", StringComparison.Ordinal) == true;
 	internal byte InventoryOrigin { get; set; }
@@ -758,6 +766,43 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 		_emitterLifetimeFrames = I("emitter_lifetime_frames", -1);
 		if (!HasDirectFieldBagAccess)
 			_controlFieldVersion = FieldVersion;
+	}
+
+	private void EnsureMaterialFields()
+	{
+		if (!HasDirectFieldBagAccess && _materialFieldVersion == FieldVersion)
+			return;
+		EnsureControlFields();
+		_emitOnlyIfSpace = B("emit_only_if_there_is_space");
+		_renderBack = B("render_back", true);
+		_b2Force = F("b2_force");
+		_createCountMin = I("count_min", 1);
+		_createCountMax = I("count_max", 3);
+		bool thrown = _emitRealParticles;
+		_cachedRealAppearance = new(
+			thrown ? 0u : Core.WorldGen.BiomeDef.ArgbToPixel(U("color")),
+			B("color_is_based_on_pos"),
+			B("particle_single_width", true),
+			B("render_ultrabright"),
+			F("custom_alpha", -1),
+			B("fade_based_on_lifetime"),
+			ExpiresIfUnplaced: thrown && _emitOnlyIfSpace);
+		if (!HasDirectFieldBagAccess)
+			_materialFieldVersion = FieldVersion;
+	}
+
+	private ushort ResolveEmittedMaterialId()
+	{
+		var rules = Cells.MatterSystem.Rules;
+		if (!HasDirectFieldBagAccess && _cachedMaterialIdVersion == _controlFieldVersion && _cachedMaterialIdRules == rules)
+			return _cachedMaterialId;
+		ushort id = Cells.Matter.Id(_emittedMaterialName);
+		if (!HasDirectFieldBagAccess) {
+			_cachedMaterialId = id;
+			_cachedMaterialIdVersion = _controlFieldVersion;
+			_cachedMaterialIdRules = rules;
+		}
+		return id;
 	}
 
 	internal void EmitCosmeticBurst()
@@ -876,6 +921,8 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 		_specReverse = reverse;
 		_specCountDivisor = countDivisor;
 		_specMaterialRules = rules;
+		_fastSpecClock = s.Clock;
+		_fastOnlyInEmpty = (s.Flags & EmitterSpec.P.OnlyInEmpty) != 0;
 		return s;
 	}
 
@@ -989,7 +1036,8 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 	}
 
 	private uint _fastCosmeticFieldVersion = uint.MaxValue;
-	private bool _fastCosmeticMatterActive, _fastCosmeticEnemyDeathMatter, _fastCosmeticEligible;
+	private uint _fastSpecClock;
+	private bool _fastCosmeticMatterActive, _fastCosmeticEnemyDeathMatter, _fastCosmeticEligible, _fastOnlyInEmpty;
 	private bool _fastSaturatedInline, _fastTrail, _fastRememberCell, _fastRequiresViewCheck, _fastRadial;
 	private int _fastIntervalMin, _fastIntervalMax, _fastCountMin, _fastCountMax, _fastPoolIndex, _fastChance;
 	private float _fastTrailGap, _fastOffsetLen, _fastEmitStaticPad;
@@ -1035,14 +1083,31 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 		_fastCosmeticFieldVersion = FieldVersion;
 	}
 
-	private const int ParallelChunkSize = 512;
+	private const int ParallelChunkSize = 1024;
+	private const int ParallelPoolLease = 256;
 	private static List<int>[] _parallelSerialChunkLists;
 	private static List<Particles.P>[] _parallelChunkBuffers;
-	private static readonly int[] _parallelSharedRem = new int[3];
+	// Cache-line padded (16 ints = 64 bytes per slot) so pool 0/1/2 leases never false-share across worker cores.
+	private static readonly int[] _parallelSharedRem = new int[48];
 
-	internal static void UpdateParticleEmitterSlotsParallel(SpellWorld world, IReadOnlyList<NoitaComponent> slots, int count,
-		Action<NoitaComponent, NoitaEntity> serialFallback)
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static int ClaimPoolLease(ref int sharedRem, int want)
 	{
+		int cur = Volatile.Read(ref sharedRem);
+		while (cur > 0) {
+			int take = cur < want ? cur : want;
+			int prev = Interlocked.CompareExchange(ref sharedRem, cur - take, cur);
+			if (prev == cur)
+				return take;
+			cur = prev;
+		}
+		return 0;
+	}
+
+	internal static void UpdateParticleEmitterSlotsParallel(SpellWorld world, ComponentSlots slots, int count,
+		Action<NoitaComponent, NoitaEntity> serialFallback, out long serialFallbackTicks, bool measureSerialFallback = false)
+	{
+		serialFallbackTicks = 0;
 		if (count <= 0)
 			return;
 		bool spLive = !Main.dedServ && Main.netMode == NetmodeID.SinglePlayer;
@@ -1064,12 +1129,18 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 						continue;
 					if (pe.LifecycleAdded && pe.TryFastCosmeticSaturatedStep(world, allowFast, fbMask, matterActive, enemyDeathMatter, cells, rules))
 						continue;
+					long s0 = measureSerialFallback ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 					serialFallback(pe, entity);
+					if (measureSerialFallback)
+						serialFallbackTicks += System.Diagnostics.Stopwatch.GetTimestamp() - s0;
 					if (allowFast)
 						fbMask = world.Particles.GetAuthoredSaturatedPoolMask(cells);
 				}
 				else if (c.Entity is { Alive: true } nonPe && nonPe is not PlayerProxy and not CastSampleNode) {
+					long s0 = measureSerialFallback ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 					serialFallback(c, nonPe);
+					if (measureSerialFallback)
+						serialFallbackTicks += System.Diagnostics.Stopwatch.GetTimestamp() - s0;
 				}
 			}
 			return;
@@ -1078,8 +1149,8 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 		Particles particles = world.Particles;
 		particles.GetPoolRemainingCapacities(cells, out int rem0, out int rem1, out int rem2);
 		_parallelSharedRem[0] = rem0;
-		_parallelSharedRem[1] = rem1;
-		_parallelSharedRem[2] = rem2;
+		_parallelSharedRem[16] = rem1;
+		_parallelSharedRem[32] = rem2;
 		byte satMask = (byte)((rem0 <= 0 ? 1 : 0) | (rem1 <= 0 ? 2 : 0) | (rem2 <= 0 ? 4 : 0));
 		Rectangle emissionView = particles.CurrentEmissionView();
 		bool keepBirthFrame = particles.CurrentKeepBirthFrame(Main.GameUpdateCount);
@@ -1089,6 +1160,10 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 		long worldFrame = world.Frame;
 		uint gameFrame = Main.GameUpdateCount;
 		int chunkCount = (count + ParallelChunkSize - 1) / ParallelChunkSize;
+		int leaseDivisor = Math.Max(chunkCount * 2, 1);
+		int lease0 = rem0 <= 0 ? 0 : Math.Clamp(rem0 / leaseDivisor, 1, ParallelPoolLease);
+		int lease1 = rem1 <= 0 ? 0 : Math.Clamp(rem1 / leaseDivisor, 1, ParallelPoolLease);
+		int lease2 = rem2 <= 0 ? 0 : Math.Clamp(rem2 / leaseDivisor, 1, ParallelPoolLease);
 
 		if (_parallelSerialChunkLists == null || _parallelSerialChunkLists.Length < chunkCount)
 			Array.Resize(ref _parallelSerialChunkLists, Math.Max(chunkCount, 64));
@@ -1110,12 +1185,11 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 			staging.Clear();
 			List<int> serialList = serialChunkLists[chunkIdx];
 			serialList.Clear();
-			int localRem0 = (satMask & 1) != 0 ? 0 : Volatile.Read(ref sharedRem[0]);
-			int localRem1 = (satMask & 2) != 0 ? 0 : Volatile.Read(ref sharedRem[1]);
-			int localRem2 = (satMask & 4) != 0 ? 0 : Volatile.Read(ref sharedRem[2]);
-			int used0 = 0, used1 = 0, used2 = 0;
+			ReadOnlySpan<NoitaComponent> span = slots.AsSpan();
+			int localRem0 = 0, localRem1 = 0, localRem2 = 0;
 			for (int i = start; i < end; i++) {
-				if (slots[i] is not { } comp)
+				NoitaComponent comp = span[i];
+				if (comp == null)
 					continue;
 				if (comp is not ParticleEmitterBehaviour pe) {
 					if (comp.Enabled && comp.Entity is { Alive: true } nonPe && nonPe is not PlayerProxy and not CastSampleNode)
@@ -1141,49 +1215,102 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 				if (pe._fastCosmeticFieldVersion != pe.FieldVersion ||
 					pe._fastCosmeticMatterActive != matterActive ||
 					pe._fastCosmeticEnemyDeathMatter != enemyDeathMatter ||
-					pe._spec == null || pe._specDirty || pe._spec.Clock != pe._clock || pe._specMaterialRules != rules) {
+					(pe._fastCosmeticEligible && (pe._spec == null || pe._specDirty || pe._fastSpecClock != pe._clock || pe._specMaterialRules != rules))) {
 					pe.RefreshFastCosmeticCache(matterActive, enemyDeathMatter, rules);
 				}
 				if (!pe._isEmitting)
 					continue;
-				if (!pe._fastCosmeticEligible || (pe._spec.Flags & EmitterSpec.P.OnlyInEmpty) != 0) {
+				if (!pe._fastCosmeticEligible || pe._fastOnlyInEmpty) {
 					serialList.Add(i);
 					continue;
 				}
 				if (wasStarted && pe._run.WaitForNextPulse(stopAfterImage: true))
 					continue;
-				bool needRngInit = pe._fastIntervalMin != pe._fastIntervalMax || pe._fastCountMin != pe._fastCountMax;
-				uint rng = needRngInit ? NoitaRandom.EngineAdvanceSteps(unchecked(baseEffectRng ^ ((uint)(i + 1) * 0x9E3779B9u)), 1u) : 0u;
-				int interval = pe._fastIntervalMin == pe._fastIntervalMax
-					? pe._fastIntervalMin
-					: NoitaRandom.EngineRange(ref rng, pe._fastIntervalMin, pe._fastIntervalMax);
+
+				uint rng = 0u;
+				bool rngInit = false;
+				int interval;
+				if (pe._fastIntervalMin == pe._fastIntervalMax) {
+					interval = pe._fastIntervalMin;
+				}
+				else {
+					rng = NoitaRandom.EngineAdvanceSteps(unchecked(baseEffectRng ^ ((uint)(i + 1) * 0x9E3779B9u)), 1u);
+					rngInit = true;
+					interval = NoitaRandom.EngineRange(ref rng, pe._fastIntervalMin, pe._fastIntervalMax);
+				}
 				pe._run.SetTimer(interval - 1);
-				int rolled = pe._fastCountMin == pe._fastCountMax
-					? pe._fastCountMin
-					: NoitaRandom.EngineRange(ref rng, pe._fastCountMin, pe._fastCountMax);
-				if (rolled < 1)
-					continue;
 
 				int poolIdx = pe._fastPoolIndex;
-				int approxRem = (satMask & (1 << poolIdx)) != 0 ? 0 :
-					(poolIdx == 0 ? localRem0 : poolIdx == 1 ? localRem1 : localRem2);
-				bool poolSaturated = approxRem <= 0;
-				if (poolSaturated && !pe._fastRememberCell && !pe._fastTrail)
+				int sharedSlot = poolIdx << 4;
+				ref int localRem = ref (poolIdx == 0 ? ref localRem0 : ref (poolIdx == 1 ? ref localRem1 : ref localRem2));
+				bool poolHasRoom = localRem > 0 || ((satMask & (1 << poolIdx)) == 0 && Volatile.Read(ref sharedRem[sharedSlot]) > 0);
+				if (!poolHasRoom) {
+					if (!pe._fastRememberCell && !pe._fastTrail)
+						continue;
+					if (!pe._fastRememberCell && pe._fastTrail && pe._fastTrailGap <= 0f && pe._fastCountMin >= 1 && pe._fastCountMax >= 1) {
+						float oxSat = entity.PreLuaOriginFrame == preLuaEpoch ? entity.PreLuaOriginX : entity.X;
+						float oySat = entity.PreLuaOriginFrame == preLuaEpoch ? entity.PreLuaOriginY : entity.Y;
+						pe._run.StartTrail(new Vector2(oxSat * NoitaScale.Px, oySat * NoitaScale.Px));
+						continue;
+					}
+					if (pe._fastRememberCell && pe._fastTrail && pe._fastTrailGap > 0f && pe._fastCountMin >= 1 && pe._fastCountMax >= 1 && pe._run.HasTrailStart) {
+						float oxSat = entity.PreLuaOriginFrame == preLuaEpoch ? entity.PreLuaOriginX : entity.X;
+						float oySat = entity.PreLuaOriginFrame == preLuaEpoch ? entity.PreLuaOriginY : entity.Y;
+						if (!rngInit)
+							rng = NoitaRandom.EngineAdvanceSteps(unchecked(baseEffectRng ^ ((uint)(i + 1) * 0x9E3779B9u)), 1u);
+						pe._run.StepSaturatedRememberedCell(pe._spec, oxSat, oySat, 1, ref rng,
+							entity.Rotation, entity.ScaleX, entity.ScaleY, pe._areaCircleSectorDeg, advanceRng: false);
+						continue;
+					}
+				}
+
+				int rolled;
+				if (pe._fastCountMin == pe._fastCountMax) {
+					rolled = pe._fastCountMin;
+				}
+				else {
+					if (!rngInit) {
+						rng = NoitaRandom.EngineAdvanceSteps(unchecked(baseEffectRng ^ ((uint)(i + 1) * 0x9E3779B9u)), 1u);
+						rngInit = true;
+					}
+					rolled = NoitaRandom.EngineRange(ref rng, pe._fastCountMin, pe._fastCountMax);
+				}
+				if (rolled < 1)
 					continue;
 
 				float ox = entity.PreLuaOriginFrame == preLuaEpoch ? entity.PreLuaOriginX : entity.X;
 				float oy = entity.PreLuaOriginFrame == preLuaEpoch ? entity.PreLuaOriginY : entity.Y;
 				bool offscreen = false;
-				if (!poolSaturated && pe._fastRequiresViewCheck) {
+				if (poolHasRoom && pe._fastRequiresViewCheck) {
 					float pad = pe._fastOffsetLen * MathF.Max(MathF.Abs(entity.ScaleX), MathF.Abs(entity.ScaleY)) + pe._fastEmitStaticPad;
 					Vector2 trailLast = pe._run.TrailLast;
 					offscreen = ParticleEmission.IsOffscreenNoita(emissionView, ox, oy,
 						pe._fastTrail && pe._run.HasTrailStart, trailLast.X / NoitaScale.Px, trailLast.Y / NoitaScale.Px, pad);
 				}
 
-				if (poolSaturated || offscreen) {
+				if (poolHasRoom && !offscreen) {
+					int need;
+					if (pe._fastTrail && pe._fastTrailGap > 0f && pe._run.HasTrailStart) {
+						Vector2 last = pe._run.TrailLast;
+						float dx = ox - last.X * (1f / NoitaScale.Px), dy = oy - last.Y * (1f / NoitaScale.Px);
+						need = (int)Math.Min(EmitterCount.MaxParticles, MathF.Ceiling(MathF.Sqrt(dx * dx + dy * dy) / pe._fastTrailGap));
+						if (need <= 0)
+							continue;
+					}
+					else {
+						need = Math.Min(rolled, EmitterCount.MaxParticles);
+					}
+					if (localRem < need && (satMask & (1 << poolIdx)) == 0 && Volatile.Read(ref sharedRem[sharedSlot]) > 0) {
+						int leaseFloor = poolIdx == 0 ? lease0 : poolIdx == 1 ? lease1 : lease2;
+						int want = Math.Max(leaseFloor, need - localRem);
+						localRem += ClaimPoolLease(ref sharedRem[sharedSlot], want);
+					}
+					poolHasRoom = localRem > 0;
+				}
+
+				if (!poolHasRoom || offscreen) {
 					if (pe._fastRememberCell) {
-						if (!needRngInit)
+						if (!rngInit)
 							rng = NoitaRandom.EngineAdvanceSteps(unchecked(baseEffectRng ^ ((uint)(i + 1) * 0x9E3779B9u)), 1u);
 						pe._run.StepSaturatedRememberedCell(pe._spec, ox, oy, rolled, ref rng,
 							entity.Rotation, entity.ScaleX, entity.ScaleY, pe._areaCircleSectorDeg, advanceRng: false);
@@ -1204,23 +1331,19 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 					continue;
 				}
 
-				if (!needRngInit)
+				if (!rngInit)
 					rng = NoitaRandom.EngineAdvanceSteps(unchecked(baseEffectRng ^ ((uint)(i + 1) * 0x9E3779B9u)), 1u);
 
 				double particleRng = (double)(((uint)baseParticleRng ^ ((uint)(i + 1) * 0x9E3779B9u)) % 2147483646u + 1u);
 				pe._run.EmitAuthoredToStaging(pe._spec, ox, oy, entity.Rotation, entity.ScaleX, entity.ScaleY,
 					pe._directionRandomDeg, pe._areaCircleSectorDeg, rolled, pe._fastRememberCell,
-					pe._fastRequiresViewCheck, emissionView, keepBirthFrame, approxRem, staging,
+					pe._fastRequiresViewCheck, emissionView, keepBirthFrame, localRem, staging,
 					ref rng, ref particleRng, out int added);
-				if (added > 0) {
-					if (poolIdx == 0) { localRem0 -= added; used0 += added; }
-					else if (poolIdx == 1) { localRem1 -= added; used1 += added; }
-					else { localRem2 -= added; used2 += added; }
-				}
+				localRem -= added;
 			}
-			if (used0 > 0) Interlocked.Add(ref sharedRem[0], -used0);
-			if (used1 > 0) Interlocked.Add(ref sharedRem[1], -used1);
-			if (used2 > 0) Interlocked.Add(ref sharedRem[2], -used2);
+			if (localRem0 > 0) Interlocked.Add(ref sharedRem[0], localRem0);
+			if (localRem1 > 0) Interlocked.Add(ref sharedRem[16], localRem1);
+			if (localRem2 > 0) Interlocked.Add(ref sharedRem[32], localRem2);
 		});
 
 		world.MaterialEffectRandom = NoitaRandom.EngineAdvanceSteps(baseEffectRng, 2u + (uint)count);
@@ -1228,13 +1351,16 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 		if (admitted > 0)
 			NoitaRandom.Step(ref cells.MaterialParticleRandom);
 
+		long fb0 = measureSerialFallback ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 		for (int c = 0; c < chunkCount; c++) {
 			List<int> serial = serialChunkLists[c];
 			for (int k = 0; k < serial.Count; k++) {
-				NoitaComponent comp = slots[serial[k]];
-				serialFallback(comp, comp.Entity);
+				if (slots[serial[k]] is { Entity: { } ent } comp)
+					serialFallback(comp, ent);
 			}
 		}
+		if (measureSerialFallback)
+			serialFallbackTicks = System.Diagnostics.Stopwatch.GetTimestamp() - fb0;
 	}
 
 	internal bool TryFastCosmeticSaturatedStep(SpellWorld w)
@@ -1449,7 +1575,7 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 			_clock = World.IsPrivateCast ? (uint)World.Frame : (uint)Main.GameUpdateCount;
 		}
 		Emission kind = Kind();
-		ushort real = kind == Emission.Cosmetic || fromInventory ? (ushort)0 : Cells.Matter.Id(_emittedMaterialName);
+		ushort real = kind == Emission.Cosmetic || fromInventory ? (ushort)0 : ResolveEmittedMaterialId();
 		if (kind != Emission.Cosmetic && real == 0 && !fromInventory)
 			return;
 		if (_run.Started && _run.WaitForNextPulse(stopAfterImage: kind != Emission.Create || fromInventory)) {
@@ -1579,15 +1705,24 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 			_run.UpdateCreatedCells(w, this, s, real);
 			return;
 		}
-		bool overGasAndFire = !CollideWithGasAndFire, onlyWithRoom = B("emit_only_if_there_is_space");
+		EnsureMaterialFields();
+		bool overGasAndFire = !CollideWithGasAndFire, onlyWithRoom = _emitOnlyIfSpace;
 		bool drawLong = (s.Raster & ParticleShot.DrawLong) != 0;
 		bool drawOnGrid = (s.Raster & ParticleShot.DrawOnGrid) != 0;
-		bool renderBack = B("render_back", true);
+		bool renderBack = _renderBack;
 		bool thrown = _emitRealParticles;
+		bool trail = (s.Flags & EmitterSpec.P.Trail) != 0;
+		if (kind == Emission.Real && thrown && trail && !fromInventory && Main.netMode == NetmodeID.Server &&
+			(!_run.Started || w.Frame % 6 == 0) && Entity.First<ProjectileBehaviour>() != null &&
+			Entity.First<VelocityBehaviour>() is { } carrier)
+			Multiplayer.WorldReplication.PrefetchMaterialTrail(Entity, carrier.Velocity);
+		if (kind == Emission.Real && thrown && !fromInventory && !onlyWithRoom && trail &&
+			string.IsNullOrEmpty(s.File) && Emitted == null && VomitPowderBudget <= 0) {
+			_run.UpdateRealTrailParticles(w, this, s, real, pull, renderBack, _cachedRealAppearance);
+			return;
+		}
 		// Only the space-checked throw sets the placement deadline. The native pass supplies ARGB to the carried cell.
-		CellParticles.EmitterAppearance? appearance = kind == Emission.Real ? new(thrown ? 0u : Core.WorldGen.BiomeDef.ArgbToPixel(U("color")),
-			B("color_is_based_on_pos"), B("particle_single_width", true), B("render_ultrabright"), F("custom_alpha", -1),
-			B("fade_based_on_lifetime"), ExpiresIfUnplaced: thrown && onlyWithRoom) : null;
+		CellParticles.EmitterAppearance? appearance = kind == Emission.Real ? _cachedRealAppearance : null;
 		float drag = s.Values[EmitterSpec.P.Drag];
 		var sprayLoop = fromInventory && kind == Emission.Real && NativeAudioSystem.CanPublish
 			? Entity.First("AudioLoopComponent", tag: "sound_spray") as AudioLoopComponent : null;
@@ -1595,13 +1730,8 @@ public sealed partial class ParticleEmitterBehaviour() : NoitaComponent("Particl
 		Func<ParticleEmitterBehaviour, int, float> feed = fromInventory
 			? (sprayParticles == null ? static (self, c) => self.Feed(c) : static (self, c) => self.SamplePulseFeed(c))
 			: null;
-		bool trail = (s.Flags & EmitterSpec.P.Trail) != 0;
-		if (kind == Emission.Real && thrown && trail && !fromInventory && Main.netMode == NetmodeID.Server &&
-			(!_run.Started || w.Frame % 6 == 0) && Entity.First<ProjectileBehaviour>() != null &&
-			Entity.First<VelocityBehaviour>() is { } carrier)
-			Multiplayer.WorldReplication.PrefetchMaterialTrail(Entity, carrier.Velocity);
 		// The native pass prices an inventory pulse, then calls the same sampler as a thrown trail.
-		bool bottleLeak = fromInventory && !trail && F("b2_force") == 0f &&
+		bool bottleLeak = fromInventory && !trail && _b2Force == 0f &&
 			Entity.First("PotionComponent", includeDisabled: true) != null;
 
 		var previousPulse = _pulse;

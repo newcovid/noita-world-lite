@@ -30,6 +30,8 @@ public sealed class EntityFactory
 	private readonly ConditionalWeakTable<ComponentDef, AuthoredSeed> _authored = new();
 	private readonly ConditionalWeakTable<ComponentDef, AuthoredSeed>.CreateValueCallback _parseAuthored;
 	private readonly ConcurrentDictionary<string, EntityDef> _fastXmlDefs = new(StringComparer.Ordinal);
+	private readonly ConcurrentDictionary<string, Dictionary<string, object>> _defaultFields = new(StringComparer.Ordinal);
+	private readonly Func<string, Dictionary<string, object>> _buildDefaultFields;
 	[ThreadStatic] private static EntityDef[] t_batchDefs;
 
 	/// <summary>Component types instantiated without a behaviour class (coverage report), with counts.</summary>
@@ -43,6 +45,7 @@ public sealed class EntityFactory
 		Schema = schema;
 		Xml = xml;
 		_parseAuthored = ParseAuthored;
+		_buildDefaultFields = BuildDefaultFields;
 		Register("AbilityComponent", () => new AbilityActions());
 		Register("ManaReloaderComponent", () => new ManaReloader());
 	}
@@ -412,38 +415,47 @@ public sealed class EntityFactory
 
 	private static void RecordUnknown(string key) => UnknownFields.AddOrUpdate(key, 1, static (_, n) => n + 1);
 
-	private void InitializeFields(NoitaComponent c, string type, IReadOnlyDictionary<string, string> attrs, bool authoredXml, Action<string> unknown)
+	private Dictionary<string, object> BuildDefaultFields(string type)
 	{
 		ComponentTypeSchema schema = Schema[type];
+		var bag = new Dictionary<string, object>(schema != null ? schema.Fields.Count + 4 : 4, StringComparer.Ordinal);
 		if (schema != null) {
-			c.Fields.EnsureCapacity(schema.Fields.Count);
 			foreach (FieldSchema f in schema.Fields.Values)
-				c.Fields[f.Name] = f.DefaultValue;
+				bag[f.Name] = f.DefaultValue;
 		}
 		// The native pass initializes these LensValues; the documentation's '-' omits their constructor values.
 		if (type == "CharacterPlatformingComponent") {
-			c.Fields["velocity_min_x"] = -50f; c.Fields["velocity_max_x"] = 50f;
-			c.Fields["velocity_min_y"] = -200f; c.Fields["velocity_max_y"] = 200f;
-			c.Fields["run_velocity"] = 40f; c.Fields["fly_velocity_x"] = 30f;
+			bag["velocity_min_x"] = -50f; bag["velocity_max_x"] = 50f;
+			bag["velocity_min_y"] = -200f; bag["velocity_max_y"] = 200f;
+			bag["run_velocity"] = 40f; bag["fly_velocity_x"] = 30f;
 		}
 		// The native passes initialize the PathFinding LensValue to 1.
-		if (type == "PathFindingComponent") c.Fields["jump_velocity_multiplier"] = 1f;
+		if (type == "PathFindingComponent") bag["jump_velocity_multiplier"] = 1f;
 		// WormComponent holds the constructor's base ground deceleration; the schema omits it.
-		if (type == "WormComponent") c.Fields["ground_decceleration"] = 3f;
+		if (type == "WormComponent") bag["ground_decceleration"] = 3f;
 		// omitted ParticleEmitterComponent gravity starts at (0, 200).
-		if (type == "ParticleEmitterComponent") c.Fields["gravity"] = new Vec2(0f, 200f);
-		if (type == "SpriteParticleEmitterComponent") c.Fields["scale"] = new Vec2(1, 1);
+		if (type == "ParticleEmitterComponent") bag["gravity"] = new Vec2(0f, 200f);
+		if (type == "SpriteParticleEmitterComponent") bag["scale"] = new Vec2(1, 1);
 		// CollisionTriggerComponent defaults, before the XML fields are read.
 		if (type == "CollisionTriggerComponent") {
-			c.Fields["width"] = c.Fields["height"] = c.Fields["radius"] = 32f;
-			c.Fields["required_tag"] = "mortal";
-			c.Fields["destroy_this_entity_when_triggered"] = true;
-			c.Fields["remove_component_when_triggered"] = c.Fields["self_trigger"] = false;
-			c.Fields["timer_for_destruction"] = c.Fields["mTimer"] = 0;
-			c.Fields["skip_self_frames"] = 60;
+			bag["width"] = bag["height"] = bag["radius"] = 32f;
+			bag["required_tag"] = "mortal";
+			bag["destroy_this_entity_when_triggered"] = true;
+			bag["remove_component_when_triggered"] = bag["self_trigger"] = false;
+			bag["timer_for_destruction"] = bag["mTimer"] = 0;
+			bag["skip_self_frames"] = 60;
 		}
+		return bag;
+	}
+
+	private void InitializeFields(NoitaComponent c, string type, IReadOnlyDictionary<string, string> attrs, bool authoredXml, Action<string> unknown)
+	{
+		Dictionary<string, object> defaults = _defaultFields.GetOrAdd(type, _buildDefaultFields);
+		if (defaults.Count > 0)
+			c.SeedAuthoredFields(defaults);
 
 		if (attrs != null) {
+			ComponentTypeSchema schema = Schema[type];
 			foreach (var kv in attrs) {
 				string key = kv.Key;
 				switch (key) {
@@ -463,20 +475,20 @@ public sealed class EntityFactory
 						Vec2 v = c.Get(field) is Vec2 old ? old : default;
 						float n = NoitaComponent.ToFloat(kv.Value);
 						v = part is "x" or "min" ? v with { X = n } : v with { Y = n };
-						c.Fields[field] = v;
+						c.SetSeedField(field, v);
 						continue;
 					}
 					if (fs != null) {
 						// composite types (aabb, fcolor, ...) are kept as dotted keys: "color.r", "randomize_velocity.min_x"
-						c.Fields[key] = NoitaComponent.ToFloat(kv.Value);
+						c.SetSeedField(key, NoitaComponent.ToFloat(kv.Value));
 						continue;
 					}
 				}
 				if (schema != null && schema.Fields.TryGetValue(key, out FieldSchema f2)) {
-					c.Fields[key] = authoredXml ? ComponentSchema.ConvertXmlAttribute(f2.Type, kv.Value) : ComponentSchema.Convert(f2.Type, kv.Value);
+					c.SetSeedField(key, authoredXml ? ComponentSchema.ConvertXmlAttribute(f2.Type, kv.Value) : ComponentSchema.Convert(f2.Type, kv.Value));
 				}
 				else {
-					c.Fields[key] = kv.Value;
+					c.SetSeedField(key, kv.Value);
 					if (schema != null)
 						unknown(type + "." + key);
 				}
