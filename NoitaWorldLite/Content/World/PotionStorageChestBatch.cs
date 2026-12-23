@@ -20,7 +20,6 @@ namespace NoitaWorld.Content.World;
 /// <summary>Continue the native chest button at the first source the original loop has not processed.</summary>
 public sealed class PotionStorageChestBatch : ModSystem
 {
-	internal static readonly Guid ReviewedHost = new("7b8a9f2a-b51f-4957-bcbc-cf6609b474c8");
 	private enum Step { Original, Next, Wait, NextEmpty }
 
 	private sealed record Continuation(WorldFileData File, NetworkPeer Peer, Player Player, Chest Chest, OpenBatch Kind, int Next,
@@ -33,7 +32,7 @@ public sealed class PotionStorageChestBatch : ModSystem
 
 	public override void Load()
 	{
-		if (Main.dedServ || typeof(ChestUI).Module.ModuleVersionId != ReviewedHost) return;
+		if (Main.dedServ) return;
 		_loot = Bind(nameof(ChestUI.LootAll), Type.EmptyTypes, BindLoot);
 		_deposit = Bind(nameof(ChestUI.DepositAll), [typeof(ContainerTransferContext)], BindDeposit);
 		_quick = Bind(nameof(ChestUI.QuickStack), [typeof(ContainerTransferContext), typeof(bool)], BindQuick);

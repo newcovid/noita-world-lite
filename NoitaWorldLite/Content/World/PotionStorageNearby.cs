@@ -30,7 +30,6 @@ public sealed class PotionStorageNearby : ModSystem
 
 	public override void Load()
 	{
-		if (typeof(Player).Module.ModuleVersionId != PotionStorageChestBatch.ReviewedHost) return;
 		try {
 			const BindingFlags access = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 			_usesChest = typeof(Chest).GetMethod("IsPlayerInChest", access).CreateDelegate<Func<int, bool>>();

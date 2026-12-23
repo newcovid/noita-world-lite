@@ -122,11 +122,16 @@ public class SpellItem : ModItem
 
 	internal static void RegisterStorageComparison(Mod mod)
 	{
-		if (!ModLoader.TryGetMod("MagicStorage", out var storage) || storage.Version < new Version(0, 7)) return;
+		if (!ModLoader.TryGetMod("MagicStorage", out var storage)) return;
 		// Magic Storage compares a temporary save tag after tML's ordinary stacking checks.
 		// The stack identity is only needed for inventory transactions and real saves.
-		storage.Call("Create Aggregator", mod, "SpellCards", (Func<Item, bool>)(item => item.ModItem is SpellItem), null,
-			(Action<ModItem, TagCompound>)((item, tag) => { if (item is SpellItem) tag.Remove(CardIdTag); }));
+		try {
+			storage.Call("Create Aggregator", mod, "SpellCards", (Func<Item, bool>)(item => item.ModItem is SpellItem), null,
+				(Action<ModItem, TagCompound>)((item, tag) => { if (item is SpellItem) tag.Remove(CardIdTag); }));
+		}
+		catch (Exception error) {
+			mod.Logger.Warn($"Could not register Magic Storage spell card aggregator (version {storage.Version}).", error);
+		}
 	}
 
 	public override void OnCreated(ItemCreationContext context)

@@ -14,21 +14,21 @@ public sealed class MagicStoragePinyinAliases : ModSystem
 {
 	private const string Plugin = "MagicStoragePinYin144";
 	private const string PluginType = Plugin + "." + Plugin;
-	private static readonly Version LegacyVersion = new(1, 0);
-	private static readonly Version CurrentVersion = new(2, 1, 1);
 	private ILHook _itemSearch;
 
 	public override void PostSetupContent()
 	{
-		if (Main.dedServ || !ModLoader.TryGetMod(Plugin, out Mod pinyin))
-			return;
-		bool legacy = pinyin.Version == LegacyVersion;
-		if (!legacy && pinyin.Version != CurrentVersion)
+		if (Main.dedServ || !ModLoader.TryGetMod(Plugin, out Mod pinyin) || pinyin.Code == null)
 			return;
 
 		try {
-			var filter = pinyin.Code.GetType(PluginType)?.GetMethod(legacy ? "DetourItemFilters" : "DetourFilterBySearchText",
-				BindingFlags.NonPublic | BindingFlags.Static);
+			Type pluginType = pinyin.Code.GetType(PluginType);
+			MethodInfo filter = pluginType?.GetMethod("DetourFilterBySearchText", BindingFlags.NonPublic | BindingFlags.Static);
+			bool legacy = false;
+			if (filter == null) {
+				filter = pluginType?.GetMethod("DetourItemFilters", BindingFlags.NonPublic | BindingFlags.Static);
+				legacy = true;
+			}
 			if (filter == null) {
 				ReportUnavailable();
 				return;

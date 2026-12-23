@@ -6,6 +6,7 @@ using Mono.Cecil.Cil;
 using MonoMod.Cil;
 using MonoMod.RuntimeDetour;
 using NoitaWorld.Content.Multiplayer;
+using NoitaWorld.Core.Cells;
 using NoitaWorld.Core.Multiplayer;
 using Terraria;
 using Terraria.ID;
@@ -23,15 +24,23 @@ public sealed class ImproveGameMining : ModSystem
 
 	public override void PostSetupContent()
 	{
-		if (!ModLoader.TryGetMod("ImproveGame", out Mod improveGame) || improveGame.Version != new Version(1, 8, 2)) return;
+		if (!ModLoader.TryGetMod("ImproveGame", out Mod improveGame) || improveGame.Code is not { } code) return;
 		try {
-			var code = improveGame.Code;
 			_wand = code.GetType("ImproveGame.Content.Items.MagickWand", throwOnError: true);
-			_tileMode = code.GetType("ImproveGame.Common.ModSystems.WandSystem", throwOnError: true).GetField("TileMode", Members);
-			_extraRange = _wand.GetField("ExtraRange", Members);
-			_killSize = _wand.GetField("KillSize", Members);
-			_selection = new ILHook(_wand.GetMethod("ModifySelectedTiles", Members), IncludeSelection);
-			if (!Main.dedServ) _fixed = new ILHook(_wand.GetMethod("FixedModeAction", Members), IncludeFixedRange);
+			_tileMode = code.GetType("ImproveGame.Common.ModSystems.WandSystem", throwOnError: true).GetField("TileMode", Members)
+				?? throw new MissingFieldException("ImproveGame.Common.ModSystems.WandSystem", "TileMode");
+			_extraRange = _wand.GetField("ExtraRange", Members)
+				?? throw new MissingFieldException(_wand.FullName, "ExtraRange");
+			_killSize = _wand.GetField("KillSize", Members)
+				?? throw new MissingFieldException(_wand.FullName, "KillSize");
+			MethodInfo modifySelected = _wand.GetMethod("ModifySelectedTiles", Members)
+				?? throw new MissingMethodException(_wand.FullName, "ModifySelectedTiles");
+			_selection = new ILHook(modifySelected, IncludeSelection);
+			if (!Main.dedServ) {
+				MethodInfo fixedAction = _wand.GetMethod("FixedModeAction", Members)
+					?? throw new MissingMethodException(_wand.FullName, "FixedModeAction");
+				_fixed = new ILHook(fixedAction, IncludeFixedRange);
+			}
 		}
 		catch (Exception error) {
 			Unload();
@@ -45,19 +54,22 @@ public sealed class ImproveGameMining : ModSystem
 		_selection?.Dispose();
 		_fixed = _selection = null;
 		_wand = null;
+		_tileMode = _extraRange = _killSize = null;
 	}
 
 	private void IncludeSelection(ILContext il)
 	{
 		var cursor = new ILCursor(il);
-		// Tile Mode is already true at this test. Leave native foreground and wall actions to ImproveGame.
-		cursor.GotoNext(MoveType.After, op => op.MatchCall(typeof(Tile), "get_HasTile"));
+		// Tile Mode is already true at this test. Leave native foreground and wall actions to ImproveGame,
+		// and also clear diggable Noita matter/rigid bodies on empty tiles and non-solid/actuated overlap tiles.
+		if (!cursor.TryGotoNext(MoveType.After, op => op.MatchCall(typeof(Tile), "get_HasTile")))
+			throw new InvalidOperationException("Unexpected ImproveGame ModifySelectedTiles layout.");
 		cursor.Emit(OpCodes.Ldarg_0);
 		cursor.Emit(OpCodes.Ldarg_1);
 		cursor.Emit(OpCodes.Ldarg_2);
 		cursor.Emit(OpCodes.Ldarg_3);
 		cursor.EmitDelegate<Func<bool, ModItem, Player, int, int, bool>>((occupied, wand, player, x, y) => {
-			if (!occupied && CanMine(player, wand))
+			if (CanMine(player, wand) && (!occupied || (WorldGen.InWorld(x, y, 1) && LooseDigging.AllowsForegroundOverlap(Main.tile[x, y]))))
 				LooseDigging.Dig(player, x, y, PickPower(player));
 			return occupied;
 		});
@@ -66,7 +78,8 @@ public sealed class ImproveGameMining : ModSystem
 	private void IncludeFixedRange(ILContext il)
 	{
 		var cursor = new ILCursor(il);
-		cursor.GotoNext(MoveType.After, op => op.MatchCall(_wand, "GetRectangle"));
+		if (!cursor.TryGotoNext(MoveType.After, op => op.MatchCall(_wand, "GetRectangle")))
+			throw new InvalidOperationException("Unexpected ImproveGame FixedModeAction layout.");
 		cursor.Emit(OpCodes.Dup);
 		cursor.Emit(OpCodes.Ldarg_0);
 		cursor.Emit(OpCodes.Ldarg_1);
@@ -79,14 +92,16 @@ public sealed class ImproveGameMining : ModSystem
 
 	private void MineFixedRange(Rectangle area, ModItem wand, Player player)
 	{
-		if (_tileMode.GetValue(null) is not true || !CanMine(player, wand)) return;
+		if (_tileMode?.GetValue(null) is not true || !CanMine(player, wand)) return;
 		if (Main.netMode == NetmodeID.SinglePlayer)
 			DigArea(player, area);
-		else if (NetworkSession.Ready && ClientMatter.World is { } world) {
+		else if (NetworkSession.Ready && LooseDigging.HasAnyMatterOrBodies(LooseDigging.ActiveWorld)) {
+			CellWorld activeWorld = LooseDigging.ActiveWorld;
+			Func<int, int, CellWorld> viewAt = LooseDigging.ActiveViewAt;
 			int pick = PickPower(player);
 			for (int y = area.Top; y < area.Bottom; y++)
 				for (int x = area.Left; x < area.Right; x++)
-					if (LooseDigging.HasTarget(world, x, y, pick)) {
+					if (LooseDigging.HasTarget(activeWorld, x, y, pick, viewAt)) {
 						Point center = area.Center;
 						NetworkSession.Send(NetworkSession.Client, PacketKind.BlastWandDig, w => {
 							w.Write(center.X);

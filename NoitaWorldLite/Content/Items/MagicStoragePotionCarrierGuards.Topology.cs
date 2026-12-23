@@ -1,8 +1,10 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using Mono.Cecil;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
 using NoitaWorld.Content.Diagnostics;
@@ -264,12 +266,22 @@ public sealed partial class MagicStoragePotionCarrierGuards
 
 	private void PatchNetworkAssignment(ILContext il)
 	{
-		ExpectCall(il, 0x003d, "ReportSecurityNetworkAssignment", OpCodes.Call);
+		Instruction call = il.Body.Instructions.SingleOrDefault(op => op.OpCode == OpCodes.Call &&
+			op.Operand is MethodReference { Name: "ReportSecurityNetworkAssignment" })
+			?? il.Body.Instructions.Single(op => op.OpCode == OpCodes.Call &&
+				op.Operand is MethodReference { Name: "ChangeNetworkAssignments" });
+		Instruction argId = call.Previous;
+		Instruction heartLoad = argId?.Previous;
+		Instruction playerLoad = heartLoad?.Previous;
+		if (argId == null || !argId.MatchLdarg(2) ||
+			heartLoad == null || !heartLoad.MatchLdloc(out int heartLocal) ||
+			playerLoad == null || !playerLoad.MatchLdloc(out int playerLocal))
+			throw new InvalidDataException("Unexpected Magic Storage security network assignment.");
 		var cursor = new ILCursor(il);
-		cursor.Goto(At(il, 0x003a), MoveType.AfterLabel);
+		cursor.Goto(playerLoad, MoveType.AfterLabel);
 		var proceed = cursor.DefineLabel();
-		cursor.Emit(OpCodes.Ldloc_1);
-		cursor.Emit(OpCodes.Ldloc_3);
+		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[playerLocal]);
+		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[heartLocal]);
 		cursor.Emit(OpCodes.Ldarg_2);
 		cursor.EmitDelegate<Func<Player, TileEntity, int, bool>>(DeniedNetworkAssignment);
 		cursor.Emit(OpCodes.Brfalse, proceed);
@@ -280,14 +292,16 @@ public sealed partial class MagicStoragePotionCarrierGuards
 
 	private void PatchNetworkProjection(ILContext il)
 	{
-		var store = At(il, 0x0029);
-		if (store.OpCode != OpCodes.Stfld || store.Operand is not Mono.Cecil.FieldReference field || field.Name != "assignedNetwork")
-			throw new System.IO.InvalidDataException("Unexpected Magic Storage network projection.");
+		Instruction store = il.Body.Instructions.Single(op => op.OpCode == OpCodes.Stfld &&
+			op.Operand is FieldReference { Name: "assignedNetwork" });
+		Instruction componentLoad = store.Previous?.Previous;
+		if (componentLoad == null || !componentLoad.MatchLdloc(out int componentLocal) || store.Next == null)
+			throw new InvalidDataException("Unexpected Magic Storage network projection.");
 		var cursor = new ILCursor(il);
-		cursor.Goto(At(il, 0x0027), MoveType.AfterLabel);
-		cursor.Emit(OpCodes.Ldloc_3);
+		cursor.Goto(componentLoad, MoveType.AfterLabel);
+		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[componentLocal]);
 		cursor.EmitDelegate<Func<TileEntity, bool>>(component =>
 			Main.netMode == NetmodeID.Server && ProtectsNetwork(component));
-		cursor.Emit(OpCodes.Brtrue, Label(il, 0x002e));
+		cursor.Emit(OpCodes.Brtrue, il.DefineLabel(store.Next));
 	}
 }

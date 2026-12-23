@@ -14,12 +14,11 @@ public sealed class RecipeBrowserPinyinAliases : ModSystem
 {
 	private const string Plugin = "RecipeBrowserPinyin";
 	private const string PluginType = Plugin + "." + Plugin;
-	private static readonly Version SupportedVersion = new(1, 3, 0);
 	private ILHook _itemSearch;
 
 	public override void PostSetupContent()
 	{
-		if (Main.dedServ || !ModLoader.TryGetMod(Plugin, out Mod pinyin) || pinyin.Version != SupportedVersion)
+		if (Main.dedServ || !ModLoader.TryGetMod(Plugin, out Mod pinyin) || pinyin.Code == null)
 			return;
 
 		try {

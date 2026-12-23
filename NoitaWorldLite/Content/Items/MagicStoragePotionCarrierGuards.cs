@@ -33,7 +33,7 @@ public sealed partial class MagicStoragePotionCarrierGuards : ModSystem
 		if (!ModLoader.TryGetMod("MagicStorage", out var storage)) return;
 		try {
 			if (!MagicStoragePotionSelection.Supported(storage))
-				throw new InvalidDataException("Magic Storage package differs from the reviewed 0.7.0.11 build.");
+				throw new InvalidDataException("Magic Storage loaded assembly is unavailable.");
 			Assembly code = storage.Code;
 			Type heart = code.GetType("MagicStorage.Components.TEStorageHeart", true);
 			Type unit = code.GetType("MagicStorage.Components.TEStorageUnit", true);
@@ -44,7 +44,7 @@ public sealed partial class MagicStoragePotionCarrierGuards : ModSystem
 			Attach(unit, "RemoveItemsAndSpawnCore", 0, PatchExtraction);
 			Attach(unit, "AttemptItemTransfer", 3, PatchTransfer);
 			BindTopology(code, unit, heart);
-			Mod.Logger.Info("Magic Storage 0.7.0.11 potion carrier write guards installed.");
+			Mod.Logger.Info($"Magic Storage ({storage.Version}) potion carrier write guards installed.");
 		}
 		catch (Exception error) {
 			Unload();
@@ -68,35 +68,30 @@ public sealed partial class MagicStoragePotionCarrierGuards : ModSystem
 	private static MethodInfo Method(Type owner, string name, int parameterCount) =>
 		owner.GetMethods(HostMethods).Single(method => method.Name == name && method.GetParameters().Length == parameterCount);
 
-	private static Instruction At(ILContext il, int offset) =>
-		il.Body.Instructions.Single(instruction => instruction.Offset == offset);
-
-	private static void ExpectCall(ILContext il, int offset, string method, OpCode opcode)
-	{
-		var instruction = At(il, offset);
-		if (instruction.OpCode != opcode || instruction.Operand is not MethodReference called || called.Name != method)
-			throw new InvalidDataException($"Unexpected Magic Storage instruction in {il.Method.Name}: {offset:x4}.");
-	}
-
-	private static ILLabel Label(ILContext il, int offset)
-	{
-		var cursor = new ILCursor(il);
-		cursor.Goto(At(il, offset), MoveType.Before);
-		return cursor.MarkLabel();
-	}
-
 	private IEnumerable<Item> Items(TileEntity unit) => (IEnumerable<Item>)_unitItems.Invoke(unit, null);
 
 	private bool Reserved(TileEntity unit) => _coreReserved?.Invoke(unit) == true;
 
 	private void PatchExactDeletion(ILContext il)
 	{
-		ExpectCall(il, 0x00fb, "SequenceEqual", OpCodes.Call);
-		ILLabel next = Label(il, 0x017f);
+		Instruction seqCall = il.Body.Instructions.Single(op => op.OpCode == OpCodes.Call &&
+			op.Operand is MethodReference { Name: "SequenceEqual" });
+		if (seqCall.Next == null || !seqCall.Next.MatchBrfalse(out ILLabel nextLabel) ||
+			nextLabel.Target == null || seqCall.Next.Next == null)
+			throw new InvalidDataException("Unexpected Magic Storage exact deletion comparison.");
+		Instruction itemRead = il.Body.Instructions.Single(op =>
+			op.OpCode == OpCodes.Callvirt && op.Operand is MethodReference { Name: "get_Item" } &&
+			op.Previous != null && op.Previous.MatchLdloc(out _) &&
+			op.Previous.Previous is { OpCode.Code: Code.Ldfld, Operand: FieldReference { Name: "items" } } &&
+			op.Previous.Previous.Previous != null && op.Previous.Previous.Previous.MatchLdloc(out _) &&
+			op.Next != null && op.Next.MatchStloc(out _));
+		itemRead.Previous.Previous.Previous.MatchLdloc(out int unitLocal);
+		itemRead.Next.MatchStloc(out int itemLocal);
+		ILLabel next = il.DefineLabel(nextLabel.Target);
 		var cursor = new ILCursor(il);
-		cursor.Goto(At(il, 0x0102), MoveType.AfterLabel);
-		cursor.Emit(OpCodes.Ldloc_3);
-		cursor.Emit(OpCodes.Ldloc_S, il.Body.Variables[5]);
+		cursor.Goto(seqCall.Next.Next, MoveType.AfterLabel);
+		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[unitLocal]);
+		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[itemLocal]);
 		cursor.EmitDelegate<Func<TileEntity, Item, bool>>((unit, item) => {
 			bool denied = Reserved(unit) || PotionStorageExchange.IsManaged(item);
 			if (denied) RuntimeDiagnostics.Observer?.Event("magic_storage_carrier_exact_blocked", new { unit.Position });
@@ -107,14 +102,21 @@ public sealed partial class MagicStoragePotionCarrierGuards : ModSystem
 
 	private void PatchBulkDeletion(ILContext il)
 	{
-		ExpectCall(il, 0x0085, "TryWithdraw", OpCodes.Callvirt);
-		var unchanged = At(il, 0x0093);
-		if (!unchanged.MatchBrtrue(out ILLabel repeat) || repeat.Target != At(il, 0x00c2))
+		Instruction tryWithdraw = il.Body.Instructions.Single(op => op.OpCode == OpCodes.Callvirt &&
+			op.Operand is MethodReference { Name: "TryWithdraw", Parameters.Count: 3 });
+		Instruction isAir = il.Body.Instructions.SkipWhile(op => op != tryWithdraw).First(op =>
+			op.OpCode == OpCodes.Callvirt && op.Operand is MethodReference { Name: "get_IsAir" });
+		Instruction unchanged = isAir.Next;
+		if (unchanged == null || !unchanged.MatchBrtrue(out ILLabel repeat) || repeat.Target == null)
 			throw new InvalidDataException("Unexpected Magic Storage bulk deletion continuation.");
+		Instruction moveNext = il.Body.Instructions.Single(op => op.OpCode == OpCodes.Callvirt &&
+			op.Operand is MethodReference { Name: "MoveNext" });
+		if (moveNext.Previous == null || !moveNext.Previous.MatchLdloc(out _))
+			throw new InvalidDataException("Unexpected Magic Storage bulk deletion enumerator.");
 		// An actual failed withdrawal must advance to the next Unit.
-		unchanged.Operand = Label(il, 0x00cd);
+		unchanged.Operand = il.DefineLabel(moveNext.Previous);
 		var cursor = new ILCursor(il);
-		cursor.Goto(At(il, 0x0085), MoveType.AfterLabel);
+		cursor.Goto(tryWithdraw, MoveType.AfterLabel);
 		cursor.Remove();
 		cursor.EmitDelegate<Func<TileEntity, Item, bool, bool, Item>>(WithdrawForDestruction);
 	}
@@ -181,20 +183,37 @@ public sealed partial class MagicStoragePotionCarrierGuards : ModSystem
 
 	private void PatchTransfer(ILContext il)
 	{
-		ExpectCall(il, 0x0075, "CanCombineItems", OpCodes.Call);
-		ExpectCall(il, 0x0155, "get_Item", OpCodes.Callvirt);
-		ExpectCall(il, 0x016f, "RemoveAt", OpCodes.Callvirt);
-		ILLabel next = Label(il, 0x011e), done = Label(il, 0x019e);
-		var tail = At(il, 0x0147);
-		var read = At(il, 0x0155);
-		var remove = At(il, 0x016f);
+		Instruction initStore = il.Body.Instructions.First(op => op.OpCode == OpCodes.Stind_Ref);
+		if (initStore.Next == null)
+			throw new InvalidDataException("Unexpected Magic Storage transfer initialization.");
+		Instruction canCombine = il.Body.Instructions.Single(op => op.OpCode == OpCodes.Call &&
+			op.Operand is MethodReference { Name: "CanCombineItems" });
+		if (canCombine.Next == null || !canCombine.Next.MatchBrfalse(out ILLabel nextLabel) || nextLabel.Target == null ||
+			canCombine.Previous?.Previous is not { } sourceLoad || !sourceLoad.MatchLdloc(out int sourceItemLocal) ||
+			sourceLoad.Previous is not { } destLoad || !destLoad.MatchLdloc(out _))
+			throw new InvalidDataException("Unexpected Magic Storage transfer combine check.");
+		Instruction isFull = il.Body.Instructions.Single(op => op.OpCode == OpCodes.Callvirt &&
+			op.Operand is MethodReference { Name: "get_IsFull" });
+		if (isFull.Next == null || !isFull.Next.MatchBrtrue(out ILLabel doneLabel) || doneLabel.Target == null)
+			throw new InvalidDataException("Unexpected Magic Storage transfer fullness check.");
+		Instruction isEmptyCheck = il.Body.Instructions.SkipWhile(op => op != isFull).First(op =>
+			op.OpCode == OpCodes.Callvirt && op.Operand is MethodReference { Name: "get_IsEmpty" });
+		if (isEmptyCheck.Next == null || !isEmptyCheck.Next.MatchBrfalse(out ILLabel tailLabel) || tailLabel.Target == null)
+			throw new InvalidDataException("Unexpected Magic Storage transfer tail loop.");
+		Instruction tail = tailLabel.Target;
+		Instruction[] tailInstrs = il.Body.Instructions.SkipWhile(op => op != tail).TakeWhile(op => op != isFull).ToArray();
+		Instruction read = tailInstrs.Single(op => op.OpCode == OpCodes.Callvirt && op.Operand is MethodReference { Name: "get_Item" });
+		Instruction remove = tailInstrs.Single(op => op.OpCode == OpCodes.Callvirt && op.Operand is MethodReference { Name: "RemoveAt" });
+		ILLabel next = il.DefineLabel(nextLabel.Target);
+		ILLabel done = il.DefineLabel(doneLabel.Target);
+
 		var index = new VariableDefinition(il.Method.Module.ImportReference(typeof(int)));
 		il.Body.Variables.Add(index);
 		var cursor = new ILCursor(il);
-		cursor.Goto(At(il, 0x0071), MoveType.AfterLabel);
+		cursor.Goto(destLoad, MoveType.AfterLabel);
 		cursor.Emit(OpCodes.Ldarg_0);
 		cursor.Emit(OpCodes.Ldarg_1);
-		cursor.Emit(OpCodes.Ldloc_S, il.Body.Variables[4]);
+		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[sourceItemLocal]);
 		cursor.EmitDelegate<Func<TileEntity, TileEntity, Item, bool>>(CanMove);
 		cursor.Emit(OpCodes.Brfalse, next);
 
@@ -213,7 +232,7 @@ public sealed partial class MagicStoragePotionCarrierGuards : ModSystem
 		}
 
 		// The upstream result list is already initialized at the first qualification.
-		cursor.Goto(At(il, 0x0007), MoveType.AfterLabel);
+		cursor.Goto(initStore.Next, MoveType.AfterLabel);
 		cursor.Emit(OpCodes.Ldarg_0);
 		cursor.Emit(OpCodes.Ldarg_1);
 		cursor.EmitDelegate<Func<TileEntity, TileEntity, bool>>((destination, source) => Reserved(destination) || Reserved(source));

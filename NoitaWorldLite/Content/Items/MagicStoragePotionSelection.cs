@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
@@ -20,9 +19,6 @@ namespace NoitaWorld.Content.Items;
 /// <summary>Preserve the single bottle chosen in the supported Magic Storage inventory UI.</summary>
 public sealed class MagicStoragePotionSelection : ModSystem
 {
-	private const string PackageHash = "58B382EC0F9845F5430E5F4746642CB938A482DFACB3B62EAC79B932FB6B959F";
-	private const string AssemblyHash = "8857DE121834B6F8E609809E62CDD6C8D3B00FEA8E26C93186A5F56E5C20E9D0";
-	private static readonly Guid ModuleId = new("06175f1a-32f6-4ff9-922a-8805e8cd9c60");
 	private const BindingFlags Methods = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 	private readonly List<ILHook> _hooks = [];
 	private readonly ConditionalWeakTable<TileEntity, object> _replicaRefresh = new();
@@ -38,7 +34,7 @@ public sealed class MagicStoragePotionSelection : ModSystem
 		if (!ModLoader.TryGetMod("MagicStorage", out var storage)) return;
 		try {
 			if (!Supported(storage))
-				throw new InvalidDataException("Magic Storage package or loaded assembly differs from the reviewed 0.7.0.11 build.");
+				throw new InvalidDataException("Magic Storage loaded assembly is unavailable.");
 
 			Assembly code = storage.Code;
 			Type gui = code.GetType("MagicStorage.StorageGUI", true);
@@ -60,9 +56,9 @@ public sealed class MagicStoragePotionSelection : ModSystem
 				typeof(Item).MakeByRefType(), typeof(bool), typeof(bool), typeof(Action<int>), typeof(Action<int, int>)),
 				PatchCandidate));
 			_hooks.Add(new ILHook(Method(unit, "TryWithdraw", typeof(Item), typeof(bool), typeof(bool)), PatchReplicaMiss));
-			_hooks.Add(new ILHook(Method(gui, "SlotFocusLogic"), il => PatchRow(il, 0x00b3, original, custody)));
+			_hooks.Add(new ILHook(Method(gui, "SlotFocusLogic"), il => PatchRow(il, right: true, original, custody)));
 			_hooks.Add(new ILHook(Method(page, "LeftClickSlot", slot), il => {
-				PatchRow(il, 0x027e, original, custody);
+				PatchRow(il, right: false, original, custody);
 				PatchDeposit(il, nativeDeposit, custody);
 			}));
 			_hooks.Add(new ILHook(Method(actor, "ShiftClickSlot", typeof(Item[]), typeof(int), typeof(int)),
@@ -73,7 +69,7 @@ public sealed class MagicStoragePotionSelection : ModSystem
 				il => PatchClientDirectTryDeposit(il, custody)));
 			_hooks.Add(new ILHook(Method(net, "ClientRequestDepositFromBank", typeof(Item[]), typeof(Point16), typeof(Action<Player, Item[]>)),
 				PatchClientBankDeposit));
-			Mod.Logger.Info("Magic Storage 0.7.0.11 potion and wand row selection installed.");
+			Mod.Logger.Info($"Magic Storage ({storage.Version}) potion and wand row selection installed.");
 		}
 		catch (Exception error) {
 			Unload();
@@ -92,24 +88,10 @@ public sealed class MagicStoragePotionSelection : ModSystem
 		_syncUnit = null;
 	}
 
-	internal static bool Supported(Mod storage)
-	{
-		if (storage.Version != new Version(0, 7, 0, 11) || storage.Code.ManifestModule.ModuleVersionId != ModuleId)
-			return false;
-		object package = typeof(Mod).GetProperty("File", Methods)?.GetValue(storage);
-		string path = package?.GetType().GetField("path", Methods)?.GetValue(package) as string;
-		if (path == null || storage.GetFileBytes("MagicStorage.dll") is not { } assembly)
-			return false;
-		using var stream = File.OpenRead(path);
-		return Convert.ToHexString(SHA256.HashData(stream)) == PackageHash &&
-			Convert.ToHexString(SHA256.HashData(assembly)) == AssemblyHash;
-	}
+	internal static bool Supported(Mod storage) => storage?.Code != null;
 
 	private static MethodInfo Method(Type owner, string name, params Type[] parameters) =>
 		owner.GetMethod(name, Methods, null, parameters, null) ?? throw new MissingMethodException(owner.FullName, name);
-
-	private static Instruction At(ILContext il, int offset) =>
-		il.Body.Instructions.Single(instruction => instruction.Offset == offset);
 
 	private static bool Calls(Instruction instruction, string owner, string name, int count) =>
 		instruction.OpCode == OpCodes.Call && instruction.Operand is MethodReference call &&
@@ -161,12 +143,12 @@ public sealed class MagicStoragePotionSelection : ModSystem
 		cursor.MarkLabel(unhandled);
 	}
 
-	private static void PatchRow(ILContext il, int offset, Func<Item, bool, bool, Item> original,
+	private static void PatchRow(ILContext il, bool right, Func<Item, bool, bool, Item> original,
 		PotionMagicStorageCustody custody)
 	{
-		var call = At(il, offset);
-		if (!Calls(call, "MagicStorage.StorageGUI", "DoWithdraw", 3) ||
-			!call.Previous.MatchLdcI4(0))
+		Instruction call = il.Body.Instructions.Single(instruction =>
+			Calls(instruction, "MagicStorage.StorageGUI", "DoWithdraw", 3));
+		if (call.Previous == null || !call.Previous.MatchLdcI4(0))
 			throw new InvalidDataException("Unexpected Magic Storage potion row call.");
 		var cursor = new ILCursor(il);
 		cursor.Goto(call, MoveType.AfterLabel);
@@ -178,7 +160,7 @@ public sealed class MagicStoragePotionSelection : ModSystem
 				wand.StorageSelection = true;
 				try {
 					RuntimeDiagnostics.Observer?.Event("magic_storage_wand_row", new {
-						right = offset == 0x00b3, inventory, wand.NetworkId,
+						right, inventory, wand.NetworkId,
 					});
 					return original(item, inventory, keepOne);
 				}
@@ -198,7 +180,7 @@ public sealed class MagicStoragePotionSelection : ModSystem
 			potion.StorageSelection = true;
 			try {
 				RuntimeDiagnostics.Observer?.Event("magic_storage_potion_row", new {
-					right = offset == 0x00b3, inventory, potion.ContainerIdentity, potion.OwnershipEpoch,
+					right, inventory, potion.ContainerIdentity, potion.OwnershipEpoch,
 				});
 				if (World.PotionStorageExchange.IsManaged(item)) {
 					if (Main.netMode == NetmodeID.SinglePlayer)
@@ -217,17 +199,21 @@ public sealed class MagicStoragePotionSelection : ModSystem
 
 	private static void PatchCandidate(ILContext il)
 	{
-		var match = At(il, 0x0044);
-		var next = At(il, 0x010d);
-		if (!Calls(At(il, 0x0025), "MagicStorage.ItemData", "Matches", 2) ||
-			!match.MatchLdloc(2) || !next.MatchLdloc(1))
+		Instruction matchesCall = il.Body.Instructions.Single(instruction =>
+			Calls(instruction, "MagicStorage.ItemData", "Matches", 2));
+		if (matchesCall.Previous == null || !matchesCall.Previous.MatchLdloc(out int candidateLocal) ||
+			matchesCall.Next == null || !matchesCall.Next.MatchBrtrue(out ILLabel matchLabel) ||
+			matchesCall.Next.Next?.Next is not { } skipBranch || !skipBranch.MatchBrtrue(out ILLabel nextLabel) ||
+			matchLabel.Target == null || nextLabel.Target == null)
 			throw new InvalidDataException("Unexpected Magic Storage potion candidate loop.");
+		Instruction match = matchLabel.Target;
+		Instruction next = nextLabel.Target;
 		var cursor = new ILCursor(il);
 		cursor.Goto(next);
 		var skip = cursor.MarkLabel();
 		cursor.Goto(match, MoveType.AfterLabel);
 		cursor.Emit(OpCodes.Ldarg_1);
-		cursor.Emit(OpCodes.Ldloc_2);
+		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[candidateLocal]);
 		cursor.EmitDelegate<Func<Item, Item, bool>>(AcceptCandidate);
 		cursor.Emit(OpCodes.Brfalse, skip);
 
@@ -237,7 +223,7 @@ public sealed class MagicStoragePotionSelection : ModSystem
 		var assign = il.Body.Instructions.SkipWhile(op => op != clone).First(op => op.MatchStfld<Item>(nameof(Item.stack)));
 		if (!assign.Previous.MatchLdloc(out int count)) throw new InvalidDataException("Unexpected Magic Storage withdrawal amount.");
 		cursor.Goto(clone, MoveType.After);
-		cursor.Emit(OpCodes.Ldloc_2);
+		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[candidateLocal]);
 		cursor.Emit(OpCodes.Ldloc, il.Body.Variables[count]);
 		cursor.EmitDelegate<Func<Item, Item, int, Item>>((copy, source, amount) => {
 			if (copy.ModItem is SpellItem card) card.SplitStack(source, amount);

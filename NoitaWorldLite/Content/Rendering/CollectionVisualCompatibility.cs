@@ -31,12 +31,11 @@ public sealed class CollectionVisualCompatibility : ModSystem
 	{
 		if (ModLoader.TryGetMod("HighFPSSupport", out var fps)) {
 			_blackTileOptimization = Hook(fps, "HighFPSSupport.Optimizations.BlackTileOptimization", "OnDrawBlack", PatchBlackTileOptimization);
-			if (fps.Version == new Version(0, 6, 6, 5))
-				_solidTileChanges = Hook(fps, "HighFPSSupport.Optimizations.SolidTileOptimization+MotionMap", "Update", PatchSolidTileChanges);
+			_solidTileChanges = Hook(fps, "HighFPSSupport.Optimizations.SolidTileOptimization+MotionMap", "Update", PatchSolidTileChanges);
 		}
-		if (ModLoader.TryGetMod("LootBeams", out var loot) && loot.Version == new Version(1, 9, 4, 5))
+		if (ModLoader.TryGetMod("LootBeams", out var loot))
 			_lootBlend = Hook(loot, "LootBeams.LootBeamItem", "StartAdditive", PatchLootBlend);
-		if (ModLoader.TryGetMod("HPAware", out var hp) && hp.Version == new Version(1, 0, 6, 1)) {
+		if (ModLoader.TryGetMod("HPAware", out var hp)) {
 			_debuffDraw = Hook(hp, "HPAware.UI.DebuffUI", "Draw", PatchDebuffPresence);
 			_debuffSelection = Hook(hp, "HPAware.HPSystemPlayer", "PostUpdateBuffs", PatchDebuffSelection);
 			try {
@@ -101,11 +100,11 @@ public sealed class CollectionVisualCompatibility : ModSystem
 	private ILHook Hook(Mod other, string type, string name, ILContext.Manipulator patch)
 	{
 		try {
-			var method = other.Code.GetType(type)?.GetMethod(name, Methods) ?? throw new MissingMethodException(type, name);
+			var method = other?.Code?.GetType(type)?.GetMethod(name, Methods) ?? throw new MissingMethodException(type, name);
 			return new ILHook(method, patch);
 		}
 		catch (Exception error) {
-			Mod.Logger.Warn($"Could not attach visual compatibility at {other.Name}/{name}.", error);
+			Mod.Logger.Warn($"Could not attach visual compatibility at {other?.Name}/{name}.", error);
 			return null;
 		}
 	}
