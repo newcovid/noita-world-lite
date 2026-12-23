@@ -82,6 +82,10 @@ internal sealed class MatterWorldState
 	internal readonly List<(int X, int Y)> Cameras = new();
 	internal readonly List<Point> Requeue = new();
 	internal readonly HashSet<Point> LiquidChunks = new();
+	internal readonly HashSet<Point> MatterSupportedFallingTiles = new();
+	internal readonly List<Point> FallingSupportChecks = new();
+	internal readonly HashSet<Point> FallingSupportCheckSet = new();
+	internal readonly List<CellChunk> BlockChangedChunks = new();
 	internal (int X, int Y) Picked = (-1, -1);
 	internal int ScanSlice;
 
@@ -95,11 +99,26 @@ internal sealed class MatterWorldState
 		LastStepHostUpdate = -1;
 		GeneratedLayerPreserved = false;
 		SavedLiquidsRestored = false;
+		MatterSupportedFallingTiles.Clear();
+		FallingSupportChecks.Clear();
+		FallingSupportCheckSet.Clear();
+		BlockChangedChunks.Clear();
 	}
 	internal void ClearObservations()
 	{
 		LastWorldStepMs = LastEventsMs = LastHitsMs = LastStepMs = 0;
 		LastEvents = 0;
 	}
-	internal void ClearWorldQueues() { Reactions.Clear(); Focus.Clear(); Requeue.Clear(); LiquidChunks.Clear(); ScanSlice = 0; }
+	internal void ClearWorldQueues()
+	{
+		Reactions.Clear();
+		Focus.Clear();
+		Requeue.Clear();
+		LiquidChunks.Clear();
+		MatterSupportedFallingTiles.Clear();
+		FallingSupportChecks.Clear();
+		FallingSupportCheckSet.Clear();
+		BlockChangedChunks.Clear();
+		ScanSlice = 0;
+	}
 }

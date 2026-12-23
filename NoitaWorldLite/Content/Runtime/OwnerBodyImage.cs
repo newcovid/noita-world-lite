@@ -17,7 +17,7 @@ namespace NoitaWorld.Content.Runtime;
 internal sealed class OwnerBodyImage : NoitaComponent, IEntityDrawable
 {
 	[Flags]
-	private enum ImageSource : byte { Reactions = 1, Loose = 2, LooseSurface = 4, MixedMaterials = 8, Corpse = 16, Potion = 32, BridgeMaterial = 64 }
+	private enum ImageSource : byte { Reactions = 1, Loose = 2, LooseSurface = 4, MixedMaterials = 8, Corpse = 16, Potion = 32, BridgeMaterial = 64, CasterSlot = 128 }
 	internal readonly Body Body;
 	internal readonly bool[, ] Mask;
 	private readonly bool _baseCarries;
@@ -35,6 +35,9 @@ internal sealed class OwnerBodyImage : NoitaComponent, IEntityDrawable
 	private readonly BodyMaterialCharacters _characters = new();
 	internal ushort StainMaterial { get; private set; }
 	internal ushort ImpactMaterial { get; private set; }
+	internal byte Origin { get; private set; }
+	internal short CasterSlot { get; private set; } = -1;
+	internal ushort[] PixelMaterials => _materials;
 	internal bool Loose => (_source & ImageSource.Loose) != 0;
 	internal bool IsCorpse => (_source & ImageSource.Corpse) != 0;
 	private Dictionary<int, CastEventKey> _cracks;
@@ -100,6 +103,7 @@ internal sealed class OwnerBodyImage : NoitaComponent, IEntityDrawable
 		var loose = owner.First<FallingGround>();
 		if (loose?.Body == b && loose.Mask is { } mask)
 		{
+			short casterSlot = ResolveLooseCasterSlot(owner, loose);
 			w.Write7BitEncodedInt(1);
 			Write(mask, loose.Material, loose.Pivot, loose.MaterialAt, (x, y) => loose.Pixels[y * mask.GetLength(0) + x], (x, y) =>
 			{
@@ -108,7 +112,8 @@ internal sealed class OwnerBodyImage : NoitaComponent, IEntityDrawable
 			}, loose.MadeColours is { } made ? (x, y) => made[y * mask.GetLength(0) + x] : null,
 				hp[mask], loose.FirePixels, loose.Origin, (loose.CellReactions ? ImageSource.Reactions : 0) | ImageSource.Loose |
 				(loose.Surface != null ? ImageSource.LooseSurface : 0) | (loose.PixelMaterials != null ? ImageSource.MixedMaterials : 0) |
-				(EdibleRagdolls.IsCorpse(loose) ? ImageSource.Corpse : 0), BodyContacts.Carries(loose.Material), loose.NormalFlags, loose.NormalColor);
+				(EdibleRagdolls.IsCorpse(loose) ? ImageSource.Corpse : 0), BodyContacts.Carries(loose.Material), loose.NormalFlags, loose.NormalColor,
+				casterSlot: casterSlot);
 			return;
 		}
 
@@ -124,7 +129,7 @@ internal sealed class OwnerBodyImage : NoitaComponent, IEntityDrawable
 		}
 
 		void Write(bool[, ] pixels, string material, Vector2 pivot, Func<int, int, ushort> mat, Func<int, int, uint> rgba, Func<int, int, uint?> albedo,
-			Func<int, int, uint> made, Func<int, int, (int hp, int durability)> resistance, BodyFirePixels fire, byte origin, ImageSource source, bool carries, byte flags, uint tint, ushort? bridge = null)
+			Func<int, int, uint> made, Func<int, int, (int hp, int durability)> resistance, BodyFirePixels fire, byte origin, ImageSource source, bool carries, byte flags, uint tint, ushort? bridge = null, short casterSlot = -1)
 		{
 			int width = pixels.GetLength(0), height = pixels.GetLength(1);
 			if (width <= 0 || height <= 0 || pixels.Length > 1024 * 1024)
@@ -136,12 +141,14 @@ internal sealed class OwnerBodyImage : NoitaComponent, IEntityDrawable
 			w.Write(pivot.Y);
 			w.Write(origin);
 			if (bridge is ushort m && m != Matter.Id(material)) source |= ImageSource.BridgeMaterial;
+			if (casterSlot >= 0) source |= ImageSource.CasterSlot;
 			w.Write((byte)source);
 			w.Write(carries);
 			w.Write(flags);
 			w.Write(tint);
 			if ((source & ImageSource.Potion) != 0) w.Write(NormalBodyVisual.Albedo(owner, material));
 			if ((source & ImageSource.BridgeMaterial) != 0) w.Write(bridge.Value);
+			if ((source & ImageSource.CasterSlot) != 0) w.Write(casterSlot);
 			byte[] burning = fire.Pack(pixels);
 			w.Write7BitEncodedInt(burning.Length);
 			w.Write(burning);
@@ -169,6 +176,28 @@ internal sealed class OwnerBodyImage : NoitaComponent, IEntityDrawable
 		}
 	}
 
+	private static short ResolveLooseCasterSlot(NoitaEntity owner, FallingGround loose)
+	{
+		if (owner == null || loose == null || loose.IsCorpse || EdibleRagdolls.IsCorpse(loose) ||
+			owner.HasTag("corpse") || owner.HasTag("necromancy_corpse") ||
+			TerrainProtection.FromEnemy(owner) || TerrainProtection.HasEnvironmentTag(owner))
+			return -1;
+		if (owner.World is TWorld hostWorld) {
+			return BodyCharacterContacts.TryGetFallingGroundCaster(owner, out int casterId, requireDamagesPlayer: false) &&
+				hostWorld.Get(casterId) is PlayerProxy proxy &&
+				proxy.Player.whoAmI >= 0 && proxy.Player.whoAmI < Terraria.Main.maxPlayers
+				? (short)proxy.Player.whoAmI
+				: (short)-1;
+		}
+		if (owner.World is OwnerSpellWorld localWorld) {
+			int slot = Damage.OwnerSlot(owner);
+			if (slot < 0 && localWorld.Caster is { PlayerActor: true } caster)
+				slot = caster.HostSlot;
+			return slot >= 0 && slot < Terraria.Main.maxPlayers ? (short)slot : (short)-1;
+		}
+		return -1;
+	}
+
 	internal static int Slot(NoitaEntity entity, Body body)
 	{
 		if (BodyRig.Of(entity) is { } rig)
@@ -191,14 +220,18 @@ internal sealed class OwnerBodyImage : NoitaComponent, IEntityDrawable
 		Vector2 pivot = new(r.ReadSingle(), r.ReadSingle());
 		byte origin = r.ReadByte();
 		var source = (ImageSource)r.ReadByte();
-		if ((byte)source > 127) throw new InvalidDataException("rigid image source");
 		bool carries = r.ReadBoolean();
 		var image = new OwnerBodyImage(body, width, height, pivot, carries, r.ReadByte(), r.ReadUInt32()) {
-			_source = source, _material = materialName, StainMaterial = Matter.Id(materialName)
+			_source = source, _material = materialName, StainMaterial = Matter.Id(materialName), Origin = origin
 		};
 		if ((source & ImageSource.Potion) != 0) image._potionColour = r.ReadUInt32();
 		image.ImpactMaterial = (source & ImageSource.BridgeMaterial) != 0 ? r.ReadUInt16() : image.StainMaterial;
 		if (image.ImpactMaterial >= MatterSystem.Rules.Table.Count) throw new InvalidDataException("rigid bridge material");
+		if ((source & ImageSource.CasterSlot) != 0) {
+			short casterSlot = r.ReadInt16();
+			if (casterSlot < 0 || casterSlot >= Terraria.Main.maxPlayers) throw new InvalidDataException("rigid image caster slot");
+			image.CasterSlot = casterSlot;
+		}
 		if ((source & ImageSource.MixedMaterials) != 0) image._materials = new ushort[width * height];
 		int fireBytes = IslandSolver.Count(r, 4 + 8 * width * height);
 		if (fireBytes > r.BaseStream.Length - r.BaseStream.Position)

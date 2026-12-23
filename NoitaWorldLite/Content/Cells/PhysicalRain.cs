@@ -37,11 +37,11 @@ internal sealed class PhysicalRain
 	internal static string RareRainMaterial(int worldId, int storm, bool bloodMoon)
 	{
 		// init.lua tests the rarest materials first, using a separate draw for each entry.
-		if (CellWorld.Hash(worldId, storm, 0x341) % 10000 == 0)
+		if (CellWorld.Hash(worldId, storm, 0x341) % WeatherAndPowderPolicy.RareRainRollDenominator == 0)
 			return "slime";
-		if (CellWorld.Hash(worldId, storm, 0x342) % 10000 < 2)
+		if (CellWorld.Hash(worldId, storm, 0x342) % WeatherAndPowderPolicy.RareRainRollDenominator < 2)
 			return "acid";
-		return CellWorld.Hash(worldId, storm, 0x343) % 10000 < WeatherAndPowderPolicy.BloodRainPermille(bloodMoon) ? "blood" : null;
+		return CellWorld.Hash(worldId, storm, 0x343) % WeatherAndPowderPolicy.RareRainRollDenominator < WeatherAndPowderPolicy.BloodRainPerTenThousand(bloodMoon) ? "blood" : null;
 	}
 
 	internal void Reset()

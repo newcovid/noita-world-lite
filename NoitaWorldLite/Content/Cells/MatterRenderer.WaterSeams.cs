@@ -35,6 +35,7 @@ public sealed partial class MatterRenderer
 	private static readonly Color[] SeamLitPixels = new Color[SeamSide * SeamSide];
 	private static readonly Color[] SeamGlowPixels = new Color[SeamSide * SeamSide];
 	private static readonly Color[] SeamEmissionPixels = new Color[SeamSide * SeamSide];
+	private static readonly List<RestingLavaRun> SeamRestingLavaScratch = new();
 	private static ChunkTex[] _seamChunkGrid;
 	private static int _seamGridLeft, _seamGridTop, _seamGridWidth, _seamGridHeight;
 	private static bool _hasSeamEmission, _hasSeamRestingLava;
@@ -466,14 +467,10 @@ public sealed partial class MatterRenderer
 		Array.Clear(SeamLitPixels);
 		Array.Clear(SeamGlowPixels);
 		Array.Clear(SeamEmissionPixels);
-		mask.CopyTo(seam.Rows);
-		Array.Clear(seam.HostOwnedRows);
-		sources.CopyTo(seam.Sources);
-		seam.Rules = rules;
-		seam.RestingLavaRuns?.Clear();
-		ushort[] hostOwned = seam.HostOwnedRows;
+		SeamRestingLavaScratch.Clear();
+		Span<ushort> hostOwned = stackalloc ushort[SeamSide];
+		hostOwned.Clear();
 		bool hasLit = false, hasGlow = false, hasEmission = false;
-		List<RestingLavaRun> restingLava = seam.RestingLavaRuns;
 		NoitaMap.TexturePhase phase = NoitaMap.Phase;
 		for (int y = 0; y < SeamSide; y++) {
 			int rowBits = mask[y];
@@ -482,14 +479,14 @@ public sealed partial class MatterRenderer
 			uint runPacked = 0;
 			for (int x = 0; x < SeamSide; x++) {
 				if ((rowBits >> x & 1) == 0) {
-					FlushLavaRun(ref restingLava, y, ref runStart, x, runPacked);
+					FlushLavaRun(SeamRestingLavaScratch, y, ref runStart, x, runPacked);
 					continue;
 				}
 				int idx = y * SeamSide + x;
 				WaterSeamCoverage.LiquidSource src = sources[idx];
 				var renderKind = WaterSeamCoverage.Classify(src);
 				if (renderKind == WaterSeamCoverage.SeamRenderKind.None) {
-					FlushLavaRun(ref restingLava, y, ref runStart, x, runPacked);
+					FlushLavaRun(SeamRestingLavaScratch, y, ref runStart, x, runPacked);
 					continue;
 				}
 				int wx = at.X * SeamGrid + x / SeamStep, wy = at.Y * SeamGrid + y / SeamStep;
@@ -502,12 +499,12 @@ public sealed partial class MatterRenderer
 						SeamLitPixels[idx].PackedValue = premul;
 						hostOwned[y] |= (ushort)(1 << x);
 						hasLit = true;
-						FlushLavaRun(ref restingLava, y, ref runStart, x, runPacked);
+						FlushLavaRun(SeamRestingLavaScratch, y, ref runStart, x, runPacked);
 						break;
 					case WaterSeamCoverage.SeamRenderKind.LitPixelLiquid:
 						SeamLitPixels[idx].PackedValue = premul;
 						hasLit = true;
-						FlushLavaRun(ref restingLava, y, ref runStart, x, runPacked);
+						FlushLavaRun(SeamRestingLavaScratch, y, ref runStart, x, runPacked);
 						break;
 					case WaterSeamCoverage.SeamRenderKind.EmissiveLiquid:
 						SeamGlowPixels[idx].PackedValue = premul;
@@ -517,7 +514,7 @@ public sealed partial class MatterRenderer
 							SeamEmissionPixels[idx].PackedValue = emission;
 							hasEmission = true;
 						}
-						FlushLavaRun(ref restingLava, y, ref runStart, x, runPacked);
+						FlushLavaRun(SeamRestingLavaScratch, y, ref runStart, x, runPacked);
 						break;
 					case WaterSeamCoverage.SeamRenderKind.RestingLava:
 						SeamGlowPixels[idx].PackedValue = premul;
@@ -528,48 +525,83 @@ public sealed partial class MatterRenderer
 							runPacked = lavaPacked;
 						}
 						else if (runPacked != lavaPacked) {
-							FlushLavaRun(ref restingLava, y, ref runStart, x, runPacked);
+							FlushLavaRun(SeamRestingLavaScratch, y, ref runStart, x, runPacked);
 							runStart = x;
 							runPacked = lavaPacked;
 						}
 						break;
 				}
 			}
-			FlushLavaRun(ref restingLava, y, ref runStart, SeamSide, runPacked);
+			FlushLavaRun(SeamRestingLavaScratch, y, ref runStart, SeamSide, runPacked);
 		}
-		seam.RestingLavaRuns = restingLava;
+		// Invalidate cache key before GPU uploads so any partial upload exception forces a full retry
+		// regardless of whether the next frame matches the new or previous liquid state.
+		seam.Rules = null;
 		GraphicsDevice device = Main.graphics.GraphicsDevice;
-		if (hasLit) UploadOrReuseSeamTexture(device, ref seam.LitTexture, SeamLitPixels);
-		else ReleaseSeamTexture(ref seam.LitTexture);
-		if (hasGlow) UploadOrReuseSeamTexture(device, ref seam.GlowTexture, SeamGlowPixels);
-		else ReleaseSeamTexture(ref seam.GlowTexture);
-		if (hasEmission) UploadOrReuseSeamTexture(device, ref seam.EmissionTexture, SeamEmissionPixels);
-		else ReleaseSeamTexture(ref seam.EmissionTexture);
+		try {
+			if (hasLit) UploadOrReuseSeamTexture(device, ref seam.LitTexture, SeamLitPixels);
+			else ReleaseSeamTexture(ref seam.LitTexture);
+			if (hasGlow) UploadOrReuseSeamTexture(device, ref seam.GlowTexture, SeamGlowPixels);
+			else ReleaseSeamTexture(ref seam.GlowTexture);
+			if (hasEmission) UploadOrReuseSeamTexture(device, ref seam.EmissionTexture, SeamEmissionPixels);
+			else ReleaseSeamTexture(ref seam.EmissionTexture);
+		}
+		catch {
+			seam.Rules = null;
+			Array.Clear(seam.Rows);
+			Array.Clear(seam.HostOwnedRows);
+			seam.RestingLavaRuns?.Clear();
+			seam.ReleaseTextures();
+			throw;
+		}
+		mask.CopyTo(seam.Rows);
+		hostOwned.CopyTo(seam.HostOwnedRows);
+		sources.CopyTo(seam.Sources);
+		if (SeamRestingLavaScratch.Count > 0) {
+			var runs = seam.RestingLavaRuns ??= new List<RestingLavaRun>(SeamRestingLavaScratch.Count);
+			runs.Clear();
+			runs.AddRange(SeamRestingLavaScratch);
+		}
+		else {
+			seam.RestingLavaRuns?.Clear();
+		}
+		seam.Rules = rules;
 	}
 
-	private static void FlushLavaRun(ref List<RestingLavaRun> runs, int y, ref int start, int end, uint packed)
+	private static void FlushLavaRun(List<RestingLavaRun> runs, int y, ref int start, int end, uint packed)
 	{
 		if (start < 0) return;
-		(runs ??= new()).Add(new((byte)start, (byte)y, (byte)(end - start), new Color { PackedValue = packed }));
+		runs.Add(new((byte)start, (byte)y, (byte)(end - start), new Color { PackedValue = packed }));
 		start = -1;
 	}
 
 	private static void UploadOrReuseSeamTexture(GraphicsDevice device, ref Texture2D texture, Color[] pixels)
 	{
-		if (texture is not { IsDisposed: false } || !ReferenceEquals(texture.GraphicsDevice, device)) {
-			texture?.Dispose();
+		Texture2D target = texture;
+		if (target is not { IsDisposed: false } || !ReferenceEquals(target.GraphicsDevice, device)) {
+			target?.Dispose();
 			texture = null;
+			target = null;
 			while (SeamTexturePool.Count > 0) {
 				Texture2D pooled = SeamTexturePool.Pop();
 				if (pooled is { IsDisposed: false } && ReferenceEquals(pooled.GraphicsDevice, device)) {
-					texture = pooled;
+					target = pooled;
 					break;
 				}
 				pooled?.Dispose();
 			}
-			texture ??= new Texture2D(device, SeamSide, SeamSide);
+			target ??= new Texture2D(device, SeamSide, SeamSide);
 		}
-		texture.SetData(pixels);
+		try {
+			target.SetData(pixels);
+		}
+		catch {
+			if (ReferenceEquals(target, texture))
+				texture = null;
+			target.Dispose();
+			throw;
+		}
+		texture = target;
 	}
 
 	private static void ReleaseSeamTexture(ref Texture2D texture)
@@ -666,6 +698,7 @@ public sealed partial class MatterRenderer
 		OldOpenEntries.Clear();
 		SeamCandidates.Clear();
 		VisibleSeams.Clear();
+		SeamRestingLavaScratch.Clear();
 		_seamChunkGrid = null;
 		_seamGridWidth = _seamGridHeight = 0;
 		_hasSeamEmission = false;

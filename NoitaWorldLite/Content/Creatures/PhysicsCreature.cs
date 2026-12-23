@@ -27,7 +27,9 @@ public class PhysicsCreature : ModNPC
 	public EnemyStrength Strength { get; private set; } = EnemyStrength.Classic;
 	public float CombatAttackInterval { get; private set; } = 1;
 	public int HostWeaponDefense { get; private set; }
-	private bool _finishing, _announced;
+	private bool _finishing, _announced, _hasBorderClamped;
+	private ulong _lastBorderClampedTick;
+	private Vector2 _syncedBorderPos;
 	private float _replicaHitboxMultiplier = 1;
 	private static readonly HashSet<string> HitboxApproximations = new(StringComparer.Ordinal);
 	private float _damageMultiplier = 1;
@@ -82,6 +84,18 @@ public class PhysicsCreature : ModNPC
 		NPC.knockBackResist = 0;
 		NPC.HitSound = SoundID.NPCHit1;
 		NPC.DeathSound = SoundID.NPCDeath1;
+		_hasBorderClamped = false;
+		_lastBorderClampedTick = 0;
+		_syncedBorderPos = Vector2.Zero;
+	}
+
+	public override ModNPC Clone(NPC newEntity)
+	{
+		var copy = (PhysicsCreature)base.Clone(newEntity);
+		copy._hasBorderClamped = false;
+		copy._lastBorderClampedTick = 0;
+		copy._syncedBorderPos = Vector2.Zero;
+		return copy;
 	}
 
 	public static NoitaEntity Spawn(TWorld world, string file, float x, float y) =>
@@ -112,6 +126,9 @@ public class PhysicsCreature : ModNPC
 		EntityDef def = world.Factory.Xml.Load(file);
 		if (!Accepts(def)) return false;
 		File = file;
+		_hasBorderClamped = false;
+		_lastBorderClampedTick = 0;
+		_syncedBorderPos = Vector2.Zero;
 		Vector2 origin = NoitaScale.ToWorld(x, y);
 		bool isBoss = forceBoss || LiteEnemyRegistry.ForFile(file)?.Entry.Boss == true || def.Components.Any(c => c.Type == "BossHealthBarComponent");
 		NPC.boss |= isBoss;
@@ -247,28 +264,41 @@ public class PhysicsCreature : ModNPC
 
 	internal void ClampToPlayableBounds()
 	{
-		if (Replica || Main.netMode == NetmodeID.MultiplayerClient || Proxy is not { Alive: true })
+		if (Replica || Main.netMode == NetmodeID.MultiplayerClient || Proxy is not { Alive: true }) {
+			_hasBorderClamped = false;
+			_lastBorderClampedTick = 0;
 			return;
+		}
 		float shapeRadius = Proxy.First("PhysicsShapeComponent")?.F("radius_x", 8f) ?? 8f;
 		float boxRadius = MathF.Max(NPC.width, NPC.height) * 0.5f / NoitaScale.Px;
 		float clearance = MathF.Max(shapeRadius, boxRadius);
 		Core.Physics.BossNavigationRules.ComputePlayableBounds(Main.maxTilesX, Main.maxTilesY, clearance,
 			out float minX, out float minY, out float maxX, out float maxY);
 
-		bool clamped = false;
+		Vector2 beforePos = NPC.position;
+		bool posClamped = false;
+		bool velClamped = false;
+		float bodyPullbackWorldSq = 0f;
 		if (Proxy.First<PhysicsBodyBehaviour>()?.Body is { } body) {
 			var centerPx = Core.Physics.PhysicsWorld.ToPixels(body.GetWorldCenterPrecise());
 			var vel = body.GetLinearVelocity();
 			if (Core.Physics.BossNavigationRules.ClampPositionAndVelocity(
 				new System.Numerics.Vector2(centerPx.X, centerPx.Y), vel,
 				minX, minY, maxX, maxY, out var clampedCenter, out var clampedVel)) {
+				float dxPx = clampedCenter.X - centerPx.X;
+				float dyPx = clampedCenter.Y - centerPx.Y;
+				if (dxPx != 0f || dyPx != 0f) {
+					posClamped = true;
+					bodyPullbackWorldSq = (dxPx * dxPx + dyPx * dyPx) * (NoitaScale.Px * NoitaScale.Px);
+				}
+				if (clampedVel != vel)
+					velClamped = true;
 				var deltaMeters = new Box2D.NetStandard.Numerics.Vector2d(
-					(clampedCenter.X - centerPx.X) / Core.Physics.PhysicsWorld.PxPerMeter,
-					(clampedCenter.Y - centerPx.Y) / Core.Physics.PhysicsWorld.PxPerMeter);
+					dxPx / Core.Physics.PhysicsWorld.PxPerMeter,
+					dyPx / Core.Physics.PhysicsWorld.PxPerMeter);
 				body.SetTransform(body.GetPositionPrecise() + deltaMeters, body.GetAngle());
 				body.SetLinearVelocity(clampedVel);
 				body.SetAwake(true);
-				clamped = true;
 			}
 		}
 
@@ -277,10 +307,25 @@ public class PhysicsCreature : ModNPC
 		if (px != Proxy.X || py != Proxy.Y) {
 			Proxy.X = px;
 			Proxy.Y = py;
-			clamped = true;
+			posClamped = true;
 		}
-		if (clamped && Main.netMode == NetmodeID.Server)
-			NPC.netUpdate = true;
+		bool clamped = posClamped || velClamped;
+		if (clamped) {
+			ulong now = Main.GameUpdateCount;
+			bool enteredEdge = !_hasBorderClamped || now < _lastBorderClampedTick || now - _lastBorderClampedTick > 1;
+			_hasBorderClamped = true;
+			_lastBorderClampedTick = now;
+			if (Main.netMode == NetmodeID.Server) {
+				bool significantPullback = posClamped &&
+					(bodyPullbackWorldSq > 1f || Vector2.DistanceSquared(beforePos, NPC.position) > 1f);
+				bool periodicTangential = (now + (uint)NPC.whoAmI) % 6 == 0 &&
+					Vector2.DistanceSquared(NPC.position, _syncedBorderPos) > 1f;
+				if (enteredEdge || significantPullback || periodicTangential) {
+					NPC.netUpdate = true;
+					_syncedBorderPos = NPC.position;
+				}
+			}
+		}
 	}
 
 	public override void AI()

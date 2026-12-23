@@ -33,6 +33,9 @@ public static class Balance
 			return 4;
 		if (Main.tileCut[type] || !Main.tileSolid[type])
 			return 2;
+		// Obsidian keeps its vanilla 55% pickaxe gate while matching Terraria's bombability and Noita's lava+water rock (durability 10).
+		if (type == TileID.Obsidian)
+			return 10;
 		int pick = RequiredPick(type, j);
 		if (pick >= 200) return 22;
 		if (pick >= 150) return 18;

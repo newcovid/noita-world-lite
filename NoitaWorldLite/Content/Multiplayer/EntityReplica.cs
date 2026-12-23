@@ -139,6 +139,12 @@ public sealed partial class EntityReplica : ModSystem
 	public static IEnumerable<(int Id, string Image)> Seen() =>
 		Shown.Select(e => (e.Key, e.Value.Cur.Parts.FirstOrDefault(p => p.Image != null).Image ?? ""));
 
+	/// <summary>Every entity this client sees, with its <see cref="EntityLook.Kind"/> and first drawn image.</summary>
+	internal static IEnumerable<(int Id, byte Kind, string Image)> SeenWithKind() =>
+		Shown.Select(e => (e.Key, e.Value.Cur.Kind, e.Value.Cur.Parts is { Length: > 0 } parts
+			? parts.FirstOrDefault(p => p.Image != null).Image ?? ""
+			: ""));
+
 	/// <summary>Tests: the pieces this client shows of an entity this update (null when it shows none).</summary>
 	public static DrawPart[] PiecesOf(int id) => Shown.TryGetValue(id, out Remote e) ? e.Shown : null;
 

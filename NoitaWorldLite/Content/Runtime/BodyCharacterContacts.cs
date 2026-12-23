@@ -15,7 +15,70 @@ namespace NoitaWorld.Content.Runtime;
 /// <summary>DamageModel's rigid pixel contacts, over the same published grid as material contacts.</summary>
 internal static class BodyCharacterContacts
 {
-	private static readonly List<Body> CreditedBodies = new();
+	private readonly struct CreditedBody(
+		Body body,
+		NoitaEntity owner,
+		FallingGround loose,
+		int creditFrame,
+		int creditCaster,
+		bool directThrow,
+		bool kickCredited,
+		int spellCaster,
+		bool spellCredited,
+		int groundCaster,
+		bool groundCredited,
+		bool hostFallingGround)
+	{
+		public readonly Body Body = body;
+		public readonly NoitaEntity Owner = owner;
+		public readonly FallingGround Loose = loose;
+		public readonly int CreditFrame = creditFrame;
+		public readonly int CreditCaster = creditCaster;
+		public readonly bool DirectThrow = directThrow;
+		public readonly bool KickCredited = kickCredited;
+		public readonly int SpellCaster = spellCaster;
+		public readonly bool SpellCredited = spellCredited;
+		public readonly int GroundCaster = groundCaster;
+		public readonly bool GroundCredited = groundCredited;
+		public readonly bool HostFallingGround = hostFallingGround;
+	}
+
+	private readonly struct ResolvedBodyContact(
+		bool isStatic,
+		bool isAwake,
+		float mass,
+		bool damagesPlayer,
+		int source,
+		int creditFrame,
+		int creditCaster,
+		bool directThrow,
+		int spellCaster)
+	{
+		public readonly bool IsStatic = isStatic;
+		public readonly bool IsAwake = isAwake;
+		public readonly float Mass = mass;
+		public readonly bool DamagesPlayer = damagesPlayer;
+		public readonly int Source = source;
+		public readonly int CreditFrame = creditFrame;
+		public readonly int CreditCaster = creditCaster;
+		public readonly bool DirectThrow = directThrow;
+		public readonly int SpellCaster = spellCaster;
+	}
+
+	private readonly struct HostHitboxScanState(
+		NoitaComponent damage,
+		Vector2 centre,
+		bool isPlayer,
+		ResolvedBodyContact contact)
+	{
+		public readonly NoitaComponent Damage = damage;
+		public readonly Vector2 Centre = centre;
+		public readonly bool IsPlayer = isPlayer;
+		public readonly ResolvedBodyContact Contact = contact;
+	}
+
+	private static readonly List<CreditedBody> CreditedBodies = new();
+	private static readonly BodyCells.BossHitboxPixelVisitor<HostHitboxScanState> VisitHostHitboxPixelDelegate = VisitHostHitboxPixel;
 
 	internal static Vector2 Centre(NoitaEntity entity)
 	{
@@ -134,6 +197,56 @@ internal static class BodyCharacterContacts
 		return casterId != 0;
 	}
 
+	/// <summary>True for non-corpse falling terrain chunks that carry LooseGround's player-crush mark.</summary>
+	internal static bool IsHostFallingGround(NoitaEntity owner) =>
+		owner?.First<FallingGround>() is { DamagesPlayer: true, IsCorpse: false } loose &&
+		!EdibleRagdolls.IsCorpse(loose) && !owner.HasTag("corpse") && !owner.HasTag("necromancy_corpse");
+
+	/// <summary>
+	/// Identifies player-attributed falling terrain chunks (Earthquake, Nuke, Holy Bomb, Giga Black Hole)
+	/// so they credit kills, DPS and trick kills while respecting <see cref="NoitaWorldConfig.SelfDamage"/>,
+	/// leaving enemy-origin, environmental, unowned rubble and corpses unattributed.
+	/// </summary>
+	internal static bool TryGetFallingGroundCaster(NoitaEntity owner, out int casterId, bool requireDamagesPlayer = true)
+	{
+		casterId = 0;
+		if (owner == null || owner.First<FallingGround>() is not { } loose ||
+			loose.IsCorpse || EdibleRagdolls.IsCorpse(loose) ||
+			(requireDamagesPlayer && !loose.DamagesPlayer) ||
+			owner.HasTag("corpse") || owner.HasTag("necromancy_corpse") ||
+			TerrainProtection.FromEnemy(owner) || TerrainProtection.HasEnvironmentTag(owner))
+			return false;
+		Player player = Damage.OwnerOf(owner);
+		if (player == null && owner.DpsOwnerSlot >= 0 && (uint)owner.DpsOwnerSlot < Main.maxPlayers &&
+			Main.player[owner.DpsOwnerSlot] is { active: true } stamped)
+			player = stamped;
+		if (player is not { active: true } || owner.World is not TWorld world)
+			return false;
+		casterId = world.PlayerEntity(player)?.Id ?? 0;
+		return casterId != 0;
+	}
+
+	/// <summary>Protects town NPCs, friendly NPCs and critters from falling-terrain crush kills, matching <see cref="Damage.HitNpc"/>.</summary>
+	internal static bool IsProtectedFriendlyTarget(NoitaEntity target, NoitaEntity bodyOwner)
+	{
+		if (target is not NpcProxy { Npc: { } npc }) return false;
+		bool friendlyOrTownOrCritter = npc.friendly || npc.townNPC || npc.CountsAsACritter ||
+			(uint)npc.type < (uint)NPCID.Sets.CountsAsCritter.Length && NPCID.Sets.CountsAsCritter[npc.type];
+		if (!friendlyOrTownOrCritter) return false;
+		if (TerrainProtection.FromEnemy(bodyOwner) &&
+			npc.ModNPC is global::NoitaWorld.Content.Creatures.NoitaCreature { Charmed: true })
+			return false;
+		return true;
+	}
+
+	private static bool IsSelfExemptPlayerFallingGround(NoitaEntity target, int groundCasterId)
+	{
+		if (groundCasterId == 0 || target is not PlayerProxy victim) return false;
+		if (target.World?.Get(groundCasterId) is not PlayerProxy caster) return false;
+		if (caster.Player == victim.Player) return !NoitaWorldConfig.SelfDamage;
+		return !Damage.Rivals(caster.Player, victim.Player);
+	}
+
 	internal static void Scan(NoitaComponent damage, bool hostKickScan = false)
 	{
 		if (!hostKickScan && !DamageModelCellScan.Due(damage)) return;
@@ -142,11 +255,21 @@ internal static class BodyCharacterContacts
 		int minX = (int)(target.X - 2), maxX = (int)(target.X + 2);
 		int minY = (int)(target.Y - 12), maxY = (int)(target.Y + 4);
 		if (BodyCells.AnyInBoxFast(minX, minY, maxX, maxY)) {
+			int frame = unchecked((int)target.World.Frame);
+			bool isPlayer = target.HasTag("player_unit");
+			Body lastBody = null;
+			bool lastValid = false;
+			ResolvedBodyContact lastContact = default;
 			for (int y = minY; y <= maxY; y++)
 				for (int x = minX; x <= maxX; x++) {
 					if (!BodyCells.TryCell(x, y, out Body body, out ushort material) || BodyPlatform.Type(MatterSystem.Rules.Defs[material]) != 1 || body.UserData is not NoitaEntity owner ||
 						!BodyCells.DamagePixel(body, x, y, out Vector2 velocity, out int width, out int height)) continue;
-					AccumulateBodyPixel(damage, target, centre, body, owner, x, y, velocity, width, height, hostKickScan);
+					if (!ReferenceEquals(body, lastBody)) {
+						lastBody = body;
+						lastValid = TryResolveBodyContact(body, owner, target, frame, hostKickScan, out lastContact);
+					}
+					if (!lastValid) continue;
+					AccumulateBodyPixel(damage, centre, in lastContact, x, y, velocity, width, height, isPlayer);
 				}
 		}
 		if (hostKickScan && target is NpcProxy hostProxy && CreditedBodies.Count > 0)
@@ -160,29 +283,148 @@ internal static class BodyCharacterContacts
 		int minY = (int)MathF.Floor(box.Top / NoitaScale.Px);
 		int maxX = (int)MathF.Ceiling(box.Right / NoitaScale.Px);
 		int maxY = (int)MathF.Ceiling(box.Bottom / NoitaScale.Px);
-		foreach (Body body in CreditedBodies) {
-			if (body.UserData is not NoitaEntity owner) continue;
-			BodyCells.VisitBossHitboxPixels(body, minX, minY, maxX, maxY,
-				(px, py, velocity, width, height) => AccumulateBodyPixel(damage, hostProxy, centre, body, owner, px, py, velocity, width, height, hostKickScan: true));
+		bool isPlayer = hostProxy.HasTag("player_unit");
+		for (int i = 0; i < CreditedBodies.Count; i++) {
+			CreditedBody credited = CreditedBodies[i];
+			if (!credited.Owner.Alive) continue;
+			if (!TryResolveCreditedContact(in credited, hostProxy, out ResolvedBodyContact contact)) continue;
+			if (contact.IsStatic || !contact.IsAwake) continue;
+			var state = new HostHitboxScanState(damage, centre, isPlayer, contact);
+			BodyCells.VisitBossHitboxPixels(credited.Body, minX, minY, maxX, maxY, ref state, VisitHostHitboxPixelDelegate);
 		}
 	}
 
-	private static void AccumulateBodyPixel(NoitaComponent damage, NoitaEntity target, Vector2 centre, Body body, NoitaEntity owner,
-		int x, int y, Vector2 velocity, int width, int height, bool hostKickScan)
+	private static bool TryResolveBodyContact(Body body, NoitaEntity owner, NoitaEntity target, int frame, bool hostKickScan, out ResolvedBodyContact contact)
 	{
+		contact = default;
 		FallingGround loose = owner.First<FallingGround>();
+		if (loose != null && IsProtectedFriendlyTarget(target, owner))
+			return false;
 		var credit = Perks.LitePerkMovement.BodyCredit(body);
-		int frame = unchecked((int)target.World.Frame);
 		bool kickCredited = credit.Caster != 0 && unchecked(frame - 180) < credit.Frame;
 		int spellCaster = 0;
 		bool spellCredited = !kickCredited && TryGetSpellPhysicsCaster(owner, out spellCaster);
-		// Vanilla NPC proxies have no native DamageModel physics flag. A credited player impulse or player-cast physics spell opts them into the same hit test.
-		bool hostCredited = hostKickScan && (kickCredited || spellCredited);
-		var candidate = new BodyCharacterDamage.Body(body.Type() == BodyType.Static, body.IsAwake(), BodyCells.NoitaMass(owner, body),
-			width, height, loose?.DamagesPlayer == true || hostCredited, loose == null ? owner.Id : 0,
-			LastTelekinesisFrame: credit.Frame, TelekinesisCaster: credit.Caster, DirectThrow: credit.DirectThrow,
-			SpellCaster: spellCaster);
-		BodyCharacterDamage.Accumulate(damage, candidate, centre, new Vector2(x, y), velocity, target.HasTag("player_unit"));
+		int groundCaster = 0;
+		bool groundCredited = !kickCredited && !spellCredited && TryGetFallingGroundCaster(owner, out groundCaster);
+		if (groundCredited && IsSelfExemptPlayerFallingGround(target, groundCaster))
+			return false;
+		// Vanilla NPC proxies have no native DamageModel physics flag. A credited player impulse, player-cast physics spell,
+		// or falling terrain chunk opts them into the same hit test across their full host hitbox.
+		bool hostCredited = hostKickScan && (kickCredited || spellCredited || groundCredited || IsHostFallingGround(owner));
+		int effectiveCaster = spellCredited ? spellCaster : groundCaster;
+		contact = new ResolvedBodyContact(
+			body.Type() == BodyType.Static,
+			body.IsAwake(),
+			BodyCells.NoitaMass(owner, body),
+			loose?.DamagesPlayer == true || hostCredited,
+			loose == null || groundCredited ? owner.Id : 0,
+			credit.Frame,
+			credit.Caster,
+			credit.DirectThrow,
+			effectiveCaster);
+		return true;
+	}
+
+	private static bool TryResolveCreditedContact(in CreditedBody credited, NoitaEntity target, out ResolvedBodyContact contact)
+	{
+		contact = default;
+		if (credited.Loose != null && IsProtectedFriendlyTarget(target, credited.Owner))
+			return false;
+		if (credited.GroundCredited && IsSelfExemptPlayerFallingGround(target, credited.GroundCaster))
+			return false;
+		bool hostCredited = credited.KickCredited || credited.SpellCredited || credited.GroundCredited || credited.HostFallingGround;
+		int effectiveCaster = credited.SpellCredited ? credited.SpellCaster : credited.GroundCaster;
+		contact = new ResolvedBodyContact(
+			credited.Body.Type() == BodyType.Static,
+			credited.Body.IsAwake(),
+			BodyCells.NoitaMass(credited.Owner, credited.Body),
+			credited.Loose?.DamagesPlayer == true || hostCredited,
+			credited.Loose == null || credited.GroundCredited ? credited.Owner.Id : 0,
+			credited.CreditFrame,
+			credited.CreditCaster,
+			credited.DirectThrow,
+			effectiveCaster);
+		return true;
+	}
+
+	private static void VisitHostHitboxPixel(ref HostHitboxScanState state, int px, int py, Vector2 velocity, int width, int height) =>
+		AccumulateBodyPixel(state.Damage, state.Centre, in state.Contact, px, py, velocity, width, height, state.IsPlayer);
+
+	private static void AccumulateBodyPixel(NoitaComponent damage, Vector2 centre, in ResolvedBodyContact contact,
+		int x, int y, Vector2 velocity, int width, int height, bool isPlayer)
+	{
+		var candidate = new BodyCharacterDamage.Body(contact.IsStatic, contact.IsAwake, contact.Mass,
+			width, height, contact.DamagesPlayer, contact.Source,
+			LastTelekinesisFrame: contact.CreditFrame, TelekinesisCaster: contact.CreditCaster, DirectThrow: contact.DirectThrow,
+			SpellCaster: contact.SpellCaster);
+		BodyCharacterDamage.Accumulate(damage, candidate, centre, new Vector2(x, y), velocity, isPlayer);
+	}
+
+	/// <summary>
+	/// Samples fast falling terrain chunks against the player before <see cref="BodyContacts"/> pushes them clear,
+	/// so off-center overhead drops and stationary players still register crush impacts on the contact frame.
+	/// </summary>
+	internal static void ObservePlayerCollision(Player player, Body body)
+	{
+		if (!Authority.Write() || player == null || body == null ||
+			body.Type() != BodyType.Dynamic || !body.IsAwake() ||
+			body.UserData is not NoitaEntity { Alive: true } owner || !IsHostFallingGround(owner) ||
+			TWorld.Instance is not { } world ||
+			world.PlayerEntity(player) is not { Alive: true, Dying: false, Wreck: false } target ||
+			Electric.DamageModelOf(target) is not { Enabled: true } damage)
+			return;
+		ObserveHitboxCollision(world, damage, target, player.Hitbox, body, owner);
+	}
+
+	/// <summary>Samples fast falling terrain chunks against walking Noita creatures before <see cref="CreatureBodyContacts"/> resolves overlap.</summary>
+	internal static void ObserveNpcCollision(NPC npc, Body body)
+	{
+		if (!Authority.Write() || npc == null || !npc.active || body == null ||
+			body.Type() != BodyType.Dynamic || !body.IsAwake() ||
+			body.UserData is not NoitaEntity { Alive: true } owner || !IsHostFallingGround(owner) ||
+			TWorld.Instance is not { } world ||
+			world.NpcEntityIfAny(npc) is not { Alive: true, Dying: false, Wreck: false } target ||
+			Electric.DamageModelOf(target) is not { Enabled: true } damage)
+			return;
+		ObserveHitboxCollision(world, damage, target, npc.Hitbox, body, owner);
+	}
+
+	private static void ObserveHitboxCollision(TWorld world, NoitaComponent damage, NoitaEntity target,
+		Microsoft.Xna.Framework.Rectangle box, Body body, NoitaEntity owner, bool hostKickScan = false)
+	{
+		if (!TryResolveBodyContact(body, owner, target, unchecked((int)world.Frame), hostKickScan, out ResolvedBodyContact contact))
+			return;
+		Vector2 centre = Centre(target);
+		int minX = (int)MathF.Floor(box.Left / NoitaScale.Px);
+		int minY = (int)MathF.Floor(box.Top / NoitaScale.Px);
+		int maxX = (int)MathF.Ceiling(box.Right / NoitaScale.Px);
+		int maxY = (int)MathF.Ceiling(box.Bottom / NoitaScale.Px);
+		var state = new HostHitboxScanState(damage, centre, target.HasTag("player_unit"), contact);
+		BodyCells.VisitBossHitboxPixels(body, minX, minY, maxX, maxY, ref state, VisitHostHitboxPixelDelegate);
+		if (damage.F("mPhysicsDamageThisFrame") > 0f)
+			world.HasPendingBodyContactDamage = true;
+	}
+
+	/// <summary>
+	/// Samples an awake falling terrain chunk against overlapping hostile Terraria NPCs, Bosses and Noita creatures
+	/// immediately before a collision-triggered <see cref="BodyBlasts"/> explosion removes its grid pixels in the same tick.
+	/// </summary>
+	internal static void ObserveHostBodyBeforeBlast(TWorld world, Body body, NoitaEntity owner)
+	{
+		if (!Authority.Write() || world == null || body == null || owner == null ||
+			body.Type() != BodyType.Dynamic || !body.IsAwake() || !IsHostFallingGround(owner))
+			return;
+		var tracked = world.BodyContactEntities;
+		if (tracked.Count == 0) return;
+		for (int i = 0; i < tracked.Count; i++) {
+			NoitaEntity entity = tracked[i];
+			if (!entity.Alive || entity.Dying || entity.Wreck ||
+				entity is not NpcProxy { Npc: { active: true, friendly: false, townNPC: false, CountsAsACritter: false } } hostProxy ||
+				Electric.DamageModelOf(entity) is not { Enabled: true } damage)
+				continue;
+			ObserveHitboxCollision(world, damage, hostProxy, hostProxy.Npc.Hitbox, body, owner,
+				hostKickScan: entity.GetType() == typeof(NpcProxy));
+		}
 	}
 
 	internal static void Deliver(NoitaComponent damage)
@@ -203,9 +445,13 @@ internal static class BodyCharacterContacts
 		NoitaEntity responsible = target.World.Get(hit.TelekinesisCaster);
 		if (responsible == null && sourceEntity != null && TryGetSpellPhysicsCaster(sourceEntity, out int spellCasterId))
 			responsible = target.World.Get(spellCasterId);
+		if (responsible == null && sourceEntity != null && TryGetFallingGroundCaster(sourceEntity, out int groundCasterId))
+			responsible = target.World.Get(groundCasterId);
+		if (responsible == null && hit.SpellCaster != 0)
+			responsible = target.World.Get(hit.SpellCaster);
 		// The native pass keeps the physical body for the scan but reports the credited telekinesis or spell caster at payment.
 		NativeDamage.ApplyAttributed(target, hit.Damage, "physics_hit", responsible, cause: "$damage_physicshit", blow: blow,
-			dpsSource: sourceEntity);
+			dpsSource: sourceEntity ?? responsible);
 	}
 
 	private static readonly List<NoitaEntity> _contactScratch = new();
@@ -213,48 +459,69 @@ internal static class BodyCharacterContacts
 	internal static void Update(TWorld world)
 	{
 		if (!Authority.Write()) return;
-		// A kicked body or player-cast physics spell (e.g. Homing Rock) can cross a host NPC between native material samples.
-		// Only run the additional host hitbox scans while a credited movable body is awake.
+		// A kicked body, player-cast physics spell (e.g. Homing Rock), or falling terrain chunk can cross a host NPC
+		// between native material samples. Only run the additional host hitbox scans while such movable bodies are awake.
 		int frame = unchecked((int)world.Frame);
 		CreditedBodies.Clear();
-		if (PhysicsSystem.World != null) {
-			foreach (Body body in PhysicsSystem.World.Dynamic) {
-				if (!body.IsAwake()) continue;
-				var credit = Perks.LitePerkMovement.BodyCredit(body);
-				bool kickCredited = credit.Caster != 0 && unchecked(frame - 180) < credit.Frame && unchecked(frame - 1) > credit.Frame;
-				bool spellCredited = !kickCredited && body.UserData is NoitaEntity owner && TryGetSpellPhysicsCaster(owner, out _);
-				if (kickCredited || spellCredited)
-					CreditedBodies.Add(body);
+		_contactScratch.Clear();
+		try {
+			if (PhysicsSystem.World != null) {
+				foreach (Body body in PhysicsSystem.World.Dynamic) {
+					if (!body.IsAwake() || body.UserData is not NoitaEntity owner) continue;
+					var credit = Perks.LitePerkMovement.BodyCredit(body);
+					bool kickCredited = credit.Caster != 0 && unchecked(frame - 180) < credit.Frame;
+					bool kickEligibleNow = kickCredited && unchecked(frame - 1) > credit.Frame;
+					int spellCaster = 0;
+					bool spellCredited = !kickCredited && TryGetSpellPhysicsCaster(owner, out spellCaster);
+					int groundCaster = 0;
+					bool groundCredited = !kickCredited && !spellCredited && TryGetFallingGroundCaster(owner, out groundCaster);
+					bool hostFallingGround = !kickCredited && !spellCredited && IsHostFallingGround(owner);
+					if (kickEligibleNow || spellCredited || groundCredited || hostFallingGround) {
+						CreditedBodies.Add(new CreditedBody(
+							body,
+							owner,
+							owner.First<FallingGround>(),
+							credit.Frame,
+							credit.Caster,
+							credit.DirectThrow,
+							kickCredited,
+							spellCaster,
+							spellCredited,
+							groundCaster,
+							groundCredited,
+							hostFallingGround));
+					}
+				}
 			}
+			bool creditedBody = CreditedBodies.Count > 0;
+			bool hasBodyCells = BodyCells.HasCells;
+			if (!creditedBody && !hasBodyCells && !world.HasPendingBodyContactDamage)
+				return;
+			var tracked = world.BodyContactEntities;
+			if (tracked.Count == 0) {
+				world.HasPendingBodyContactDamage = false;
+				return;
+			}
+			for (int i = 0; i < tracked.Count; i++)
+				_contactScratch.Add(tracked[i]);
+			bool stillPending = false;
+			for (int i = 0; i < _contactScratch.Count; i++) {
+				NoitaEntity entity = _contactScratch[i];
+				if (!entity.Alive || entity.Dying || entity.Wreck || Electric.DamageModelOf(entity) is not { Enabled: true } damage) continue;
+				if (creditedBody || hasBodyCells) {
+					bool hostKickScan = creditedBody && entity.GetType() == typeof(NpcProxy) &&
+						entity is NpcProxy { Npc: { friendly: false, townNPC: false, CountsAsACritter: false } };
+					Scan(damage, hostKickScan);
+				}
+				Deliver(damage);
+				if (damage.F("mPhysicsDamageThisFrame") > 0f)
+					stillPending = true;
+			}
+			world.HasPendingBodyContactDamage = stillPending;
 		}
-		bool creditedBody = CreditedBodies.Count > 0;
-		bool hasBodyCells = BodyCells.HasCells;
-		if (!creditedBody && !hasBodyCells && !world.HasPendingBodyContactDamage)
-			return;
-		var tracked = world.BodyContactEntities;
-		if (tracked.Count == 0) {
-			world.HasPendingBodyContactDamage = false;
+		finally {
+			_contactScratch.Clear();
 			CreditedBodies.Clear();
-			return;
 		}
-		_contactScratch.Clear();
-		for (int i = 0; i < tracked.Count; i++)
-			_contactScratch.Add(tracked[i]);
-		bool stillPending = false;
-		for (int i = 0; i < _contactScratch.Count; i++) {
-			NoitaEntity entity = _contactScratch[i];
-			if (!entity.Alive || entity.Dying || entity.Wreck || Electric.DamageModelOf(entity) is not { Enabled: true } damage) continue;
-			if (creditedBody || hasBodyCells) {
-				bool hostKickScan = creditedBody && entity.GetType() == typeof(NpcProxy) &&
-					entity is NpcProxy { Npc: { friendly: false, townNPC: false, CountsAsACritter: false } };
-				Scan(damage, hostKickScan);
-			}
-			Deliver(damage);
-			if (damage.F("mPhysicsDamageThisFrame") > 0f)
-				stillPending = true;
-		}
-		_contactScratch.Clear();
-		world.HasPendingBodyContactDamage = stillPending;
-		CreditedBodies.Clear();
 	}
 }

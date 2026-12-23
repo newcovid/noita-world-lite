@@ -767,8 +767,8 @@ public partial class EntityWorld
 
 	internal virtual void SetLuaTransform(NoitaEntity entity, float x, float? y, float? rotation, float? scaleX, float? scaleY, bool apply)
 	{
-		entity.X = x;
-		if (y.HasValue) entity.Y = y.Value;
+		if (y.HasValue) entity.SetTransformPosition(x, y.Value);
+		else entity.X = x;
 		if (rotation.HasValue) entity.Rotation = rotation.Value;
 		if (scaleX.HasValue) entity.ScaleX = scaleX.Value;
 		if (scaleY.HasValue) entity.ScaleY = scaleY.Value;
@@ -867,6 +867,9 @@ public partial class EntityWorld
 
 	/// <summary>GameScreenshake: Noita strength from (x, y) in Noita px; NaN for at the camera.</summary>
 	public virtual void CutThroughWorldVertical(float x, float fromY, float toY, int durability, float halfWidth) { }
+
+	/// <summary>Lua LooseChunk(world_pos_x, world_pos_y, image_filename, max_durability): detaches terrain into a falling body.</summary>
+	public virtual void LooseChunk(float x, float y, string imageFile, int maxDurability = int.MaxValue) { }
 
 	public virtual void Screenshake(float strength, float x, float y)
 	{

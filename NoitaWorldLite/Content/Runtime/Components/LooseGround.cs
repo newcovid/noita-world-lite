@@ -6,6 +6,8 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using NoitaWorld.Content.Cells;
 using NoitaWorld.Content.World;
+using NoitaWorld.Core.Cells;
+using NoitaWorld.Core.Data;
 using NoitaWorld.Core.Entities;
 using NoitaWorld.Core.Multiplayer;
 using NoitaWorld.Core.Physics;
@@ -13,22 +15,479 @@ using Terraria;
 
 namespace NoitaWorld.Content.Runtime;
 
-/// <summary>LooseGroundComponent cuts the installed collapse mask out of solid ground and gives it a falling body.</summary>
+/// <summary>
+/// LooseGroundComponent runs two independent native branches each frame:
+/// branch 1 loosens an irregular 32-sector patch of static/stuck sand into falling grains,
+/// and branch 2 cuts a collapse mask with a 1-px debris release border into detached rigid bodies.
+/// </summary>
 public sealed class LooseGroundBehaviour() : NoitaComponent("LooseGroundComponent"), IOrdered
 {
 	public int Order => 72;
 	public static long DetachedPixels;
+	public static long LoosenedPixels;
 	public static int Chunks;
 	private static readonly List<GroundBites.Bite> ScratchRemains = new();
 	private static readonly List<Point> ScratchSettleTiles = new();
+	private static readonly Dictionary<(int x, int y), (ulong Mask, ushort Material)> ScratchTileEligibility = new();
+	private static readonly Dictionary<(int x, int y), ulong> ScratchTileCuts = new();
+	private static readonly Dictionary<(int x, int y), TileFragmentLook> ScratchTileFragments = new();
+	private static readonly List<(int X, int Y)> ScratchCellRemovals = new();
+	private static readonly List<(int X, int Y, ushort Material, uint Colour, TileFragmentLook Fragment)> ScratchBorderDebris = new();
 	public string LastAttempt { get; private set; } = "not updated";
 	public int Attempts { get; private set; }
 
-	private static ushort Material(int i, int j, Tile tile)
+	private static ushort TileMaterial(int i, int j, Tile tile) =>
+		GroundBites.TerrainBitable(i, j, tile, out ushort material) ? material : (ushort)0;
+
+	private const string DefaultCollapseImages = "data/procedural_gfx/collapse_big/$[0-14].png";
+
+	internal static string ResolveChunkMaterial(string configured)
 	{
-		if (!tile.HasTile || tile.IsActuated || FusionMap.DropsInsteadOfMatter(tile.TileType)) return 0;
-		if (NoitaTileKinds.IsNoitaTile(tile.TileType)) return NoitaTileData.MaterialAt(i, j);
-		return GroundBites.Bitable(i, j, tile, out ushort material) ? material : (ushort)0;
+		string trimmed = configured?.Trim();
+		if (!string.IsNullOrEmpty(trimmed)) {
+			if (int.TryParse(trimmed, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int id)) {
+				if (id > 0 && MatterSystem.Rules is { } rules && id < rules.Table.Count) {
+					string byId = rules.Table.Name((ushort)id);
+					if (!string.IsNullOrEmpty(byId))
+						return byId;
+				}
+			}
+			else if (Matter.Id(trimmed) != 0) {
+				return trimmed;
+			}
+		}
+		return "concrete_collapsed";
+	}
+
+	private static (ulong Mask, ushort Material) CachedTileEligibility(int tx, int ty, float maxDurability, NoitaEntity source, bool loosenBranch)
+	{
+		var key = (tx, ty);
+		if (ScratchTileEligibility.TryGetValue(key, out var cached))
+			return cached;
+		(ulong Mask, ushort Material) result = default;
+		if (WorldGen.InWorld(tx, ty, 10) && TerrainProtection.CanDamageTile(tx, ty, source)) {
+			Tile tile = Main.tile[tx, ty];
+			if (GroundBites.TerrainBitable(tx, ty, tile, out ushort material)) {
+				bool native = NoitaTileKinds.IsNoitaTile(tile.TileType);
+				float durability = native ? MatterSystem.Rules.Durability[material] : Balance.TileDurability(tx, ty, tile);
+				bool materialAllowed = !loosenBranch ||
+					MatterSystem.Rules.Sand[material] ||
+					MatterSystem.LooseOf(material) != 0;
+				if (materialAllowed && GroundCollapse.Allowed(native, durability, maxDurability,
+					WorldGen.CanKillTile(tx, ty), native || Terraria.ModLoader.TileLoader.CanExplode(tx, ty))) {
+					result = (GroundBites.MaskOf(tx, ty, tile), material);
+				}
+			}
+		}
+		ScratchTileEligibility[key] = result;
+		return result;
+	}
+
+	private static bool CanLoosenCell(CellWorld cells, int wx, int wy, float maxDurability, out ushort material)
+	{
+		material = 0;
+		if (cells == null || cells.Rules == null || !cells.InBounds(wx, wy))
+			return false;
+		CellChunk chunk = cells.GetChunk(wx >> CellChunk.Bits, wy >> CellChunk.Bits);
+		if (chunk is not { Population: > 0 })
+			return false;
+		int idx = (wy & CellChunk.Mask) << CellChunk.Bits | (wx & CellChunk.Mask);
+		ushort m = chunk.ReadMaterial(idx);
+		if (m == 0 || cells.M.Rigid[m] || !cells.Rules.Sand[m] || cells.Rules.Durability[m] > maxDurability)
+			return false;
+		byte flags = chunk.Flags[idx];
+		bool staticOrStuck = (flags & CellChunk.Stuck) != 0 || (cells.M.Static[m] && (flags & CellChunk.Loose) == 0);
+		if (!staticOrStuck)
+			return false;
+		material = m;
+		return true;
+	}
+
+	private static bool CanCutCell(CellWorld cells, int wx, int wy, float maxDurability, out ushort material)
+	{
+		material = 0;
+		if (cells == null || cells.Rules == null || !cells.InBounds(wx, wy))
+			return false;
+		CellChunk chunk = cells.GetChunk(wx >> CellChunk.Bits, wy >> CellChunk.Bits);
+		if (chunk is not { Population: > 0 })
+			return false;
+		int idx = (wy & CellChunk.Mask) << CellChunk.Bits | (wx & CellChunk.Mask);
+		ushort m = chunk.ReadMaterial(idx);
+		if (m == 0 || cells.M.Rigid[m] || !cells.Rules.Sand[m] || cells.Rules.SandNeverBox2D[m] ||
+			cells.Rules.Durability[m] > maxDurability)
+			return false;
+		if (!cells.AttachedOrResting(m, chunk.Flags[idx], chunk.Fall[idx], chunk.Rest[idx], chunk.Born[idx] == (uint)cells.Frame))
+			return false;
+		material = m;
+		return true;
+	}
+
+	private static bool EligiblePixel(int wx, int wy, float maxDurability, NoitaEntity source, bool loosenBranch, out ushort material, out bool fromCell)
+	{
+		material = 0;
+		fromCell = false;
+		int tx = wx >> WorldScale.TileBits, ty = wy >> WorldScale.TileBits;
+		if (!WorldGen.InWorld(tx, ty, 10) || !TerrainProtection.CanDamageTile(tx, ty, source))
+			return false;
+		if (BodyCells.TryCell(wx, wy, out _, out _))
+			return false;
+		CellWorld cells = MatterSystem.World;
+		if (cells != null && cells.InBounds(wx, wy)) {
+			CellChunk chunk = cells.GetChunk(wx >> CellChunk.Bits, wy >> CellChunk.Bits);
+			if (chunk is { Population: > 0 }) {
+				int idx = (wy & CellChunk.Mask) << CellChunk.Bits | (wx & CellChunk.Mask);
+				if (chunk.ReadMaterial(idx) != 0) {
+					bool ok = loosenBranch
+						? CanLoosenCell(cells, wx, wy, maxDurability, out material)
+						: CanCutCell(cells, wx, wy, maxDurability, out material);
+					fromCell = ok;
+					return ok;
+				}
+			}
+		}
+		var (mask, tileMat) = CachedTileEligibility(tx, ty, maxDurability, source, loosenBranch);
+		if (mask == 0 || tileMat == 0)
+			return false;
+		ulong bit = 1UL << ((wy & WorldScale.TileMask) * WorldScale.NoitaPixelsPerTile + (wx & WorldScale.TileMask));
+		if ((mask & bit) == 0)
+			return false;
+		material = tileMat;
+		return true;
+	}
+
+	private static TileFragmentLook CachedFragment(int tx, int ty, Tile tile)
+	{
+		var key = (tx, ty);
+		if (ScratchTileFragments.TryGetValue(key, out TileFragmentLook cached))
+			return cached;
+		TileFragmentLook look = !NoitaTileKinds.IsNoitaTile(tile.TileType) && !CrystallizedAppearance.HasNativeColours(tx, ty)
+			? TileSkins.CaptureFragment(tx, ty, tile)
+			: default;
+		ScratchTileFragments[key] = look;
+		return look;
+	}
+
+	private static uint SamplePixelVisual(CellWorld cells, int wx, int wy, bool fromCell, ushort material, out TileFragmentLook fragment)
+	{
+		fragment = default;
+		uint fallback = MatterRenderer.AverageColor(material);
+		if (fromCell && cells != null && cells.GetChunk(wx >> CellChunk.Bits, wy >> CellChunk.Bits) is { } chunk) {
+			int idx = (wy & CellChunk.Mask) << CellChunk.Bits | (wx & CellChunk.Mask);
+			fragment = chunk.FragmentAt(idx);
+			if (fragment.IsPresent)
+				return TileSkins.FragmentColour(fragment, fallback, out _) | 0xFF000000;
+			uint stained = chunk.ColourStainAt(idx);
+			if (stained != 0)
+				return stained | 0xFF000000;
+			uint made = cells.MadeColourAt(chunk, idx);
+			return (made != 0 ? made : fallback) | 0xFF000000;
+		}
+		int tx = wx >> WorldScale.TileBits, ty = wy >> WorldScale.TileBits;
+		int bit = (wy & WorldScale.TileMask) * WorldScale.NoitaPixelsPerTile + (wx & WorldScale.TileMask);
+		Tile tile = Main.tile[tx, ty];
+		if (NoitaTileKinds.IsNoitaTile(tile.TileType) || CrystallizedAppearance.HasNativeColours(tx, ty)) {
+			uint shownPixel = NoitaTileData.ShownAt(tx, ty) is { } shown ? shown[bit] : 0u;
+			uint cellColour = (shownPixel >> 24) != 0 ? 0u : MatterRenderer.CellColor(material, wx, wy);
+			return GroundCollapse.ResolveNativePixelColour(shownPixel, cellColour, fallback);
+		}
+		if (NoitaTileData.FragmentsAt(tx, ty) is { } tileFrags && tileFrags[bit].IsPresent) {
+			fragment = tileFrags[bit];
+			return TileSkins.FragmentColour(fragment, fallback, out _) | 0xFF000000;
+		}
+		TileFragmentLook look = CachedFragment(tx, ty, tile);
+		if (look.IsPresent) {
+			fragment = look.At(bit);
+			return TileSkins.FragmentColour(fragment, fallback, out _) | 0xFF000000;
+		}
+		return fallback | 0xFF000000;
+	}
+
+	private static bool IsBranch1SurfaceObstacle(int wx, int wy)
+	{
+		int tx = wx >> WorldScale.TileBits, ty = wy >> WorldScale.TileBits;
+		if (!WorldGen.InWorld(tx, ty, 10))
+			return false;
+		if (BodyCells.TryCell(wx, wy, out _, out _))
+			return true;
+		CellWorld cells = MatterSystem.World;
+		if (cells != null && cells.InBounds(wx, wy) && cells.GetChunk(wx >> CellChunk.Bits, wy >> CellChunk.Bits) is { Population: > 0 } chunk) {
+			int idx = (wy & CellChunk.Mask) << CellChunk.Bits | (wx & CellChunk.Mask);
+			ushort m = chunk.ReadMaterial(idx);
+			if (m != 0) {
+				if (cells.M.Rigid[m])
+					return true;
+				if (cells.Rules != null && cells.Rules.Sand[m] &&
+					cells.AttachedOrResting(m, chunk.Flags[idx], chunk.Fall[idx], chunk.Rest[idx], chunk.Born[idx] == (uint)cells.Frame))
+					return true;
+			}
+		}
+		Tile tile = Main.tile[tx, ty];
+		if (tile.HasTile && !tile.IsActuated && Main.tileSolid[tile.TileType] && !Main.tileSolidTop[tile.TileType]) {
+			ulong bit = 1UL << ((wy & WorldScale.TileMask) * WorldScale.NoitaPixelsPerTile + (wx & WorldScale.TileMask));
+			if ((GroundBites.MaskOf(tx, ty, tile) & bit) != 0)
+				return true;
+		}
+		return false;
+	}
+
+	private static bool TryLoosenPatch(TWorld w, NoitaEntity source, float maxDistance, float maxAngle, int minRadius, int maxRadius, float maxDurability)
+	{
+		if (MatterSystem.World == null)
+			return false;
+		float angle = -maxAngle + 2f * maxAngle * w.RollEngineUnit();
+		ScratchTileEligibility.Clear();
+		ushort hitMaterial = 0;
+		var hit = GroundCollapse.TraceSurfaceThenCheck(
+			new(source.X, source.Y),
+			new(source.X + MathF.Sin(angle) * maxDistance, source.Y - MathF.Cos(angle) * maxDistance),
+			IsBranch1SurfaceObstacle,
+			(wx, wy) => {
+				if (!EligiblePixel(wx, wy, maxDurability, source, loosenBranch: true, out ushort mat, out _))
+					return false;
+				hitMaterial = mat;
+				return true;
+			});
+		if (hit == null || hitMaterial == 0) {
+			ScratchTileEligibility.Clear();
+			return false;
+		}
+		int hx = (int)hit.Value.X, hy = (int)hit.Value.Y;
+		var patch = GroundCollapse.BuildLoosenPatch(hx, hy, minRadius, maxRadius, w.EngineDraw);
+		if (patch.Count == 0) {
+			ScratchTileEligibility.Clear();
+			return false;
+		}
+		CellWorld cells = MatterSystem.World;
+		ScratchTileCuts.Clear();
+		ScratchTileFragments.Clear();
+		bool anyCellLoosened = false;
+		for (int p = 0; p < patch.Count; p++) {
+			var (px, py) = patch[p];
+			if (!EligiblePixel(px, py, maxDurability, source, loosenBranch: true, out ushort mat, out bool fromCell) || mat != hitMaterial)
+				continue;
+			if (fromCell && cells != null && cells.GetChunk(px >> CellChunk.Bits, py >> CellChunk.Bits) is { } chunk) {
+				int lx = px & CellChunk.Mask, ly = py & CellChunk.Mask;
+				int idx = ly << CellChunk.Bits | lx;
+				chunk.Flags[idx] = (byte)((chunk.Flags[idx] & ~(CellChunk.Stuck | CellChunk.FallPaused)) |
+					(cells.M.Static[mat] ? CellChunk.Loose : 0));
+				chunk.Vx[idx] = 0;
+				chunk.Fall[idx] = 0;
+				chunk.SetVerticalSpeedBits(idx, 0);
+				chunk.Rest[idx] = 0;
+				chunk.MarkBlock(lx, ly, (int)cells.Frame, cells.Liquids != null);
+				chunk.RenderDirty = true;
+				chunk.ProjectionDirty = true;
+				cells.WakeAround(px, py);
+				cells.MarkForced(px - 1, py - 2, px + 1, py + 1);
+				LoosenedPixels++;
+				anyCellLoosened = true;
+			}
+			else if (!fromCell) {
+				var tileKey = (px >> WorldScale.TileBits, py >> WorldScale.TileBits);
+				ulong bit = 1UL << ((py & WorldScale.TileMask) * WorldScale.NoitaPixelsPerTile + (px & WorldScale.TileMask));
+				ScratchTileCuts[tileKey] = ScratchTileCuts.GetValueOrDefault(tileKey) | bit;
+			}
+		}
+		bool anyTileLoosened = false;
+		if (ScratchTileCuts.Count > 0) {
+			int detailed = 0;
+			ScratchRemains.Clear();
+			ScratchSettleTiles.Clear();
+			foreach (var (at, cut) in ScratchTileCuts) {
+				Tile tile = Main.tile[at.x, at.y];
+				ushort material = TileMaterial(at.x, at.y, tile);
+				if (material == 0)
+					continue;
+				bool noita = NoitaTileKinds.IsNoitaTile(tile.TileType);
+				bool native = noita || CrystallizedAppearance.HasNativeColours(at.x, at.y);
+				TileFragmentLook frag = CachedFragment(at.x, at.y, tile);
+				uint[] colours = native && NoitaTileData.VisualAt(at.x, at.y) is { } vis ? (uint[])vis.Clone() : null;
+				uint[] stains = native && NoitaTileData.StainsAt(at.x, at.y) is { } st ? st.AsSpan().ToArray() : null;
+				uint skin = noita || colours != null ? 0 : CellSkin.Encode(tile.TileType, tile.TileColor, tile.IsTileFullbright);
+				var bite = GroundBites.Take(at.x, at.y, cut, ref detailed, silent: true);
+				if (bite.Taken == 0)
+					continue;
+				bite.Material = material;
+				if (!bite.Fragment.IsPresent)
+					bite.Fragment = frag;
+				bite.Colours ??= colours;
+				bite.Stains ??= stains;
+				if (bite.Skin == 0)
+					bite.Skin = skin;
+				ScratchRemains.Add(bite);
+				ScratchSettleTiles.Add(new Point(at.x, at.y));
+				LoosenedPixels += System.Numerics.BitOperations.PopCount(bite.Taken);
+				anyTileLoosened = true;
+			}
+			if (ScratchSettleTiles.Count > 0) {
+				GroundBites.SettleTiles(ScratchSettleTiles);
+				GroundBites.Scatter(ScratchRemains, blasted: false, loosen: true, scatterTaken: true);
+			}
+			ScratchRemains.Clear();
+			ScratchSettleTiles.Clear();
+		}
+		ScratchTileCuts.Clear();
+		ScratchTileFragments.Clear();
+		ScratchTileEligibility.Clear();
+		return anyCellLoosened || anyTileLoosened;
+	}
+
+	internal static bool DetachChunk(TWorld w, PngImage img, int hitX, int hitY, float maxDurability, string chunkMaterial, NoitaEntity source,
+		Action<string> note = null)
+	{
+		if (img == null || PhysicsSystem.World == null || MatterSystem.Rules == null)
+			return false;
+		CellWorld cells = MatterSystem.World;
+		ScratchTileEligibility.Clear();
+		ScratchTileCuts.Clear();
+		ScratchTileFragments.Clear();
+		ScratchCellRemovals.Clear();
+		ScratchBorderDebris.Clear();
+		var cutout = GroundCollapse.CutPixels(img, hitX, hitY,
+			(wx, wy) => EligiblePixel(wx, wy, maxDurability, source, loosenBranch: false, out _, out _));
+		note?.Invoke($", cut=({cutout.X},{cutout.Y}) pixels={cutout.Count} border={cutout.Border.Count}");
+		if (cutout.Count == 0) {
+			ScratchTileEligibility.Clear();
+			return false;
+		}
+		int x0 = cutout.X, y0 = cutout.Y;
+		int wImg = img.Width, hImg = img.Height;
+		bool[,] mask = cutout.Pixels;
+		var rgba = new uint[wImg * hImg];
+		for (int y = 0; y < hImg; y++)
+			for (int x = 0; x < wImg; x++) {
+				if (!mask[x, y])
+					continue;
+				int wx = x0 + x, wy = y0 + y;
+				if (!EligiblePixel(wx, wy, maxDurability, source, loosenBranch: false, out ushort mat, out bool fromCell))
+					continue;
+				rgba[y * wImg + x] = SamplePixelVisual(cells, wx, wy, fromCell, mat, out _);
+				if (fromCell) {
+					ScratchCellRemovals.Add((wx, wy));
+				}
+				else {
+					var tileKey = (wx >> WorldScale.TileBits, wy >> WorldScale.TileBits);
+					ulong bit = 1UL << ((wy & WorldScale.TileMask) * WorldScale.NoitaPixelsPerTile + (wx & WorldScale.TileMask));
+					ScratchTileCuts[tileKey] = ScratchTileCuts.GetValueOrDefault(tileKey) | bit;
+				}
+			}
+		for (int b = 0; b < cutout.Border.Count; b++) {
+			var (bx, by) = cutout.Border[b];
+			if (!EligiblePixel(bx, by, maxDurability, source, loosenBranch: false, out ushort mat, out bool fromCell))
+				continue;
+			uint colour = SamplePixelVisual(cells, bx, by, fromCell, mat, out TileFragmentLook frag);
+			ScratchBorderDebris.Add((bx, by, mat, colour, frag));
+			if (fromCell) {
+				ScratchCellRemovals.Add((bx, by));
+			}
+			else {
+				var tileKey = (bx >> WorldScale.TileBits, by >> WorldScale.TileBits);
+				ulong bit = 1UL << ((by & WorldScale.TileMask) * WorldScale.NoitaPixelsPerTile + (bx & WorldScale.TileMask));
+				ScratchTileCuts[tileKey] = ScratchTileCuts.GetValueOrDefault(tileKey) | bit;
+			}
+		}
+		if (cells != null) {
+			for (int i = 0; i < ScratchCellRemovals.Count; i++) {
+				var (cx, cy) = ScratchCellRemovals[i];
+				if (cells.Set(cx, cy, 0))
+					DetachedPixels++;
+			}
+		}
+		if (ScratchTileCuts.Count > 0) {
+			int detailed = 0;
+			ScratchRemains.Clear();
+			ScratchSettleTiles.Clear();
+			foreach (var (at, cut) in ScratchTileCuts) {
+				Tile tile = Main.tile[at.x, at.y];
+				ushort material = TileMaterial(at.x, at.y, tile);
+				TileFragmentLook frag = CachedFragment(at.x, at.y, tile);
+				var bite = GroundBites.Take(at.x, at.y, cut, ref detailed, silent: true);
+				if (bite.Taken == 0)
+					continue;
+				bite.Material = material;
+				if (!bite.Fragment.IsPresent)
+					bite.Fragment = frag;
+				ScratchRemains.Add(bite);
+				ScratchSettleTiles.Add(new Point(at.x, at.y));
+				DetachedPixels += System.Numerics.BitOperations.PopCount(bite.Taken);
+			}
+			GroundBites.SettleTiles(ScratchSettleTiles);
+			GroundBites.Scatter(ScratchRemains, blasted: false, loosen: true);
+			ScratchRemains.Clear();
+			ScratchSettleTiles.Clear();
+		}
+		if (cells != null && ScratchBorderDebris.Count > 0) {
+			for (int i = 0; i < ScratchBorderDebris.Count; i++) {
+				var (bx, by, mat, colour, frag) = ScratchBorderDebris[i];
+				float vx = (-40f + 80f * w.RollEngineUnit()) / NoitaScale.TicksPerSecondF;
+				float vy = (-40f + 80f * w.RollEngineUnit()) / NoitaScale.TicksPerSecondF;
+				float seconds = 5f + 5f * w.RollEngineUnit();
+				cells.Particles.Add(bx + 0.5f, by + 0.5f, vx, vy, mat, life: (int)(60f * seconds),
+					bounces: true, carriesCell: false, drawOnGrid: true, bounded: true, fragment: frag, birthColour: colour);
+			}
+		}
+		var islands = PhysicsWorld.SplitGridBody(mask);
+		string resolvedMaterial = ResolveChunkMaterial(chunkMaterial);
+		ushort resolvedId = Matter.Id(resolvedMaterial);
+		BodyType initialType = resolvedId != 0 && resolvedId < MatterSystem.Rules.Defs.Count &&
+			MatterSystem.Rules.Defs[resolvedId].F("solid_static_type") > 0
+			? BodyType.Static : BodyType.Dynamic;
+		byte originFlags = TerrainProtection.OriginOf(source);
+		bool envSource = TerrainProtection.FromEnvironment || TerrainProtection.HasEnvironmentTag(source);
+		int spawned = 0;
+		for (int i = 0; i < islands.Count; i++) {
+			var trimmed = GroundCollapse.TrimIsland(islands[i].mask);
+			if (trimmed == null)
+				continue;
+			int tw = trimmed.Pixels.GetLength(0), th = trimmed.Pixels.GetLength(1);
+			var islandRgba = new uint[tw * th];
+			for (int iy = 0; iy < th; iy++)
+				for (int ix = 0; ix < tw; ix++)
+					if (trimmed.Pixels[ix, iy])
+						islandRgba[iy * tw + ix] = rgba[(trimmed.OffsetY + iy) * wImg + trimmed.OffsetX + ix];
+			var entity = w.Register(new NoitaEntity { X = x0 + trimmed.OffsetX, Y = y0 + trimmed.OffsetY });
+			Damage.InheritDpsOwner(entity, source);
+			TerrainProtection.Inherit(entity, source);
+			w.AddComponent(entity, new FallingGround(trimmed.Pixels, islandRgba) {
+				SourceFile = source?.FilePath ?? "",
+				Material = resolvedMaterial,
+				Origin = originFlags,
+				EnvironmentSource = envSource,
+				InitialType = initialType,
+				DamagesPlayer = true,
+				CellReactions = false,
+			});
+			w.Activate(entity);
+			spawned++;
+		}
+		if (spawned > 0) {
+			// Noita shakes the camera by 2-10 at the collapse point.
+			Cosmetics.Shake(NoitaScale.ToWorld(hitX, hitY), 2f + 8f * w.RollEngineUnit());
+			Chunks += spawned;
+		}
+		ScratchTileEligibility.Clear();
+		ScratchTileCuts.Clear();
+		ScratchTileFragments.Clear();
+		ScratchCellRemovals.Clear();
+		ScratchBorderDebris.Clear();
+		return spawned > 0;
+	}
+
+	/// <summary>Lua LooseChunk(world_pos_x, world_pos_y, image_filename, max_durability).</summary>
+	internal static bool LooseChunk(TWorld w, float x, float y, string imageFile, int maxDurability, NoitaEntity source)
+	{
+		if (!Authority.Write() || !NoitaWorldConfig.TerrainDestruction || PhysicsSystem.World == null ||
+			w == null || string.IsNullOrWhiteSpace(imageFile))
+			return false;
+		using var scope = TerrainProtection.Enter(source);
+		string resolved = GroundCollapse.ResolveVariantPath(imageFile.Trim(), w.EngineDraw);
+		var img = NoitaRuntime.Image(resolved);
+		var prepared = GroundCollapse.PrepareLuaChunkImage(img);
+		if (prepared is not { } chunk)
+			return false;
+		int hitX = (int)MathF.Floor(x + chunk.OffsetX + chunk.Image.Width * 0.5f);
+		int hitY = (int)MathF.Floor(y + chunk.OffsetY + chunk.Image.Height * 0.5f);
+		return DetachChunk(w, chunk.Image, hitX, hitY, maxDurability, "concrete_collapsed", source);
 	}
 
 	public override void Update()
@@ -36,75 +495,64 @@ public sealed class LooseGroundBehaviour() : NoitaComponent("LooseGroundComponen
 		bool allowed = Authority.Write();
 		if (Attempts++ == 0) LastAttempt = $"at ({Entity.X},{Entity.Y}), role={Authority.Role()}, write={allowed}, terrain={NoitaWorldConfig.TerrainDestruction}, physics={PhysicsSystem.World != null}";
 		if (!allowed) return;
-		if (!NoitaWorldConfig.TerrainDestruction || PhysicsSystem.World == null || World is not TWorld w ||
-			I("chunk_count", -1) >= 0 && I("mChunkCount") >= I("chunk_count") || World.Random.Next() > F("probability")) return;
-		float angle = (float)World.Random.NextRange(-F("chunk_max_angle", 0.7f), F("chunk_max_angle", 0.7f));
-		float length = F("max_distance", 256);
-		ulong Terrain(int i, int j) => WorldGen.InWorld(i, j, 10) && Material(i, j, Main.tile[i, j]) != 0
-			? GroundBites.MaskOf(i, j, Main.tile[i, j]) : 0;
-		var hit = GroundCollapse.Trace(new(Entity.X, Entity.Y), new(Entity.X + MathF.Sin(angle) * length, Entity.Y - MathF.Cos(angle) * length), Terrain);
+		if (!NoitaWorldConfig.TerrainDestruction || PhysicsSystem.World == null || World is not TWorld w)
+			return;
+		float length = F("max_distance", 256f);
+		float maxDurability = F("max_durability", int.MaxValue);
+
+		// Branch 1: independent ground loosening into falling sand/grains.
+		float loosenProbability = F("probability");
+		if (loosenProbability > 0f && w.RollEngineUnit() < loosenProbability) {
+			TryLoosenPatch(w, Entity, length, F("max_angle", 1.57f), I("min_radius", 3), I("max_radius", 8), maxDurability);
+		}
+
+		// Branch 2: independent chunk detachment into rigid bodies (never gated on probability).
+		int chunkLimit = I("chunk_count", -1);
+		float chunkProbability = F("chunk_probability");
+		if ((chunkLimit >= 0 && I("mChunkCount") >= chunkLimit) || !(chunkProbability > 0f) || w.RollEngineUnit() >= chunkProbability)
+			return;
+
+		float chunkMaxAngle = F("chunk_max_angle", 0.7f);
+		float angle = -chunkMaxAngle + 2f * chunkMaxAngle * w.RollEngineUnit();
+		ScratchTileEligibility.Clear();
+		var hit = GroundCollapse.TracePixel(
+			new(Entity.X, Entity.Y),
+			new(Entity.X + MathF.Sin(angle) * length, Entity.Y - MathF.Cos(angle) * length),
+			(wx, wy) => EligiblePixel(wx, wy, maxDurability, Entity, loosenBranch: false, out _, out _));
 		if (Attempts == 1) {
-			var raw = GroundCollapse.Trace(new(Entity.X, Entity.Y), new(Entity.X, Entity.Y - length), (i, j) => WorldGen.InWorld(i, j, 10) ? GroundBites.MaskOf(i, j, Main.tile[i, j]) : 0);
-			LastAttempt += $", ray={length}, max_durability={I("max_durability", int.MaxValue)}, hit={hit}, raw={raw}";
+			var raw = GroundCollapse.Trace(new(Entity.X, Entity.Y), new(Entity.X, Entity.Y - length),
+				(i, j) => WorldGen.InWorld(i, j, 10) ? GroundBites.MaskOf(i, j, Main.tile[i, j]) : 0);
+			LastAttempt += $", ray={length}, max_durability={maxDurability}, hit={hit}, raw={raw}";
 			if (raw is { } p) {
 				int i = (int)p.X >> WorldScale.TileBits, j = (int)p.Y >> WorldScale.TileBits;
 				Tile tile = Main.tile[i, j];
-				LastAttempt += $", tile=({i},{j}) type={tile.TileType} solid={Main.tileSolid[tile.TileType]} frame={Main.tileFrameImportant[tile.TileType]} ore={FusionMap.DropsInsteadOfMatter(tile.TileType)} material={Material(i, j, tile)} chemistry={MatterSystem.MaterialOfTile(i, j, tile)}";
+				LastAttempt += $", tile=({i},{j}) type={tile.TileType} solid={Main.tileSolid[tile.TileType]} frame={Main.tileFrameImportant[tile.TileType]} ore={FusionMap.DropsInsteadOfMatter(tile.TileType)} material={TileMaterial(i, j, tile)} chemistry={MatterSystem.MaterialOfTile(i, j, tile)}";
 			}
 		}
-		if (hit == null || World.Random.Next() > F("chunk_probability")) return;
-		string[] files = S("collapse_images").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-		if (files.Length == 0) return;
-		string file = World.Factory.ResolveVariant(World, files[World.Random.Next(0, files.Length - 1)]);
+		if (hit == null) {
+			ScratchTileEligibility.Clear();
+			return;
+		}
+		string rawImages = S("collapse_images");
+		if (string.IsNullOrWhiteSpace(rawImages))
+			rawImages = DefaultCollapseImages;
+		string[] files = rawImages.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+		if (files.Length == 0) {
+			ScratchTileEligibility.Clear();
+			return;
+		}
+		string file = GroundCollapse.ResolveVariantPath(files[w.RollEngine15() % files.Length], w.EngineDraw);
 		var img = NoitaRuntime.Image(file);
 		if (Attempts == 1) LastAttempt += $", mask={file} image={img != null}";
-		if (img == null) return;
-		var cutout = GroundCollapse.Cut(img, (int)hit.Value.X, (int)hit.Value.Y, (i, j) => {
-			if (!WorldGen.InWorld(i, j, 10) || !TerrainProtection.CanDamageTile(i, j)) return 0;
-			Tile tile = Main.tile[i, j];
-			ushort material = Material(i, j, tile);
-			if (material == 0) return 0;
-			bool native = NoitaTileKinds.IsNoitaTile(tile.TileType);
-			float durability = native ? MatterSystem.Rules.Durability[material] : Balance.TileDurability(i, j, tile);
-			return GroundCollapse.Allowed(native, durability, F("max_durability", int.MaxValue),
-				native || WorldGen.CanKillTile(i, j), native || Terraria.ModLoader.TileLoader.CanExplode(i, j)) ? GroundBites.MaskOf(i, j, tile) : 0;
-		});
-		if (Attempts == 1) LastAttempt += $", cut=({cutout.X},{cutout.Y}) tiles={cutout.Tiles.Count}";
-		if (cutout.Tiles.Count == 0) return;
-		int x0 = cutout.X, y0 = cutout.Y;
-		bool[,] mask = cutout.Pixels;
-		var rgba = new uint[img.Width * img.Height];
-		for (int y = 0; y < img.Height; y++) for (int x = 0; x < img.Width; x++) {
-			if (!mask[x, y]) continue;
-			int wx = x0 + x, wy = y0 + y, i = wx >> WorldScale.TileBits, j = wy >> WorldScale.TileBits;
-			int bit = (wy & WorldScale.TileMask) * WorldScale.NoitaPixelsPerTile + (wx & WorldScale.TileMask);
-			Tile tile = Main.tile[i, j];
-			ushort material = Material(i, j, tile);
-			uint color = NoitaTileData.VisualAt(i, j) is { } visual ? visual[bit] : MatterRenderer.AverageColor(material);
-			rgba[y * img.Width + x] = color | 0xFF000000;
+		if (img == null) {
+			ScratchTileEligibility.Clear();
+			return;
 		}
-		int detailed = 0;
-		ScratchRemains.Clear();
-		ScratchSettleTiles.Clear();
-		foreach (var (at, cut) in cutout.Tiles) {
-			ushort material = Material(at.x, at.y, Main.tile[at.x, at.y]);
-			var bite = GroundBites.Take(at.x, at.y, cut, ref detailed);
-			bite.Material = material;
-			ScratchRemains.Add(bite);
-			ScratchSettleTiles.Add(new Point(at.x, at.y));
-			DetachedPixels += System.Numerics.BitOperations.PopCount(bite.Taken);
-		}
-		GroundBites.SettleTiles(ScratchSettleTiles);
-		GroundBites.Scatter(ScratchRemains, blasted: false);
-		ScratchRemains.Clear();
-		ScratchSettleTiles.Clear();
-		var entity = w.Register(new NoitaEntity { X = x0, Y = y0 });
-		w.AddComponent(entity, new FallingGround(mask, rgba) { SourceFile = Entity.FilePath, Material = "concrete_collapsed", DamagesPlayer = true, CellReactions = false });
-		w.Activate(entity);
-		// Noita shakes the camera by 2–10 at the collapse
-		Cosmetics.Shake(NoitaScale.ToWorld(hit.Value.X, hit.Value.Y), 2f + 8f * (float)World.Random.Next());
-		Set("mChunkCount", I("mChunkCount") + 1);
-		Chunks++;
+		string chunkMaterial = ResolveChunkMaterial(S("chunk_material"));
+		bool spawned = DetachChunk(w, img, (int)hit.Value.X, (int)hit.Value.Y, maxDurability, chunkMaterial, Entity,
+			Attempts == 1 ? note => LastAttempt += note : null);
+		if (spawned)
+			Set("mChunkCount", I("mChunkCount") + 1);
 	}
 }
 

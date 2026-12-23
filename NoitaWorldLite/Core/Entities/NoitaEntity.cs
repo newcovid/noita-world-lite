@@ -488,6 +488,11 @@ public class NoitaEntity
 			NotifyHitboxDirty();
 		}
 	}
+	public virtual void SetTransformPosition(float x, float y)
+	{
+		X = x;
+		Y = y;
+	}
 	public virtual float Rotation { get; set; }
 	public float ScaleX
 	{

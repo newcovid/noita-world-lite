@@ -58,18 +58,36 @@ public sealed class GroundBites : ModSystem
 			return 0;
 		if (NoitaTileKinds.IsNoitaTile(t.TileType))
 			return NoitaTileData.PixelsAt(i, j);
-		return Bites.Count > 0 && Bites.TryGetValue(Key(i, j), out ulong m) ? m : ShapeMask(t);
+		return TryGetBite(i, j, out ulong m) ? m : ShapeMask(t);
+	}
+
+	/// <summary>
+	/// Whether tile (<paramref name="i"/>, <paramref name="j"/>) has pixel-driven geometry (a Noita tile or a bitten
+	/// Terraria tile) whose collision shape is fitted from its pixels and must not be altered by host hammering/sloping.
+	/// </summary>
+	public static bool IsPixelShaped(int i, int j)
+	{
+		if (!WorldGen.InWorld(i, j))
+			return false;
+		if (TerrainPrediction.TryLocalChange(i, j, out var predicted))
+			return predicted.HasTile && ((predicted.Flags & PredictedTileFlags.Bitten) != 0 || NoitaTileKinds.IsNoitaTile(predicted.Type));
+		Tile t = Main.tile[i, j];
+		if (!t.HasTile)
+			return false;
+		return NoitaTileKinds.IsNoitaTile(t.TileType) || TryGetBite(i, j, out _);
 	}
 
 	/// <summary>The remembered pixels of a bitten Terraria tile (false: a whole tile, or none).</summary>
 	public static bool TryGetBite(int i, int j, out ulong mask)
 	{
 		mask = 0;
-		if (Bites.Count == 0 || !Bites.TryGetValue(Key(i, j), out mask))
+		int key = Key(i, j);
+		if (Bites.Count == 0 || !Bites.TryGetValue(key, out mask))
 			return false;
-		if (!Main.tile[i, j].HasTile) {
-			// the tile went without KillTile (world generation, another mod's code): the bite went with it
-			if (Authority.IsOwner) Bites.Remove(Key(i, j));
+		if (!Main.tile[i, j].HasTile || !PixelMasks.IsValidPartialMask(mask)) {
+			// the tile went without KillTile (world generation, another mod's code) or held a corrupt mask: drop it
+			if (Authority.IsOwner) Bites.Remove(key);
+			mask = 0;
 			return false;
 		}
 		return true;
@@ -84,16 +102,51 @@ public sealed class GroundBites : ModSystem
 	}
 
 	/// <summary>
-	/// The tile was hammered into another shape: what is left of it is what the new shape covers of its pixels (never
-	/// more: hammering must not make a bitten tile whole again).
+	/// Pixel-shaped tiles (bitten Terraria tiles and Noita ground) keep the collision shape fitted to their pixels and
+	/// are not reshaped by host hammering. If an external caller bypasses <c>CanPoundTile</c>, restore the pixel-fitted
+	/// shape (or clear any corrupt non-fitting mask).
 	/// </summary>
 	public static void Reshaped(int i, int j)
 	{
-		if (!Authority.Write()) return;
-		if (Bites.Count == 0 || !Bites.TryGetValue(Key(i, j), out ulong m))
-			return;
+		if (!Authority.Write() || !WorldGen.InWorld(i, j)) return;
 		Tile t = Main.tile[i, j];
-		Bites[Key(i, j)] = m & ShapeMask(t);
+		if (t.HasTile && NoitaTileKinds.IsNoitaTile(t.TileType)) {
+			ApplyPartialShape(t, PixelMasks.Nearest(NoitaTileData.PixelsAt(i, j)));
+			return;
+		}
+		int key = Key(i, j);
+		if (Bites.Count == 0 || !Bites.TryGetValue(key, out ulong m))
+			return;
+		if (!t.HasTile) {
+			Bites.Remove(key);
+			return;
+		}
+		if (PixelMasks.IsValidPartialMask(m)) {
+			ApplyPartialShape(t, PixelMasks.Fit(m));
+			return;
+		}
+		ushort removedType = t.TileType;
+		Bites.Remove(key);
+		CrystallizedAppearance.Forget(i, j);
+		t.ClearTile();
+		t.ClearBlockPaintAndCoating();
+		GroundClears.Mark(i, j, removedType);
+		WorldGen.SquareTileFrame(i, j);
+	}
+
+	// Vanilla broadcasts TileManipulation pound/slope/slope-and-pound packets even when server-side CanPoundTile rejects them.
+	// Intercept and resync the sender before broadcast when targeting a pixel-shaped tile.
+	internal static bool RejectShapeEdit(MessageBuffer buffer, int start, int length)
+	{
+		ReadOnlySpan<byte> packet = buffer.readBuffer.AsSpan(start, length);
+		if (packet.Length < 6 || packet[0] != MessageID.TileManipulation || packet[1] is not (7 or 14 or 23))
+			return false;
+		int x = BitConverter.ToInt16(packet[2..]), y = BitConverter.ToInt16(packet[4..]);
+		if (!WorldGen.InWorld(x, y) || !IsPixelShaped(x, y))
+			return false;
+		if (Netplay.Clients[buffer.whoAmI].TileSections[Netplay.GetSectionX(x), Netplay.GetSectionY(y)])
+			NetMessage.SendTileSquare(buffer.whoAmI, x, y);
+		return true;
 	}
 
 	/// <summary>Can tile (i, j) lose single pixels? Blocks with a Noita material; ores and gems go whole (they drop).</summary>
@@ -109,6 +162,31 @@ public sealed class GroundBites : ModSystem
 		// Keep the cursed material out of ordinary host chemistry. Native black holes can remove it pixel by pixel.
 		if (material == 0 && allowCursedRock && WorldBoundary.HasCursedRock(i, j, t))
 			material = NoitaTileData.MaterialAt(i, j);
+		return material != 0;
+	}
+
+	/// <summary>
+	/// Resolves a tile's Noita material for structural terrain collapse (<c>LooseGroundComponent</c>), independent of the
+	/// <see cref="NoitaWorldConfig.MatterOnTiles"/> chemistry toggle. Sacred tiles and ore/gem drop tiles stay excluded.
+	/// </summary>
+	public static bool TerrainBitable(int i, int j, Tile t, out ushort material)
+	{
+		material = 0;
+		if (!t.HasTile || t.IsActuated)
+			return false;
+		ushort type = t.TileType;
+		if (!Main.tileSolid[type] || Main.tileSolidTop[type] || Main.tileFrameImportant[type] || FusionMap.DropsInsteadOfMatter(type))
+			return false;
+		if (NoitaTileKinds.IsNoitaTile(type)) {
+			ushort nm = NoitaTileData.MaterialAt(i, j);
+			material = NoitaTileKinds.Of(nm) == NoitaTileKind.Sacred ? (ushort)0 : nm;
+			return material != 0;
+		}
+		if (CrystallizedAppearance.MaterialOf(i, j, type) is var native and > 0) {
+			material = native;
+			return true;
+		}
+		material = MatterSystem.HostMaterial(type);
 		return material != 0;
 	}
 
@@ -202,7 +280,7 @@ public sealed class GroundBites : ModSystem
 	/// is left the tile goes and <see cref="Bite.Leftover"/> holds its last pixels. The caller refreshes the matter
 	/// layer's walls over the area and frames it (<see cref="Settle"/>), then places debris.
 	/// </summary>
-	public static Bite Take(int i, int j, ulong remove, ref int detailedKills, ulong wakeBits = ulong.MaxValue)
+	public static Bite Take(int i, int j, ulong remove, ref int detailedKills, ulong wakeBits = ulong.MaxValue, bool silent = false)
 	{
 		if (TerrainPrediction.Simulating) {
 			var result = new Bite { I = i, J = j, Cause = CellCastOrigin.Current };
@@ -250,13 +328,18 @@ public sealed class GroundBites : ModSystem
 			bite.Skin = noita || bite.Colours != null ? 0 : CellSkin.Encode(t.TileType, t.TileColor, t.IsTileFullbright);
 			TilesCrumbled++;
 			Bites.Remove(Key(i, j));
-			if (UseDetailedKill(t.TileType, ref detailedKills)) {
+			MatterSystem.ForgetMatterSupportedFallingTile(i, j);
+			if (!silent && UseDetailedKill(t.TileType, ref detailedKills)) {
 				var previous = _crumble;
 				try {
 					_crumble = (i, j, native, (bite.Taken & wakeBits) != 0);
 					TileBreakSounds.KillTile(i, j, noItem: true);
 				}
 				finally { _crumble = previous; }
+			}
+			else if (silent) {
+				Runtime.TWorld.Instance?.ElectricTerminals.NativeCutTileChanged(i, j);
+				CrystallizedAppearance.Forget(i, j);
 			}
 			if (Main.tile[i, j].HasTile) {
 				t.HasTile = false;
@@ -304,21 +387,41 @@ public sealed class GroundBites : ModSystem
 	internal static Point MatterChunkAt(Point tile) => new(tile.X >> (CellChunk.Bits - WorldScale.TileBits),
 		tile.Y >> (CellChunk.Bits - WorldScale.TileBits));
 
-	/// <summary>Frames scattered tiles and refreshes each matter chunk once. Thaw-only chunks can skip the wake.</summary>
+	/// <summary>Frames scattered tiles, refreshes affected and adjacent boundary matter chunks once, and disturbs adjacent host liquids.</summary>
 	public static void SettleTiles(IEnumerable<Point> tiles, IReadOnlySet<Point> wakeChunks = null)
 	{
 		bool local = TerrainPrediction.Simulating;
 		if (!local && !Authority.Write()) return;
+		CellWorld world = local ? TerrainPrediction.SimulationMatter : MatterSystem.World;
 		var chunks = new HashSet<Point>();
+		var disturbed = local ? null : new HashSet<Point>();
 		foreach (Point p in tiles) {
 			if (!local) WorldGen.SquareTileFrame(p.X, p.Y);
-			Point c = MatterChunkAt(p);
-			if (chunks.Add(c)) {
-				int x = c.X << CellChunk.Bits, y = c.Y << CellChunk.Bits;
-				MatterSystem.World?.RefreshSolids(x, y, x + CellChunk.Mask, y + CellChunk.Mask, wakeChunks?.Contains(c) ?? true);
+			for (int dy = -1; dy <= 1; dy++)
+				for (int dx = -1; dx <= 1; dx++) {
+					int nx = p.X + dx, ny = p.Y + dy;
+					if (!WorldGen.InWorld(nx, ny)) continue;
+					Point c = MatterChunkAt(new Point(nx, ny));
+					if (chunks.Add(c)) {
+						int x = c.X << CellChunk.Bits, y = c.Y << CellChunk.Bits;
+						world?.RefreshSolids(x, y, x + CellChunk.Mask, y + CellChunk.Mask, wakeChunks?.Contains(c) ?? true);
+					}
+				}
+			if (!local && world != null) {
+				WakeHostLiquid(p.X, p.Y);
+				WakeHostLiquid(p.X - 1, p.Y);
+				WakeHostLiquid(p.X + 1, p.Y);
+				WakeHostLiquid(p.X, p.Y - 1);
+				WakeHostLiquid(p.X, p.Y + 1);
 			}
 			if (Main.netMode == NetmodeID.Server)
 				Multiplayer.WorldReplication.TileChanged(p.X, p.Y);
+		}
+
+		void WakeHostLiquid(int x, int y)
+		{
+			if (WorldGen.InWorld(x, y) && Main.tile[x, y].LiquidAmount > 0 && disturbed.Add(new Point(x, y)))
+				world.Disturb(x, y);
 		}
 	}
 
@@ -328,7 +431,7 @@ public sealed class GroundBites : ModSystem
 	/// matter too, loose ground falling, rock staying where it was (and keeping the block's look). Other blasted pixels are
 	/// gone, as in Noita.
 	/// </summary>
-	public static int Scatter(List<Bite> bites, bool blasted)
+	public static int Scatter(List<Bite> bites, bool blasted, bool loosen = false, bool scatterTaken = false)
 	{
 		if (MatterSystem.World is not { } w || bites.Count == 0)
 			return 0;
@@ -336,11 +439,17 @@ public sealed class GroundBites : ModSystem
 		foreach (Bite b in bites) {
 			using var cast = CellCastOrigin.EnterCell(b.Cause ?? CellCastOrigin.Current);
 			ushort loose = MatterSystem.LooseOf(b.Material);
+			ushort placedMat = loose != 0 ? loose : b.Material;
 			if (blasted && loose != 0)
-				placed += Place(w, b.I, b.J, b.Taken, loose, ref placed, BlastDebris, fragment: b.Fragment, fragmentPixels: b.FragmentPixels);
+				placed += Place(w, b.I, b.J, b.Taken, loose, ref placed, BlastDebris, fragment: b.Fragment, fragmentPixels: b.FragmentPixels, loosen: loosen);
+			else if (scatterTaken && b.Taken != 0)
+				placed += Place(w, b.I, b.J, b.Taken, placedMat, ref placed,
+					skin: loose != 0 || b.Fragment.IsPresent ? 0 : b.Skin, colours: b.Colours, stains: b.Stains,
+					fragment: b.Fragment, fragmentPixels: b.FragmentPixels, loosen: loosen);
 			if (b.Leftover != 0)
-				placed += Place(w, b.I, b.J, b.Leftover, loose != 0 ? loose : b.Material, ref placed,
-					skin: loose != 0 || b.Fragment.IsPresent ? 0 : b.Skin, colours: b.Colours, stains: b.Stains, fragment: b.Fragment, fragmentPixels: b.FragmentPixels);
+				placed += Place(w, b.I, b.J, b.Leftover, placedMat, ref placed,
+					skin: loose != 0 || b.Fragment.IsPresent ? 0 : b.Skin, colours: b.Colours, stains: b.Stains,
+					fragment: b.Fragment, fragmentPixels: b.FragmentPixels, loosen: loosen);
 		}
 		return placed;
 	}
@@ -355,7 +464,8 @@ public sealed class GroundBites : ModSystem
 	public static bool IsBlastDebris(int x, int y) => BlastDebris.Count > 0 && BlastDebris.Contains((long)y << 32 | (uint)x);
 
 	private static int Place(CellWorld w, int i, int j, ulong mask, ushort mat, ref int budgetUsed, HashSet<long> record = null,
-		uint skin = 0, uint[] colours = null, uint[] stains = null, TileFragmentLook fragment = default, TileFragmentLook[] fragmentPixels = null)
+		uint skin = 0, uint[] colours = null, uint[] stains = null, TileFragmentLook fragment = default, TileFragmentLook[] fragmentPixels = null,
+		bool loosen = false)
 	{
 		int n = 0;
 		while (mask != 0 && budgetUsed + n < MaxDebrisCells) {
@@ -367,6 +477,13 @@ public sealed class GroundBites : ModSystem
 				record?.Add((long)y << 32 | (uint)x);
 				if (w.GetChunk(x >> CellChunk.Bits, y >> CellChunk.Bits) is { } c) {
 					int index = (y & CellChunk.Mask) << CellChunk.Bits | (x & CellChunk.Mask);
+					if (loosen && w.M.Static[mat] && !w.M.Rigid[mat] && w.M.Sand[mat]) {
+						c.Flags[index] = (byte)((c.Flags[index] & ~(CellChunk.Stuck | CellChunk.FallPaused)) | CellChunk.Loose);
+						c.Vx[index] = 0;
+						c.Fall[index] = 0;
+						c.SetVerticalSpeedBits(index, 0);
+						c.Rest[index] = 0;
+					}
 					c.SetMade(index, colours?[b] ?? 0);
 					c.SetFragment(index, fragmentPixels?[b] ?? fragment.At(b));
 					c.SetStain(index, stains?[b] ?? skin);
@@ -390,8 +507,9 @@ public sealed class GroundBites : ModSystem
 	{
 		if (!Authority.IsOwner) return false;
 		Tile t = Main.tile[i, j];
-		ulong mask = MaskOf(i, j, t);
-		if (mask == PixelMasks.Full || mask == ShapeMask(t) && !NoitaTileKinds.IsNoitaTile(t.TileType) && !Bites.ContainsKey(Key(i, j)))
+		bool bitten = TryGetBite(i, j, out ulong biteMask);
+		ulong mask = NoitaTileKinds.IsNoitaTile(t.TileType) ? NoitaTileData.PixelsAt(i, j) : bitten ? biteMask : ShapeMask(t);
+		if (mask == PixelMasks.Full || mask == ShapeMask(t) && !NoitaTileKinds.IsNoitaTile(t.TileType) && !bitten)
 			return true;
 		long key = CreditKey(i, j, t);
 		int credit = Credit.GetValueOrDefault(key) + PixelMasks.Count(mask);
@@ -459,8 +577,27 @@ public sealed class GroundBites : ModSystem
 			return;
 		using var br = new BinaryReader(new MemoryStream(tag.GetByteArray("bites")));
 		int n = br.ReadInt32();
-		for (int k = 0; k < n; k++)
-			Bites[br.ReadInt32()] = br.ReadUInt64();
+		for (int k = 0; k < n; k++) {
+			int key = br.ReadInt32();
+			ulong mask = br.ReadUInt64();
+			int x = key >> 16, y = key & 0xFFFF;
+			if (!WorldGen.InWorld(x, y))
+				continue;
+			Tile tile = Main.tile[x, y];
+			if (!tile.HasTile || NoitaTileKinds.IsNoitaTile(tile.TileType))
+				continue;
+			if (mask == PixelMasks.Full)
+				continue;
+			if (!PixelMasks.IsValidPartialMask(mask)) {
+				// Heal legacy 0-pixel or sub-threshold corrupt tiles left by prior hammer-intersection bugs.
+				CrystallizedAppearance.Forget(x, y);
+				tile.ClearTile();
+				tile.ClearBlockPaintAndCoating();
+				continue;
+			}
+			Bites[key] = mask;
+			ApplyPartialShape(tile, PixelMasks.Fit(mask));
+		}
 		n = br.ReadInt32();
 		for (int k = 0; k < n; k++)
 			Credit[br.ReadInt64()] = br.ReadInt32();
@@ -473,7 +610,7 @@ public sealed class GroundBites : ModSystem
 		Bites.Clear();
 		foreach (var (key, chunk) in replica.Chunks)
 			for (int i = 0; i < CellChunk.TileCount; i++) {
-				if (!chunk.Terrain[i].Bitten) continue;
+				if (!chunk.Terrain[i].Bitten || !PixelMasks.IsValidPartialMask(chunk.Terrain[i].Bite)) continue;
 				int x = key.X * CellChunk.TilesPerSide + (i & CellChunk.TileSideMask);
 				int y = key.Y * CellChunk.TilesPerSide + (i >> CellChunk.TileSideBits);
 				if (x >= Main.maxTilesX || y >= Main.maxTilesY || GroundClears.AheadOf(x, y, chunk.Revision)) continue;
@@ -609,6 +746,8 @@ public sealed class GroundBitesTile : GlobalTile
 					return true;
 		return false;
 	}
+
+	public override bool Slope(int i, int j, int type) => !GroundBites.IsPixelShaped(i, j);
 
 	public override bool CanDrop(int i, int j, int type) => GroundBites.DropAllowed(i, j);
 }

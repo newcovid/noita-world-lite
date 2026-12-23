@@ -39,7 +39,7 @@ public sealed partial class LitePerkPlayer
 		if (_aimPose is { } pose)
 			EmitAimLaser(particles, beam, pose.Start, pose.Direction);
 		_aimPose = null;
-		if (Player.HeldItem.ModItem is NoitaWand && !Player.frozen && !Player.pulley && !Player.sleeping.isSleeping) {
+		if (Player.HeldItem.ModItem is NoitaWand && HeldWandLayer.CanPoseHeldItem(Player)) {
 			float wandAngle = HeldWandLayer.AimAngle(Player);
 			Vector2 wandDirection = new(MathF.Cos(wandAngle), MathF.Sin(wandAngle));
 			Vector2 start = HeldWandLayer.GripWorld(Player, wandAngle) / NoitaScale.Px + wandDirection * 6 + new Vector2(0, 0.5f);

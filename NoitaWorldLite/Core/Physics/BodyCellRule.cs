@@ -237,6 +237,28 @@ public static class BodyCellRule
 		return r >= radiusMin && velocityMin / PxPerUnit <= speed ? r : null;
 	}
 
+	/// <summary>
+	/// Selects the active collision-exploding material for a rigid body image: when per-pixel materials exist,
+	/// only live mask pixels are inspected so stale scalar primary materials never trigger false blasts after
+	/// in-place material conversion; otherwise falls back to the scalar primary/fallback material.
+	/// </summary>
+	public static ushort ContactExplosionMaterial(bool[,] mask, ushort[] pixelMaterials, ushort primaryMaterial,
+		Func<ushort, bool> explodes, ushort fallbackMaterial = 0)
+	{
+		if (pixelMaterials != null) {
+			if (mask == null || pixelMaterials.Length != mask.Length)
+				return 0;
+			int width = mask.GetLength(0), height = mask.GetLength(1);
+			for (int y = 0; y < height; y++)
+				for (int x = 0; x < width; x++)
+					if (mask[x, y] && pixelMaterials[y * width + x] is var pm && explodes(pm))
+						return pm;
+			return 0;
+		}
+		if (explodes(primaryMaterial)) return primaryMaterial;
+		return fallbackMaterial != 0 && explodes(fallbackMaterial) ? fallbackMaterial : (ushort)0;
+	}
+
 	private static float Between(float a, float b, float t) => MathF.Min(a, b) + t * MathF.Abs(a - b);
 
 	private static (float x, float y) Turn(float x, float y, float angle)

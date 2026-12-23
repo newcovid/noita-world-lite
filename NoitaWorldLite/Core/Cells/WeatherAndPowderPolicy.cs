@@ -22,6 +22,7 @@ public static class WeatherAndPowderPolicy
 	public const float SandstormRainHorizontalScale = 24f;
 	public const float SandstormWindGravityXScale = 0.015f;
 
+	public const int RareRainRollDenominator = 10_000;
 	public const int NormalBloodRainPerTenThousand = 10;
 	public const int BloodMoonStormPerTenThousand = 250;
 	public const int BloodMoonDropletPerHundred = 10;
@@ -88,8 +89,8 @@ public static class WeatherAndPowderPolicy
 		return clamped * (winter ? SandstormWindGravityXScale * 0.5f : SandstormWindGravityXScale);
 	}
 
-	/// <summary>Storm-level blood rain roll threshold out of 10,000.</summary>
-	public static int BloodRainPermille(bool bloodMoon) =>
+	/// <summary>Storm-level blood rain roll threshold out of <see cref="RareRainRollDenominator"/> (10,000).</summary>
+	public static int BloodRainPerTenThousand(bool bloodMoon) =>
 		bloodMoon ? BloodMoonStormPerTenThousand : NormalBloodRainPerTenThousand;
 
 	/// <summary>Per-droplet blood rain share upgrade during a Blood Moon (still counts toward the 512 storm cap).</summary>

@@ -133,7 +133,18 @@ public sealed class HeldWandLayer : PlayerDrawLayer
 	public override bool GetDefaultVisibility(PlayerDrawSet d) =>
 		d.shadow == 0f && CanPoseHeldItem(d.drawPlayer) && HasHeldArt(d.drawPlayer);
 
-	internal static bool CanPoseHeldItem(Player p) => !p.dead && !p.pulley && !p.frozen && !p.sleeping.isSleeping;
+	internal static bool CanPoseHeldItem(bool dead, bool ghost, bool pulley, bool cced, bool sleeping, bool pettingAnimal) =>
+		!dead && !ghost && !pulley && !cced && !sleeping && !pettingAnimal;
+
+	internal static bool CanPoseHeldItem(Player p) =>
+		CanPoseHeldItem(p.dead, p.ghost, p.pulley, p.CCed, p.sleeping.isSleeping, p.isPettingAnimal);
+
+	internal static bool CanTurnWithAim(bool dead, bool ghost, bool pulley, bool cced, bool sleeping, bool pettingAnimal, bool sitting) =>
+		CanPoseHeldItem(dead, ghost, pulley, cced, sleeping, pettingAnimal) && !sitting;
+
+	internal static bool CanTurnWithAim(Player p) =>
+		CanTurnWithAim(p.dead, p.ghost, p.pulley, p.CCed, p.sleeping.isSleeping, p.isPettingAnimal, p.sitting.isSitting);
+
 	private static bool HasHeldArt(Player p) => p.HeldItem?.ModItem is NoitaWand or NoitaThing { IsContainer: true } || ShowsTablet(p);
 
 	internal static bool ShowsTablet(Player p) => p.HeldItem is { IsAir: false, ModItem: NoitaThing { IsTablet: true } } &&
@@ -327,12 +338,14 @@ public sealed class HeldWandPlayer : ModPlayer
 
 	public override void PostUpdate()
 	{
-		if (Player.HeldItem?.ModItem is not NoitaWand wand || Player.dead || Player.ghost) {
+		if (!HeldWandLayer.CanPoseHeldItem(Player)) {
 			_remoteFlash.Hide();
-			if (!Player.dead && !Player.ghost) {
-				if (Player.HeldItem?.ModItem is NoitaThing { IsContainer: true } or NoitaThing { IsEvilEye: true }) AimArm();
-				else if (HeldWandLayer.ShowsTablet(Player)) AimArm(poseRemote: true);
-			}
+			return;
+		}
+		if (Player.HeldItem?.ModItem is not NoitaWand wand) {
+			_remoteFlash.Hide();
+			if (Player.HeldItem?.ModItem is NoitaThing { IsContainer: true } or NoitaThing { IsEvilEye: true }) AimArm();
+			else if (HeldWandLayer.ShowsTablet(Player)) AimArm(poseRemote: true);
 			return;
 		}
 		if (!Main.dedServ) {
@@ -345,11 +358,14 @@ public sealed class HeldWandPlayer : ModPlayer
 
 	private void AimArm(bool poseRemote = false)
 	{
+		if (!HeldWandLayer.CanPoseHeldItem(Player))
+			return;
 		bool local = Player.whoAmI == Main.myPlayer;
 		if (!local && (!poseRemote || Main.dedServ))
 			return;
 		float angle = HeldWandLayer.AimAngle(Player);
-		if (local) Player.direction = Math.Cos(angle) >= 0 ? 1 : -1;
+		if (local && HeldWandLayer.CanTurnWithAim(Player))
+			Player.direction = Math.Cos(angle) >= 0 ? 1 : -1;
 		Player.SetCompositeArmFront(true, Player.CompositeArmStretchAmount.Full, angle - MathHelper.PiOver2);
 	}
 }

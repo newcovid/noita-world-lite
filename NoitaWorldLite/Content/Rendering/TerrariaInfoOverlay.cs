@@ -7,6 +7,7 @@ using NoitaWorld.Content.Multiplayer;
 using NoitaWorld.Content.Runtime;
 using NoitaWorld.Core.Cells;
 using NoitaWorld.Core.Entities;
+using NoitaWorld.Core.Lite;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -21,8 +22,7 @@ namespace NoitaWorld.Content.Rendering;
 /// </summary>
 public sealed class TerrariaInfoOverlay : ModSystem
 {
-	private const float SensorRangePx = 960f;
-	private const int MaxViewportScanTiles = 160;
+	private const float SensorRangePx = InfoOverlayRules.SensorRangePx;
 
 	private static NoitaMaterials _cachedRules;
 	private static ushort _acidId, _lavaId, _radioactiveId, _poisonId;
@@ -204,10 +204,10 @@ public sealed class TerrariaInfoOverlay : ModSystem
 				SpawnSparkle(hintPos, DustID.TreasureSparkle, new Color(255, 230, 110), scale: 0.95f);
 		}
 
-		foreach (var (id, image) in EntityReplica.Seen()) {
+		foreach (var (id, kind, image) in EntityReplica.SeenWithKind()) {
 			if (count >= cap || budget <= 0)
 				break;
-			if (!IsReplicaTreasureImage(image))
+			if (!InfoOverlayRules.IsReplicaTreasure(kind, image))
 				continue;
 			var parts = EntityReplica.PiecesOf(id);
 			if (parts == null || parts.Length == 0)
@@ -275,7 +275,7 @@ public sealed class TerrariaInfoOverlay : ModSystem
 					break;
 				if (!entity.Alive || entity.Parent != null || entity is PlayerProxy or NpcProxy)
 					continue;
-				if (!IsTrapEntity(entity))
+				if (!InfoOverlayRules.IsTrapEntity(entity))
 					continue;
 				Vector2 pos = NoitaScale.ToWorld(entity);
 				if (Vector2.DistanceSquared(pos, player.Center) > rangeSq)
@@ -288,10 +288,10 @@ public sealed class TerrariaInfoOverlay : ModSystem
 			}
 		}
 		else {
-			foreach (var (id, image) in EntityReplica.Seen()) {
+			foreach (var (id, _, image) in EntityReplica.SeenWithKind()) {
 				if (budget <= 0)
 					break;
-				if (!IsReplicaTrapImage(image))
+				if (!InfoOverlayRules.IsReplicaTrapImage(image))
 					continue;
 				var parts = EntityReplica.PiecesOf(id);
 				if (parts == null || parts.Length == 0)
@@ -307,50 +307,32 @@ public sealed class TerrariaInfoOverlay : ModSystem
 			}
 		}
 
-		// 2. Exposed dangerous Noita cells (acid, lava, radioactive_liquid, poison) in viewport.
+		// 2. Exposed dangerous Noita cells (acid, lava, radioactive_liquid, poison) in near-to-far rings within SensorRangePx.
 		if (cells?.Rules == null || budget <= 0)
 			return count;
 		EnsureDangerMaterialIds(cells.Rules);
-		if (_acidId == 0 && _lavaId == 0 && _radioactiveId == 0 && _poisonId == 0)
+		var dangerMaterials = new InfoOverlayRules.DangerMaterials(_acidId, _lavaId, _radioactiveId, _poisonId);
+		if (!dangerMaterials.Any)
 			return count;
 
-		int centerTileX = (int)(player.Center.X / WorldScale.TileWorldPixels);
-		int centerTileY = (int)(player.Center.Y / WorldScale.TileWorldPixels);
-		int halfSpanTiles = MaxViewportScanTiles / 2;
-		int maxTilesX = cells.Width > 0 ? cells.Width >> WorldScale.TileBits : Main.maxTilesX;
-		int maxTilesY = cells.Height > 0 ? cells.Height >> WorldScale.TileBits : Main.maxTilesY;
-		var box = WeatherAndPowderPolicy.ClampTileBox(
-			centerTileX - halfSpanTiles, centerTileY - halfSpanTiles,
-			centerTileX + halfSpanTiles, centerTileY + halfSpanTiles,
-			maxTilesX, maxTilesY);
-		if (!box.Valid)
-			return count;
-
-		int cx0 = box.X0 << WorldScale.TileBits;
-		int cy0 = box.Y0 << WorldScale.TileBits;
-		int cx1 = (box.X1 << WorldScale.TileBits) + WorldScale.TileMask;
-		int cy1 = (box.Y1 << WorldScale.TileBits) + WorldScale.TileMask;
-		const int stride = WorldScale.NoitaPixelsPerTile; // 1 cell sample per tile per phase
 		int phaseX = (int)(Main.GameUpdateCount & 3);
 		int phaseY = (int)((Main.GameUpdateCount >> 2) & 3);
-
-		for (int cy = cy0 + phaseY; cy <= cy1 && budget > 0; cy += stride) {
-			for (int cx = cx0 + phaseX; cx <= cx1 && budget > 0; cx += stride) {
-				if (!cells.InBounds(cx, cy) || cells.IsExternalSolid(cx, cy))
-					continue;
-				ushort mat = cells.Get(cx, cy);
-				if (mat == 0 || (mat != _acidId && mat != _lavaId && mat != _radioactiveId && mat != _poisonId))
-					continue;
-				Vector2 worldPos = new((cx + 0.5f) * WorldScale.WorldPixelsPerNoitaPixel,
-					(cy + 0.5f) * WorldScale.WorldPixelsPerNoitaPixel);
-				if (Vector2.DistanceSquared(worldPos, player.Center) > rangeSq)
-					continue;
-				if (!WeatherAndPowderPolicy.TryConsumeOverlayHint(ref budget))
-					break;
-				count++;
-				if (emitDust)
-					SpawnSparkle(worldPos, DustID.Torch, DangerColor(mat), scale: 0.9f);
-			}
+		Span<InfoOverlayRules.DangerCellHit> hits = stackalloc InfoOverlayRules.DangerCellHit[WeatherAndPowderPolicy.MaxInfoOverlayHintsPerFrame];
+		int hitCount = InfoOverlayRules.ScanDangerCells(
+			cells,
+			player.Center.X,
+			player.Center.Y,
+			Main.maxTilesX,
+			Main.maxTilesY,
+			dangerMaterials,
+			phaseX,
+			phaseY,
+			ref budget,
+			hits);
+		for (int i = 0; i < hitCount; i++) {
+			count++;
+			if (emitDust)
+				SpawnSparkle(new Vector2(hits[i].WorldX, hits[i].WorldY), DustID.Torch, DangerColor(hits[i].Material), scale: 0.9f);
 		}
 
 		return count;
@@ -372,35 +354,6 @@ public sealed class TerrariaInfoOverlay : ModSystem
 		mat == _radioactiveId ? new Color(145, 255, 70) :
 		mat == _poisonId ? new Color(195, 90, 255) :
 		new Color(255, 110, 50);
-
-	private static bool IsTrapEntity(NoitaEntity entity)
-	{
-		if (entity.HasTag("trap") || entity.HasTag("mine") || entity.HasTag("explosive_prop"))
-			return true;
-		string path = entity.FilePath;
-		return !string.IsNullOrEmpty(path) &&
-			(path.Contains("mine", StringComparison.OrdinalIgnoreCase) ||
-			 path.Contains("trap", StringComparison.OrdinalIgnoreCase) ||
-			 path.Contains("tnt", StringComparison.OrdinalIgnoreCase) ||
-			 path.Contains("propane", StringComparison.OrdinalIgnoreCase));
-	}
-
-	private static bool IsReplicaTrapImage(string image) =>
-		!string.IsNullOrEmpty(image) &&
-		(image.Contains("mine", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("trap", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("tnt", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("propane", StringComparison.OrdinalIgnoreCase));
-
-	private static bool IsReplicaTreasureImage(string image) =>
-		!string.IsNullOrEmpty(image) &&
-		(image.Contains("wand", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("goldnugget", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("bloodmoney", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("potion", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("tablet", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("chest", StringComparison.OrdinalIgnoreCase) ||
-		 image.Contains("orb", StringComparison.OrdinalIgnoreCase));
 
 	private static void SpawnSparkle(Vector2 worldPos, int dustType, Color color, float scale)
 	{

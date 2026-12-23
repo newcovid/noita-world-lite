@@ -214,6 +214,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 			// only a change wakes the block: liquid the matter holds in and nothing takes stayed and woke it every pass
 			if (amt != amount) {
 				c.BlockChanged[b] = (int)_world.Frame;
+				c.NotifyBlockChanged();
 				c.MarkNext(bx - 1, by - 1, bx + WorldScale.NoitaPixelsPerTile, by + WorldScale.NoitaPixelsPerTile);
 			}
 		}
@@ -868,6 +869,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 						continue;
 					ClearBlock(c, bx, by);
 					_world.RefreshSolids(tx * WorldScale.NoitaPixelsPerTile, ty * WorldScale.NoitaPixelsPerTile, tx * WorldScale.NoitaPixelsPerTile + WorldScale.TileMask, ty * WorldScale.NoitaPixelsPerTile + WorldScale.TileMask);
+					HostChanged(tx, ty);
 					continue;
 				}
 				_world.Events.Enqueue(new CellEvent(CellEventKind.Crystallize, tx, ty, material));

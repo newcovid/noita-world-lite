@@ -15,8 +15,9 @@ public static class LooseDig
 	public const int HardPick = 55, SacredPick = 210;
 
 	/// <summary>
-	/// Required pickaxe power for a loose cell of <paramref name="material"/>: durability &gt;= 14 requires
-	/// <see cref="SacredPick"/> (210), durability 11..13 requires <see cref="HardPick"/> (55), durability &lt; 11 requires 0;
+	/// Required pickaxe power for a loose cell of <paramref name="material"/>: explicit material pickaxe gate when set
+	/// (<see cref="NoitaMaterials.ExplicitPickPower"/>), else durability &gt;= 14 requires <see cref="SacredPick"/> (210),
+	/// durability 11..13 requires <see cref="HardPick"/> (55), durability &lt; 11 requires 0;
 	/// liquids, host-bound liquids, gases, fire, and <c>[indestructible]</c> materials return -1.
 	/// </summary>
 	public static int PickFor(NoitaMaterials rules, ushort material)
@@ -26,6 +27,8 @@ public static class LooseDig
 		if (rules.Table.Kind[material] is not (CellKind.Solid or CellKind.Powder) || rules.LiquidKind[material] > 0 ||
 			rules.HasTag(material, "[indestructible]"))
 			return -1;
+		if (rules.ExplicitPickPower != null && material < rules.ExplicitPickPower.Length && rules.ExplicitPickPower[material] >= 0)
+			return rules.ExplicitPickPower[material];
 		int durability = rules.Durability[material];
 		return durability >= 14 ? SacredPick : durability >= 11 ? HardPick : 0;
 	}

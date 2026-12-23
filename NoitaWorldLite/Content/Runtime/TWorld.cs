@@ -407,6 +407,7 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 		base.EntityLoadedByLua(source, file, child);
 		if (!InEnemyDeathCallback)
 			Damage.InheritDpsOwner(child, source);
+		TerrainProtection.Inherit(child, source);
 		ElectricBoxTerminals.Link(source, file, child, ElectricBoxTerminals.Effect.ThunderBurst, ElectricBoxTerminals.Effect.Lightning);
 		if (Authority.IsOwner && World.ElectricBoxLive.Owns(source) && file == World.ElectricBoxLive.Walker &&
 			child?.World == this && TerrainProtection.HasEnvironmentTag(child) &&
@@ -530,8 +531,7 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 			foreach (var kv in _projectiles) _projectileSyncScratch.Add(kv);
 			for (int i = 0; i < _projectileSyncScratch.Count; i++) {
 				var (id, shot) = _projectileSyncScratch[i];
-				if (needsProxies && shot.Alive && shot.Projectile.active && shot.Projectile.whoAmI == id &&
-					shot.Projectile.identity == shot.Identity && TerrariaProjectileFilter.IsNativeCombatProjectile(shot.Projectile)) {
+				if (needsProxies && shot.MatchesLiveHost(id)) {
 					shot.SyncFromHost(this);
 					continue;
 				}
@@ -544,8 +544,11 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 			foreach (Projectile shot in Main.ActiveProjectiles) {
 				if (_projectiles.ContainsKey(shot.whoAmI) || !TerrariaProjectileFilter.IsNativeCombatProjectile(shot))
 					continue;
-				NoitaEntity shooter = shot.friendly && !shot.hostile && shot.owner is >= 0 and < Main.maxPlayers && Main.player[shot.owner].active
-					? PlayerEntity(Main.player[shot.owner])
+				int shooterSlot = shot.owner;
+				if (shooterSlot == Main.maxPlayers && TerrariaProjectileState.TryGet(shot, out var shotState))
+					shooterSlot = shotState.ReflectedByPlayerSlot;
+				NoitaEntity shooter = shot.friendly && !shot.hostile && shooterSlot is >= 0 and < Main.maxPlayers && Main.player[shooterSlot].active
+					? PlayerEntity(Main.player[shooterSlot])
 					: null;
 				var proxy = Register(new ProjectileProxy(shot, shooter));
 				proxy.SyncFromHost(this);

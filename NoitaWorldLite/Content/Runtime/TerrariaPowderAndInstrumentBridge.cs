@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Microsoft.Xna.Framework;
 using NoitaWorld.Content.Cells;
 using NoitaWorld.Content.Multiplayer;
@@ -108,6 +109,68 @@ public sealed class TerrariaPowderAndInstrumentBridge : ModSystem
 	internal static void RecordNeutralizedCell() => NeutralizedRadioactiveCells++;
 	internal static void RecordInstrumentCue() => InstrumentCuesEmitted++;
 
+	internal static readonly int[] PurifiedPlayerBuffs = [BuffID.Poisoned, BuffID.Confused];
+
+	internal static bool ClearPlayerBuff(Player player, int buffId)
+	{
+		Span<int> single = stackalloc int[1];
+		single[0] = buffId;
+		return ClearPlayerBuffs(player, single);
+	}
+
+	internal static bool ClearPlayerBuffs(Player player, ReadOnlySpan<int> buffIds)
+	{
+		if (player == null || !player.active || buffIds.IsEmpty)
+			return false;
+		Span<ushort> batch = stackalloc ushort[ClearPlayerBuffsWire.MaxCount];
+		int batchCount = 0;
+		bool clearedAny = false;
+		NetworkPeer peer = Main.netMode == NetmodeID.Server &&
+			NetworkSession.Peers.TryGetValue(player.whoAmI, out NetworkPeer candidate) &&
+			candidate is { Guard.Ready: true }
+			? candidate
+			: null;
+		for (int i = 0; i < buffIds.Length; i++) {
+			int buffId = buffIds[i];
+			if (buffId <= 0 || buffId > ushort.MaxValue)
+				continue;
+			bool removedThis = false;
+			int slot;
+			while ((slot = player.FindBuffIndex(buffId)) >= 0) {
+				player.DelBuff(slot);
+				removedThis = true;
+			}
+			if (!removedThis)
+				continue;
+			clearedAny = true;
+			if (peer == null)
+				continue;
+			batch[batchCount++] = (ushort)buffId;
+			if (batchCount == batch.Length) {
+				ushort[] chunk = batch.ToArray();
+				NetworkSession.Send(peer, PacketKind.ClearPlayerBuffs, w => ClearPlayerBuffsWire.Write(w, chunk));
+				batchCount = 0;
+			}
+		}
+		if (peer != null && batchCount > 0) {
+			ushort[] tail = batch[..batchCount].ToArray();
+			NetworkSession.Send(peer, PacketKind.ClearPlayerBuffs, w => ClearPlayerBuffsWire.Write(w, tail));
+		}
+		return clearedAny;
+	}
+
+	internal static void ReceiveClearPlayerBuffs(BinaryReader reader)
+	{
+		ushort[] buffIds = ClearPlayerBuffsWire.Read(reader);
+		if (Main.netMode != NetmodeID.MultiplayerClient || Main.gameMenu || Main.LocalPlayer is not { active: true } player)
+			return;
+		for (int i = 0; i < buffIds.Length; i++) {
+			int buffId = buffIds[i];
+			if (buffId > 0 && buffId < BuffLoader.BuffCount)
+				player.ClearBuff(buffId);
+		}
+	}
+
 	internal static bool IsTerrariaInstrument(int itemType) => itemType is
 		ItemID.Bell or
 		ItemID.Harp or
@@ -215,8 +278,7 @@ internal sealed class PurificationBridgeProjectile : GlobalProjectile
 				}
 			}
 
-			cleansed |= ClearHostBuff(player.FindBuffIndex, player.DelBuff, BuffID.Poisoned);
-			cleansed |= ClearHostBuff(player.FindBuffIndex, player.DelBuff, BuffID.Confused);
+			cleansed |= TerrariaPowderAndInstrumentBridge.ClearPlayerBuffs(player, TerrariaPowderAndInstrumentBridge.PurifiedPlayerBuffs);
 
 			if (cleansed)
 				TerrariaPowderAndInstrumentBridge.RecordCleansedEntity();

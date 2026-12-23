@@ -145,8 +145,8 @@ public sealed class HeldMaterializedCardLayer : PlayerDrawLayer
 {
 	private const string GuideDot = "data/ui_gfx/1px_white.png";
 	public override Position GetDefaultPosition() => new AfterParent(PlayerDrawLayers.HeldItem);
-	public override bool GetDefaultVisibility(PlayerDrawSet d) => d.shadow == 0f && !d.drawPlayer.dead &&
-		!d.drawPlayer.frozen && !d.drawPlayer.pulley && !d.drawPlayer.sleeping.isSleeping && PerkThrowControls.TryHeld(d.drawPlayer, out _);
+	public override bool GetDefaultVisibility(PlayerDrawSet d) => d.shadow == 0f &&
+		HeldWandLayer.CanPoseHeldItem(d.drawPlayer) && PerkThrowControls.TryHeld(d.drawPlayer, out _);
 
 	protected override void Draw(ref PlayerDrawSet d)
 	{

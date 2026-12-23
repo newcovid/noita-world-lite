@@ -15,9 +15,20 @@ public sealed class FusionSpec
 	/// <summary>
 	/// A material Noita doesn't have. With <paramref name="Parent"/> (a Noita material) it is a copy of that one under its
 	/// own name: the parent's motion, look, tags (less <paramref name="DropTags"/>) and reactions, so nothing of Noita's
-	/// makes it unless a fusion rule does.
+	/// makes it unless a fusion rule does. Without <paramref name="Parent"/>, <paramref name="Durability"/>,
+	/// <paramref name="Hp"/>, <paramref name="Tags"/> and optional <paramref name="PickPower"/> supply its material stats.
 	/// </summary>
-	public sealed record Synthetic(string Name, CellKind Kind, float Density, uint Color, string Parent = null, string[] DropTags = null);
+	public sealed record Synthetic(
+		string Name,
+		CellKind Kind,
+		float Density,
+		uint Color,
+		string Parent = null,
+		string[] DropTags = null,
+		int Durability = 0,
+		int Hp = 100,
+		string[] Tags = null,
+		int? PickPower = null);
 
 	/// <summary>
 	/// For every material pair matching (In1, In2) (names or [tags]), all of Noita's reactions between them are replaced

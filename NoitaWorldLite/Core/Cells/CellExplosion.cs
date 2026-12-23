@@ -354,6 +354,9 @@ public sealed partial class CellWorld
 			ChunksAround((int)MathF.Floor(x), (int)MathF.Floor(y), (int)MathF.Ceiling(radius) + 2);
 		int cachedCX = int.MinValue, cachedCY = int.MinValue;
 		CellChunk cachedChunk = null;
+		ISolidDurabilityProvider durabilityProvider = Solids as ISolidDurabilityProvider;
+		int cachedDurTx = int.MinValue, cachedDurTy = int.MinValue;
+		int? cachedHostDurability = null;
 		for (int i = 0; i < Blast.Rays; i++) {
 			var (dx, dy, rayLimit) = BlastRay(x, y, radius, i);
 			float px = x, py = y, d2 = 0;
@@ -366,7 +369,8 @@ public sealed partial class CellWorld
 				if (cx != lastX || cy != lastY) {
 					lastX = cx;
 					lastY = cy;
-					if (RayCell(cx, cy, bodyAt, ref cachedCX, ref cachedCY, ref cachedChunk, out int hp, out int durability)) {
+					if (RayCell(cx, cy, bodyAt, durabilityProvider, ref cachedCX, ref cachedCY, ref cachedChunk,
+						ref cachedDurTx, ref cachedDurTy, ref cachedHostDurability, out int hp, out int durability)) {
 						int take = Math.Min(energy, hp);
 						strength = Math.Max(strength, take);
 						energy -= take;
@@ -396,7 +400,10 @@ public sealed partial class CellWorld
 	}
 
 	/// <summary>Does cell (x, y) take part in a blast's rays (sand-like, rigid-body, a tile, a body's pixel), and its hp and durability?</summary>
-	private bool RayCell(int x, int y, BodyCellAt bodyAt, ref int cachedCX, ref int cachedCY, ref CellChunk cachedChunk, out int hp, out int durability)
+	private bool RayCell(int x, int y, BodyCellAt bodyAt, ISolidDurabilityProvider durabilityProvider,
+		ref int cachedCX, ref int cachedCY, ref CellChunk cachedChunk,
+		ref int cachedDurTx, ref int cachedDurTy, ref int? cachedHostDurability,
+		out int hp, out int durability)
 	{
 		hp = 0;
 		durability = 0;
@@ -419,6 +426,10 @@ public sealed partial class CellWorld
 			ushort material = Solids.SolidMaterial(tx, ty);
 			hp = material == 0 ? int.MaxValue : HpOf(material);
 			durability = material == 0 ? int.MaxValue : Rules?.Durability[material] ?? 0;
+			if (durabilityProvider != null && durability < int.MaxValue &&
+				HostSolidDurability(durabilityProvider, tx, ty, ref cachedDurTx, ref cachedDurTy, ref cachedHostDurability) is int hostDurability &&
+				hostDurability > durability)
+				durability = hostDurability;
 			return true;
 		}
 		int lx = x & CellChunk.Mask, ly = y & CellChunk.Mask, i = ly << CellChunk.Bits | lx;
@@ -436,7 +447,22 @@ public sealed partial class CellWorld
 			return bodyAt != null && bodyAt(x, y, out hp, out durability);
 		hp = loose == 0 ? HpOf(m) : CellHp(c, i);
 		durability = Rules != null ? Rules.Durability[m] : 0;
+		if (loose == 0 && durabilityProvider != null &&
+			HostSolidDurability(durabilityProvider, x >> WorldScale.TileBits, y >> WorldScale.TileBits,
+				ref cachedDurTx, ref cachedDurTy, ref cachedHostDurability) is int tileDurability &&
+			tileDurability > durability)
+			durability = tileDurability;
 		return true;
+	}
+
+	private static int? HostSolidDurability(ISolidDurabilityProvider provider, int tx, int ty,
+		ref int cachedTx, ref int cachedTy, ref int? cached)
+	{
+		if (tx == cachedTx && ty == cachedTy)
+			return cached;
+		cachedTx = tx;
+		cachedTy = ty;
+		return cached = provider.SolidDurability(tx, ty);
 	}
 
 	/// <summary>

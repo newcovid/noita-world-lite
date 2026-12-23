@@ -18,6 +18,9 @@ public sealed class MatterCouplingBudget
 	/// <summary>Minimum ticks between CellWorld ignition scans for a single projectile.</summary>
 	public const int ProjectileCellTouchCooldownTicks = 8;
 
+	/// <summary>Minimum ticks between empty CellWorld ignition scans for a single fire projectile.</summary>
+	public const int ProjectileEmptyScanCooldownTicks = 2;
+
 	/// <summary>Minimum ticks between CellWorld extinguish scans for a single water-spray projectile.</summary>
 	public const int ProjectileExtinguishCooldownTicks = 2;
 
@@ -108,6 +111,21 @@ public sealed class MatterCouplingBudget
 		_extinguishesThisTick = 0;
 	}
 
+	/// <summary>Read-only pre-check for wiring pulse budget and per-tile cooldown without mutating state.</summary>
+	public bool CanTriggerWirePulse(int tx, int ty, ulong currentTick)
+	{
+		if (_wirePulsesThisTick >= MaxWireElectricPulsesPerTick && _wireTick == currentTick)
+			return false;
+
+		if (_wireSlotByKey.TryGetValue(TileKey(tx, ty), out int existingSlot)) {
+			ulong lastTick = _wireSlots[existingSlot].Tick;
+			if (currentTick >= lastTick && currentTick - lastTick < WireCooldownTicks)
+				return false;
+		}
+
+		return true;
+	}
+
 	public bool TryConsumeWirePulse(int tx, int ty, ulong currentTick)
 	{
 		if (_wirePulsesThisTick == 0 || _wireTick != currentTick) {
@@ -140,6 +158,9 @@ public sealed class MatterCouplingBudget
 
 	public static bool CanProjectileTouchCells(bool hasTouched, ulong lastTouchTick, ulong currentTick) =>
 		!hasTouched || currentTick < lastTouchTick || currentTick - lastTouchTick >= ProjectileCellTouchCooldownTicks;
+
+	public static bool CanProjectileScanEmptyCells(bool hasScannedEmpty, ulong lastEmptyScanTick, ulong currentTick) =>
+		!hasScannedEmpty || currentTick < lastEmptyScanTick || currentTick - lastEmptyScanTick >= ProjectileEmptyScanCooldownTicks;
 
 	public static bool CanProjectileExtinguishCells(bool hasTouched, ulong lastTouchTick, ulong currentTick) =>
 		!hasTouched || currentTick < lastTouchTick || currentTick - lastTouchTick >= ProjectileExtinguishCooldownTicks;

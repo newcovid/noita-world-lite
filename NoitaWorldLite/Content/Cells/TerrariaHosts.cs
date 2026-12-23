@@ -6,6 +6,7 @@ using NoitaWorld.Core.Cells;
 using NoitaWorld.Core.Multiplayer;
 using Terraria;
 using Terraria.ID;
+using Terraria.ObjectData;
 
 namespace NoitaWorld.Content.Cells;
 
@@ -14,7 +15,7 @@ namespace NoitaWorld.Content.Cells;
 /// slopes a triangle) and says which Noita material it stands for, or 0 when chemistry must leave it alone.
 /// Platforms and actuated tiles are not walls.
 /// </summary>
-public sealed class TileSolids : ISolidProvider
+public sealed class TileSolids : ISolidProvider, ISolidDurabilityProvider
 {
 	internal static ushort BarrierType => (ushort)Terraria.ModLoader.ModContent.TileType<BarrierTile>();
 
@@ -24,6 +25,25 @@ public sealed class TileSolids : ISolidProvider
 	{
 		SolidMask(tx, ty, out ushort material);
 		return material;
+	}
+
+	public int? SolidDurability(int tx, int ty)
+	{
+		if (!WorldGen.InWorld(tx, ty))
+			return null;
+		ushort barrier = BarrierType;
+		if (Multiplayer.TerrainPrediction.Simulating && Multiplayer.TerrainPrediction.ReadCollision(tx, ty, out var local)) {
+			if (!local.BlocksRay || (barrier != 0 && local.Type == barrier) || World.NoitaTileKinds.IsNoitaTile(local.Type))
+				return null;
+			return Balance.TileDurability(tx, ty, local.Type);
+		}
+		Tile t = Main.tile[tx, ty];
+		if (!t.HasTile || t.IsActuated)
+			return null;
+		ushort type = t.TileType;
+		if (World.NoitaTileKinds.IsNoitaTile(type) || !Main.tileSolid[type] || Main.tileSolidTop[type] || (barrier != 0 && type == barrier))
+			return null;
+		return Balance.TileDurability(tx, ty, type);
 	}
 
 	public void FillSolids(CellChunk c)
@@ -234,18 +254,49 @@ public sealed class TerrariaTiles : ITileHost
 		Tile t = Main.tile[tx, ty];
 		var foreground = new SpellTerrain.Foreground(tx, ty);
 		bool privateCast = Multiplayer.TerrainPrediction.Simulating;
-		byte amount = t.LiquidAmount;
-		if (privateCast) MatterSystem.World.Liquids.LiquidAt(tx, ty, out amount);
-		if (foreground.HasTile || amount > 0 || !TerrainProtection.CanDamageTile(tx, ty))
+		CellWorld activeWorld = privateCast ? Multiplayer.TerrainPrediction.SimulationMatter : MatterSystem.World;
+		ILiquidHost liquids = SpellTerrain.Liquids;
+		liquids.LiquidAt(tx, ty, out byte amount);
+		if (foreground.HasTile || amount >= WorldScale.LiquidPerPixel || !TerrainProtection.CanDamageTile(tx, ty))
 			return false;
 		var box = new Rectangle(tx * 16, ty * 16, 16, 16);
 		foreach (Player p in Main.ActivePlayers)
 			if (p.Hitbox.Intersects(box))
 				return false; // never bury a player in a tile
+		bool CanReceiveSubPixelLiquid(int nx, int ny, byte liquidKind)
+		{
+			// Match Terraria.Liquid.AddWater's [5, maxTiles - 5) border so evicted liquid is always routable.
+			if (!WorldGen.InWorld(nx, ny, 5))
+				return false;
+			if (privateCast && !Multiplayer.TerrainPrediction.Known(nx, ny))
+				return false;
+			if (liquids.Sealed(nx, ny))
+				return false;
+			var neighbor = new SpellTerrain.Foreground(nx, ny);
+			if (neighbor.Active && Main.tileSolid[neighbor.Type] && !Main.tileSolidTop[neighbor.Type])
+				return false;
+			// Never push liquid into protected or liquid-vulnerable foreground tiles (torches, ropes, platforms, housing furniture).
+			if (neighbor.HasTile) {
+				if (!TerrainProtection.CanDamageTile(nx, ny))
+					return false;
+				bool diesInLiquid = !neighbor.Changed
+					? (liquidKind == 2 ? TileObjectData.CheckLavaDeath(neighbor.Host) : TileObjectData.CheckWaterDeath(neighbor.Host))
+					: (liquidKind == 2 ? Main.tileLavaDeath[neighbor.Type] : Main.tileWaterDeath[neighbor.Type]) ||
+					  (neighbor.Host.HasTile && neighbor.Host.TileType == neighbor.Type &&
+					   (liquidKind == 2 ? TileObjectData.CheckLavaDeath(neighbor.Host) : TileObjectData.CheckWaterDeath(neighbor.Host)));
+				if (diesInLiquid)
+					return false;
+			}
+			return true;
+		}
 		var appearance = CrystallizedAppearance.Capture(tx, ty, material);
 		if (privateCast) {
-			return CastEvents.Current is { } key && Multiplayer.TerrainPrediction.TryPlaceStyled(key,
-				tx, ty, type, material, PixelMasks.Full, skin, appearance);
+			if (CastEvents.Current is not { } key || !Multiplayer.TerrainPrediction.TryPlaceStyled(key,
+				tx, ty, type, material, PixelMasks.Full, skin, appearance))
+				return false;
+			if (amount > 0)
+				HostLiquidTransfer.TryEvictSubPixelRemainder(liquids, tx, ty, CanReceiveSubPixelLiquid, activeWorld);
+			return true;
 		}
 		if (!Authority.Write() || Multiplayer.CastOwnerGround.DelegatesPlacement(tx, ty, type)) return false;
 		using var nativePlacement = CrystallizedMotion.BeginPlacement(tx, ty, appearance != null ? material : (ushort)0);
@@ -259,6 +310,13 @@ public sealed class TerrariaTiles : ITileHost
 			t.IsTileFullbright = CellSkin.Fullbright(skin);
 			t.IsTileInvisible = CellSkin.Invisible(skin);
 		}
+		if (amount > 0)
+			HostLiquidTransfer.TryEvictSubPixelRemainder(liquids, tx, ty, CanReceiveSubPixelLiquid, activeWorld,
+				beforeNeighborWrite: static (nx, ny) => Multiplayer.TerrainPrediction.BeforeAuthoritative(nx, ny),
+				afterNeighborWrite: (nx, ny) => {
+					Multiplayer.TerrainPrediction.NoteAuthoritative(nx, ny);
+					activeWorld?.Disturb(nx, ny);
+				});
 		CrystallizedAppearance.Record(tx, ty, material, appearance);
 		WorldGen.SquareTileFrame(tx, ty);
 		Multiplayer.TerrainPrediction.NoteAuthoritative(tx, ty);

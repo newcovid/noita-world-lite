@@ -17,6 +17,7 @@ using Terraria.ID;
 using Terraria.IO;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
+using Terraria.ObjectData;
 
 namespace NoitaWorld.Content.Cells;
 
@@ -49,7 +50,11 @@ public sealed partial class MatterSystem : ModSystem
 	private static bool _loadingWorld;
 	[ThreadStatic] private static bool _dedicatedAutogenLoad;
 	[ThreadStatic] private static bool _internalLiquidWrite;
+	[ThreadStatic] private static bool _replacingTile;
+	[ThreadStatic] private static bool _bypassMatterSandSupport;
+	internal static bool ReplacingTile => _replacingTile;
 	internal static bool DedicatedAutogenLoad => _dedicatedAutogenLoad;
+	internal static void ForgetMatterSupportedFallingTile(int i, int j) => State.MatterSupportedFallingTiles.Remove(new Point(i, j));
 	private static bool PreserveLoadedLiquids => _loadingWorld && State.SavedLiquidsRestored && !WorldGen.generatingWorld;
 
 	internal sealed class TileHits
@@ -103,8 +108,17 @@ public sealed partial class MatterSystem : ModSystem
 		On_WorldGen.WaterCheck += WaterCheck;
 		On_WorldFile.LoadWorld += LoadWorld;
 		On_WorldGen.PlaceTile += PlaceTile;
+		On_WorldGen.ReplaceTile += ReplaceTile;
+		On_WorldGen.CanPoundTile += CanPoundTile;
 		On_WorldGen.SlopeTile += SlopeTile;
 		On_WorldGen.PoundTile += PoundTile;
+		On_WorldGen.SpawnFallingBlockProjectile += SpawnFallingBlockProjectile;
+		On_WorldGen.BlockBelowMakesSandFall += BlockBelowMakesSandFall;
+		On_WorldGen.OpenDoor += OpenDoor;
+		On_WorldGen.CloseDoor += CloseDoor;
+		On_WorldGen.ShiftTrapdoor += ShiftTrapdoor;
+		On_WorldGen.ShiftTallGate += ShiftTallGate;
+		On_TileObject.Place += PlaceTileObject;
 		On_WorldGen.PlaceWall += PlaceWall;
 		On_WorldGen.KillWall += KillWall;
 		On_WorldGen.ReplaceWall += ReplaceWall;
@@ -121,8 +135,17 @@ public sealed partial class MatterSystem : ModSystem
 		On_WorldGen.WaterCheck -= WaterCheck;
 		On_WorldFile.LoadWorld -= LoadWorld;
 		On_WorldGen.PlaceTile -= PlaceTile;
+		On_WorldGen.ReplaceTile -= ReplaceTile;
+		On_WorldGen.CanPoundTile -= CanPoundTile;
 		On_WorldGen.SlopeTile -= SlopeTile;
 		On_WorldGen.PoundTile -= PoundTile;
+		On_WorldGen.SpawnFallingBlockProjectile -= SpawnFallingBlockProjectile;
+		On_WorldGen.BlockBelowMakesSandFall -= BlockBelowMakesSandFall;
+		On_WorldGen.OpenDoor -= OpenDoor;
+		On_WorldGen.CloseDoor -= CloseDoor;
+		On_WorldGen.ShiftTrapdoor -= ShiftTrapdoor;
+		On_WorldGen.ShiftTallGate -= ShiftTallGate;
+		On_TileObject.Place -= PlaceTileObject;
 		On_WorldGen.PlaceWall -= PlaceWall;
 		On_WorldGen.KillWall -= KillWall;
 		On_WorldGen.ReplaceWall -= ReplaceWall;
@@ -465,6 +488,7 @@ public sealed partial class MatterSystem : ModSystem
 		State.Picked = (-1, -1);
 		// Noita finishes the grid before the live entity systems of the same update. Surface emitters and ambience
 		// prepare this grid in the preceding entity phase.
+		long prevFrame = World.Frame;
 		uint factoryAtStep = World.FactoryRandom;
 		NativeAudioSystem.PrepareMatterSounds(World);
 		if (TWorld.Instance is { } nativeWorld)
@@ -500,6 +524,7 @@ public sealed partial class MatterSystem : ModSystem
 		ApplyHits();
 		ApplyTerminalHostHeat();
 		NaturalBarrelSoilRuntime.Apply(World);
+		WakeMatterSupportedFallingTiles(prevFrame);
 		if (!_barrelReactionNoted && World.UnsupportedBarrelReaction > 0) {
 			_barrelReactionNoted = true;
 			Mod.Logger.Warn("A reaction involving natural barrel water was deferred because its native material owners could not be preserved.");
@@ -1238,6 +1263,7 @@ public sealed partial class MatterSystem : ModSystem
 		orig(i, j, fail, effectOnly, noItem);
 		if (!fail && !effectOnly) {
 			if (!Main.tile[i, j].HasTile) {
+				State.MatterSupportedFallingTiles.Remove(new Point(i, j));
 				TWorld.Instance?.ElectricTerminals.NativeCutTileChanged(i, j);
 				GroundBites.Forget(i, j);
 				CrystallizedAppearance.Forget(i, j);
@@ -1248,14 +1274,177 @@ public sealed partial class MatterSystem : ModSystem
 
 	private static bool PlaceTile(On_WorldGen.orig_PlaceTile orig, int i, int j, int type, bool mute, bool forced, int plr, int style)
 	{
-		bool placed = orig(i, j, type, mute, forced, plr, style);
+		if (LooseFootingProjectiles.FallingBlockLanding && !WorldGen.gen &&
+			LooseTorchPlacement.ShouldBlockFallingLanding(i, j, type))
+			return false;
+		bool placed;
+		if (LooseFootingProjectiles.FallingBlockLanding) {
+			using var _ = LooseFootingProjectiles.PauseFallingLanding();
+			placed = orig(i, j, type, mute, forced, plr, style);
+		}
+		else {
+			placed = orig(i, j, type, mute, forced, plr, style);
+		}
 		if (placed) {
+			if (!LooseTorchPlacement.IsFallingTile(type))
+				State.MatterSupportedFallingTiles.Remove(new Point(i, j));
 			TWorld.Instance?.ElectricTerminals.NativeCutTileChanged(i, j);
 			GroundBites.Forget(i, j);
 			CrystallizedAppearance.Forget(i, j);
 			TileChanged(i, j);
 		}
 		return placed;
+	}
+
+	private static bool ReplaceTile(On_WorldGen.orig_ReplaceTile orig, int x, int y, ushort targetType, int targetStyle)
+	{
+		int ax = x, ay = y, width = 1, height = 1;
+		bool wasNoita = false;
+		if (WorldGen.InWorld(x, y)) {
+			Tile before = Main.tile[x, y];
+			if (before.HasTile) {
+				ushort oldType = before.TileType;
+				if (TileID.Sets.BasicChest[oldType]) {
+					ax -= before.TileFrameX % 36 / 18;
+					ay -= before.TileFrameY % 36 / 18;
+					width = 2; height = 2;
+				}
+				else if (TileID.Sets.BasicDresser[oldType] || TileID.Sets.Campfire[oldType]) {
+					ax -= before.TileFrameX % 54 / 18;
+					ay -= before.TileFrameY % 36 / 18;
+					width = 3; height = 2;
+				}
+				wasNoita = NW.NoitaTileKinds.IsNoitaTile(oldType);
+			}
+		}
+		bool previousReplacing = _replacingTile;
+		bool replaced;
+		_replacingTile = true;
+		try {
+			replaced = orig(x, y, targetType, targetStyle);
+		}
+		finally {
+			_replacingTile = previousReplacing;
+		}
+		if (replaced) {
+			for (int ty = ay; ty < ay + height; ty++) {
+				for (int tx = ax; tx < ax + width; tx++) {
+					if (!WorldGen.InWorld(tx, ty))
+						continue;
+					if (!LooseTorchPlacement.IsFallingTile(targetType))
+						State.MatterSupportedFallingTiles.Remove(new Point(tx, ty));
+					TWorld.Instance?.ElectricTerminals.NativeCutTileChanged(tx, ty);
+					GroundBites.Forget(tx, ty);
+					CrystallizedAppearance.Forget(tx, ty);
+					if (wasNoita && !NW.NoitaTileKinds.IsNoitaTile(Main.tile[tx, ty].TileType)) {
+						NW.NoitaTileData.Set(tx, ty, 0, 0, NW.NoitaTileData.BiomeAt(tx, ty));
+						NW.NoitaTileData.Touch(tx, ty);
+						Tile tile = Main.tile[tx, ty];
+						if (tile.HasTile && !TileID.Sets.Platforms[tile.TileType]) {
+							tile.Slope = SlopeType.Solid;
+							tile.IsHalfBlock = false;
+						}
+					}
+				}
+			}
+			if (width == 1 && height == 1) {
+				TileChanged(ax, ay);
+				WorldGen.SquareTileFrame(ax, ay);
+			}
+			else
+				TileAreaChanged(ax, ay, width, height);
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(ax, ay, width, height);
+		}
+		return replaced;
+	}
+
+	private static void TileAreaChanged(int x0, int y0, int width, int height, bool wake = true)
+	{
+		if (World is not { } world)
+			return;
+		int minX = Math.Max(0, x0 - 1), minY = Math.Max(0, y0 - 1);
+		int maxX = Math.Min(Main.maxTilesX - 1, x0 + width), maxY = Math.Min(Main.maxTilesY - 1, y0 + height);
+		const int side = WorldScale.NoitaPixelsPerTile;
+		world.RefreshSolids(minX * side, minY * side, (maxX + 1) * side - 1, (maxY + 1) * side - 1, wake);
+		for (int ty = minY; ty <= maxY; ty++)
+			for (int tx = minX; tx <= maxX; tx++)
+				if (Main.tile[tx, ty].LiquidAmount > 0)
+					world.Disturb(tx, ty);
+	}
+
+	private static bool OpenDoor(On_WorldGen.orig_OpenDoor orig, int i, int j, int direction)
+	{
+		bool opened = orig(i, j, direction);
+		if (opened && !WorldGen.gen) {
+			TileAreaChanged(i - 1, j - 2, 3, 5);
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(Math.Max(0, i - 1), Math.Max(0, j - 2), 3, 5);
+		}
+		return opened;
+	}
+
+	private static bool CloseDoor(On_WorldGen.orig_CloseDoor orig, int i, int j, bool forced)
+	{
+		bool closed = orig(i, j, forced);
+		if (closed && !WorldGen.gen) {
+			TileAreaChanged(i - 1, j - 2, 3, 5);
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(Math.Max(0, i - 1), Math.Max(0, j - 2), 3, 5);
+		}
+		return closed;
+	}
+
+	private static bool ShiftTrapdoor(On_WorldGen.orig_ShiftTrapdoor orig, int x, int y, bool playerAbove, int onlyCloseOrOpen)
+	{
+		bool shifted = orig(x, y, playerAbove, onlyCloseOrOpen);
+		if (shifted && !WorldGen.gen) {
+			TileAreaChanged(x - 1, y - 1, 3, 3);
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(Math.Max(0, x - 1), Math.Max(0, y - 1), 3, 3);
+		}
+		return shifted;
+	}
+
+	private static bool ShiftTallGate(On_WorldGen.orig_ShiftTallGate orig, int x, int y, bool closing, bool forced)
+	{
+		bool shifted = orig(x, y, closing, forced);
+		if (shifted && !WorldGen.gen) {
+			TileAreaChanged(x, y - 4, 1, 9);
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(Math.Max(0, x), Math.Max(0, y - 4), 1, 9);
+		}
+		return shifted;
+	}
+
+	private static bool PlaceTileObject(On_TileObject.orig_Place orig, TileObject toBePlaced)
+	{
+		bool placed = orig(toBePlaced);
+		if (placed && !WorldGen.gen && toBePlaced.type >= 0 && toBePlaced.type < Main.tileSolid.Length &&
+			Main.tileSolid[toBePlaced.type] && !Main.tileSolidTop[toBePlaced.type]) {
+			TileObjectData data = TileObjectData.GetTileData(toBePlaced.type, toBePlaced.style, toBePlaced.alternate);
+			int w = Math.Max(1, data?.Width ?? 1);
+			int h = Math.Max(1, data?.Height ?? 1);
+			int x0 = toBePlaced.xCoord, y0 = toBePlaced.yCoord;
+			for (int ty = y0; ty < y0 + h; ty++)
+				for (int tx = x0; tx < x0 + w; tx++) {
+					if (!WorldGen.InWorld(tx, ty))
+						continue;
+					GroundBites.Forget(tx, ty);
+					CrystallizedAppearance.Forget(tx, ty);
+				}
+			TileAreaChanged(x0, y0, w, h);
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(x0, y0, w, h);
+		}
+		return placed;
+	}
+
+	private static bool CanPoundTile(On_WorldGen.orig_CanPoundTile orig, int x, int y)
+	{
+		if (!WorldGen.gen && WorldGen.InWorld(x, y) && GroundBites.IsPixelShaped(x, y))
+			return false;
+		return orig(x, y);
 	}
 
 	private static bool SlopeTile(On_WorldGen.orig_SlopeTile orig, int i, int j, int slope, bool noEffects)
@@ -1276,6 +1465,150 @@ public sealed partial class MatterSystem : ModSystem
 			TileChanged(i, j);
 		}
 		return changed;
+	}
+
+	private static bool SpawnFallingBlockProjectile(On_WorldGen.orig_SpawnFallingBlockProjectile orig,
+		int i, int j, Tile tileCache, Tile tileTopCache, Tile tileBottomCache, int type)
+	{
+		bool spawned = orig(i, j, tileCache, tileTopCache, tileBottomCache, type);
+		if (spawned) {
+			State.MatterSupportedFallingTiles.Remove(new Point(i, j));
+			TWorld.Instance?.ElectricTerminals.NativeCutTileChanged(i, j);
+			GroundBites.Forget(i, j);
+			CrystallizedAppearance.Forget(i, j);
+			TileChanged(i, j, wake: true);
+			if (Main.netMode == NetmodeID.Server)
+				Multiplayer.WorldReplication.TileChanged(i, j);
+		}
+		return spawned;
+	}
+
+	private static bool VanillaBlockBelowMakesSandFall(int i, int j)
+	{
+		bool previous = _bypassMatterSandSupport;
+		_bypassMatterSandSupport = true;
+		try {
+			return WorldGen.BlockBelowMakesSandFall(i, j);
+		}
+		finally {
+			_bypassMatterSandSupport = previous;
+		}
+	}
+
+	private static bool BlockBelowMakesSandFall(On_WorldGen.orig_BlockBelowMakesSandFall orig, int i, int j)
+	{
+		if (!orig(i, j))
+			return false;
+		if (_bypassMatterSandSupport || WorldGen.gen || !WorldGen.InWorld(i, j + 1))
+			return true;
+		if (LooseFootingContacts.World is { } world) {
+			Func<int, int, CellWorld> viewAt = Main.netMode == NetmodeID.MultiplayerClient &&
+				Multiplayer.TerrainPrediction.PlayerMatterAt != null
+				? Multiplayer.TerrainPrediction.PlayerCellWorld
+				: null;
+			if (LooseFooting.SupportsFallingTile(world, i, j + 1, viewAt)) {
+				if (Core.Multiplayer.Authority.Write() && WorldGen.InWorld(i, j)) {
+					Tile self = Main.tile[i, j];
+					if (self.HasUnactuatedTile && LooseTorchPlacement.IsFallingTile(self.TileType))
+						State.MatterSupportedFallingTiles.Add(new Point(i, j));
+				}
+				return false;
+			}
+		}
+		return true;
+	}
+
+	internal static void NotifyMatterSupportChanged(int tx, int ty)
+	{
+		if (!Core.Multiplayer.Authority.Write() || WorldGen.gen || !WorldGen.InWorld(tx, ty - 1))
+			return;
+		int ay = ty - 1;
+		Tile above = Main.tile[tx, ay];
+		if (!above.HasUnactuatedTile || !LooseTorchPlacement.IsFallingTile(above.TileType))
+			return;
+		if (WorldGen.BlockBelowMakesSandFall(tx, ay)) {
+			State.MatterSupportedFallingTiles.Remove(new Point(tx, ay));
+			WorldGen.SquareTileFrame(tx, ay);
+		}
+	}
+
+	private static void WakeMatterSupportedFallingTiles(long minChangedFrame)
+	{
+		if (!Core.Multiplayer.Authority.Write() || WorldGen.gen || World is not { } world)
+			return;
+		List<Point> checks = State.FallingSupportChecks;
+		HashSet<Point> checkSet = State.FallingSupportCheckSet;
+		checks.Clear();
+		checkSet.Clear();
+
+		if (State.MatterSupportedFallingTiles.Count > 0) {
+			List<Point> stale = null;
+			foreach (Point p in State.MatterSupportedFallingTiles) {
+				if (!WorldGen.InWorld(p.X, p.Y)) {
+					(stale ??= new()).Add(p);
+					continue;
+				}
+				Tile t = Main.tile[p.X, p.Y];
+				if (!t.HasUnactuatedTile || !LooseTorchPlacement.IsFallingTile(t.TileType)) {
+					(stale ??= new()).Add(p);
+					continue;
+				}
+				// Reclaim entries once vanilla Terraria itself supports the falling tile (e.g. crystallization or placed block).
+				if (!VanillaBlockBelowMakesSandFall(p.X, p.Y)) {
+					(stale ??= new()).Add(p);
+					continue;
+				}
+				if (!LooseFooting.SupportsFallingTile(world, p.X, p.Y + 1)) {
+					(stale ??= new()).Add(p);
+					if (checkSet.Add(p))
+						checks.Add(p);
+				}
+			}
+			if (stale != null)
+				foreach (Point p in stale)
+					State.MatterSupportedFallingTiles.Remove(p);
+		}
+
+		// Also inspect every chunk whose blocks changed since the previous step (including sleeping chunks modified
+		// between steps via LiftForDisplacement/ClearCell and frame-0 writes since BlockChanged initializes to -1),
+		// so falling blocks resting on Noita matter after reload still wake when support is cleared.
+		int threshold = (int)minChangedFrame;
+		List<CellChunk> changedChunks = State.BlockChangedChunks;
+		changedChunks.Clear();
+		world.DrainBlockChangedChunks(changedChunks);
+		for (int cIdx = 0; cIdx < changedChunks.Count; cIdx++) {
+			CellChunk chunk = changedChunks[cIdx];
+			int[] blockChanged = chunk.BlockChanged;
+			int baseTx = chunk.CX * CellChunk.TilesPerSide;
+			int baseTy = chunk.CY * CellChunk.TilesPerSide;
+			for (int b = 0; b < CellChunk.TileCount; b++) {
+				if (blockChanged[b] < threshold)
+					continue;
+				int tx = baseTx + (b & CellChunk.TileSideMask);
+				int ay = baseTy + (b >> CellChunk.TileSideBits) - 1;
+				if (!WorldGen.InWorld(tx, ay))
+					continue;
+				Tile above = Main.tile[tx, ay];
+				if (!above.HasUnactuatedTile || !LooseTorchPlacement.IsFallingTile(above.TileType))
+					continue;
+				if (WorldGen.BlockBelowMakesSandFall(tx, ay)) {
+					var pt = new Point(tx, ay);
+					if (checkSet.Add(pt))
+						checks.Add(pt);
+				}
+			}
+		}
+		changedChunks.Clear();
+
+		for (int k = 0; k < checks.Count; k++) {
+			Point p = checks[k];
+			State.MatterSupportedFallingTiles.Remove(p);
+			Tile t = Main.tile[p.X, p.Y];
+			if (t.HasUnactuatedTile && LooseTorchPlacement.IsFallingTile(t.TileType))
+				WorldGen.SquareTileFrame(p.X, p.Y);
+		}
+		checks.Clear();
+		checkSet.Clear();
 	}
 
 	/// <summary>Refreshes solid chemistry materials across the 3×3 neighborhood protected by wall (i, j).</summary>

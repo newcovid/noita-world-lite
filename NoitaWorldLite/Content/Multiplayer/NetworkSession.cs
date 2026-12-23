@@ -194,7 +194,9 @@ public sealed class NetworkSession : ModSystem
 		PotionChestOpening.Clear();
 		NetworkPotionStorage.Clear();
 		LateSpriteReplica.Clear(); NativeLoopReplica.Clear();
+		TerrariaMatterCouplingSystem.ClearNetworkState();
 		Damage.ClearDps();
+		TerrariaProjectileBridge.ClearTransferredSuppression();
 		ModContent.GetInstance<SpellRefresh>().ClearPickup();
 	}
 	public override void SaveWorldData(TagCompound tag)
@@ -247,11 +249,21 @@ public sealed class NetworkSession : ModSystem
 		NoitaLoot.ReceivingWorldItem = false;
 		WandPickupVisuals.GroundWand? groundWand = null;
 		try {
+			if (Main.netMode == NetmodeID.Server && length >= 4 && start >= 0 && start + 4 <= self.readBuffer.Length &&
+				self.readBuffer[start] == MessageID.KillProjectile && (uint)self.whoAmI < (uint)Main.maxPlayers) {
+				short killedIdentity = BitConverter.ToInt16(self.readBuffer, start + 1);
+				TerrariaProjectileBridge.AcknowledgeClientKillProjectile(self.whoAmI, killedIdentity);
+			}
+			if (Main.netMode == NetmodeID.Server && TerrariaProjectileBridge.ShouldSuppressClientSyncProjectile(self, start, length)) {
+				messageType = MessageID.SyncProjectile;
+				return;
+			}
 			if (Main.netMode == NetmodeID.Server && NetworkGroundWands.InterceptVanilla(self, start, length)) {
 				messageType = self.readBuffer[start];
 				return;
 			}
-			if (Main.netMode == NetmodeID.Server && LooseTorchPlacement.RejectPlacement(self, start, length)) {
+			if (Main.netMode == NetmodeID.Server && (LooseTorchPlacement.RejectPlacement(self, start, length) ||
+				GroundBites.RejectShapeEdit(self, start, length))) {
 				messageType = self.readBuffer[start];
 				return;
 			}
@@ -415,6 +427,7 @@ public sealed class NetworkSession : ModSystem
 				case PacketKind.PredictionTerrain: GamePacket(peer, p, r, static (_, r) => (CastPredictionBridge.TerrainReceived ?? throw new InvalidDataException("missing cast terrain receiver"))(r)); return;
 				case PacketKind.Dig: LooseDigging.Receive(peer, r); break;
 				case PacketKind.BlastWandDig: GamePacket(peer, p, r, ImproveGameMining.Receive); return;
+				case PacketKind.TerrariaExplosion: GamePacket(peer, p, r, TerrariaMatterCouplingSystem.ReceiveExplosion); return;
 				case PacketKind.CastResult: GamePacket(peer, p, r, static (_, r) => NetworkWands.Result(r)); return;
 				case PacketKind.CatalogStats: NetworkWands.Stats(r); break;
 				case PacketKind.Entities: GamePacket(peer, p, r, static (_, r) => EntityReplica.Receive(r)); return;
@@ -480,6 +493,14 @@ public sealed class NetworkSession : ModSystem
 				case PacketKind.PerkVitalityTrigger: LitePerkVitality.ReceiveTrigger(peer, r); break;
 				case PacketKind.PerkSatiety: LitePerkDiet.ReceiveSatiety(peer, r); break;
 				case PacketKind.DpsCredit: Damage.ReceiveDpsCredit(peer, r); break;
+				case PacketKind.HostProjectileSync: GamePacket(peer, p, r, static (_, reader) => TerrariaProjectileBridge.ReceiveHostSync(reader)); return;
+				case PacketKind.HostProjectileTransferAck: {
+					HostProjectileTransferAckPacket ack = HostProjectileTransferAckPacket.Read(r);
+					Protocol.End(r);
+					TerrariaProjectileBridge.AcknowledgeTransferredSuppression(peer.Guard.Sender, ack.OldIdentity, ack.ProjectileType, ack.ExpectedSpawnGeneration);
+					break;
+				}
+				case PacketKind.ClearPlayerBuffs: GamePacket(peer, p, r, static (_, reader) => TerrariaPowderAndInstrumentBridge.ReceiveClearPlayerBuffs(reader)); return;
 				case PacketKind.Damage: GamePacket(peer, p, r, static (_, r) => NetworkDamage.Receive(r)); return;
 				case PacketKind.DamageAck: GamePacket(peer, p, r, NetworkDamage.Acknowledge); return;
 				case PacketKind.Aim:

@@ -206,6 +206,26 @@ public static partial class NoitaApi
 			W().CutThroughWorldVertical((float)Num(a[0]), (float)Num(a[1]), (float)Num(a[2]), (int)Num(a[3]), (float)Num(a[4]));
 			return DynValue.Nil;
 		});
+		lua.Register("LooseChunk", (ctx, a) => {
+			if (a.Count < 3)
+				return DynValue.Nil;
+			float x = (float)Num(a[0]);
+			float y = (float)Num(a[1]);
+			string imageFile = Str(a, 2);
+			int maxDurability = int.MaxValue;
+			if (a.Count > 3 && !a[3].IsNil()) {
+				double raw = Num(a[3]);
+				if (double.IsNaN(raw) || raw >= int.MaxValue)
+					maxDurability = int.MaxValue;
+				else if (raw <= int.MinValue)
+					maxDurability = int.MinValue;
+				else
+					maxDurability = (int)raw;
+			}
+			if (float.IsFinite(x) && float.IsFinite(y) && !string.IsNullOrEmpty(imageFile))
+				W().LooseChunk(x, y, imageFile, maxDurability);
+			return DynValue.Nil;
+		});
 		lua.Register("GameScreenshake", (ctx, a) => {
 			// as Noita: without both x and y the shake is at the camera (NaN here)
 			W().Screenshake((float)Num(a[0]), a.Count > 2 ? (float)Num(a[1]) : float.NaN, a.Count > 2 ? (float)Num(a[2]) : float.NaN);

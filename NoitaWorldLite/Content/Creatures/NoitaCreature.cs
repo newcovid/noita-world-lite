@@ -116,6 +116,8 @@ public class NoitaCreature : ModNPC
 	/// <summary>Noita's pixel_gravity and velocity_max_y in world px per frame² and per frame (Terraria's are 0.3 and 10).</summary>
 	private float _gravity = 0.3f, _maxFall = 10;
 	private Vector2 _synced;
+	private bool _hasBorderClamped;
+	private ulong _lastBorderClampedTick;
 	private int _nextMelee, _nextRanged, _attackAnim, _wanderTimer, _wanderDir, _targetTimer;
 	private bool _rangedAnim;
 	private Entity _target;
@@ -163,6 +165,8 @@ public class NoitaCreature : ModNPC
 		var copy = (NoitaCreature)base.Clone(newEntity);
 		copy._trail = new List<Vector2>();
 		copy._landWormHunt = default;
+		copy._hasBorderClamped = false;
+		copy._lastBorderClampedTick = 0;
 		return copy;
 	}
 
@@ -184,6 +188,8 @@ public class NoitaCreature : ModNPC
 		NPC.HitSound = SoundID.NPCHit1;
 		NPC.DeathSound = SoundID.NPCDeath1;
 		_usesNativeDamageAudio = false;
+		_hasBorderClamped = false;
+		_lastBorderClampedTick = 0;
 		UpdateDamageAudioRoute();
 		NPC.npcSlots = 0.5f;
 	}
@@ -257,6 +263,8 @@ public class NoitaCreature : ModNPC
 		_nativeGrounded = false;
 		_landWormMoved = false;
 		_landWormNextBite = 0;
+		_hasBorderClamped = false;
+		_lastBorderClampedTick = 0;
 		Charmed = charmed;
 		ComponentDef First(string type) => def.Components.FirstOrDefault(c => c.Type == type);
 		Vector2 origin = NoitaScale.ToWorld(x, y);
@@ -575,26 +583,31 @@ public class NoitaCreature : ModNPC
 
 	private void ConfineBossToPlayableWorld()
 	{
-		if (!NPC.boss || PuppetOf >= 0 || Main.netMode == NetmodeID.MultiplayerClient || Proxy == null)
+		if (!NPC.boss || PuppetOf >= 0 || Main.netMode == NetmodeID.MultiplayerClient || Proxy == null) {
+			_hasBorderClamped = false;
+			_lastBorderClampedTick = 0;
 			return;
+		}
 		float clearance = MathF.Max(NPC.width, NPC.height) * 0.5f / NoitaScale.Px;
 		Core.Physics.BossNavigationRules.ComputePlayableBounds(Main.maxTilesX, Main.maxTilesY, clearance,
 			out float minX, out float minY, out float maxX, out float maxY);
 		float minWorldX = minX * NoitaScale.Px, minWorldY = minY * NoitaScale.Px;
 		float maxWorldX = maxX * NoitaScale.Px, maxWorldY = maxY * NoitaScale.Px;
 
-		Vector2 center = NPC.Center;
+		Vector2 beforeCenter = NPC.Center;
+		Vector2 center = beforeCenter;
 		Vector2 next = center + NPC.velocity;
-		bool clamped = false;
+		bool posClamped = false;
+		bool velClamped = false;
 		if (center.X < minWorldX || center.X > maxWorldX || center.Y < minWorldY || center.Y > maxWorldY) {
 			center = new Vector2(Math.Clamp(center.X, minWorldX, maxWorldX), Math.Clamp(center.Y, minWorldY, maxWorldY));
 			NPC.Center = center;
-			clamped = true;
+			posClamped = true;
 		}
-		if (next.X < minWorldX && NPC.velocity.X < 0f) { NPC.velocity.X = MathF.Max(0f, minWorldX - center.X); clamped = true; }
-		else if (next.X > maxWorldX && NPC.velocity.X > 0f) { NPC.velocity.X = MathF.Min(0f, maxWorldX - center.X); clamped = true; }
-		if (next.Y < minWorldY && NPC.velocity.Y < 0f) { NPC.velocity.Y = MathF.Max(0f, minWorldY - center.Y); clamped = true; }
-		else if (next.Y > maxWorldY && NPC.velocity.Y > 0f) { NPC.velocity.Y = MathF.Min(0f, maxWorldY - center.Y); clamped = true; }
+		if (next.X < minWorldX && NPC.velocity.X < 0f) { NPC.velocity.X = MathF.Max(0f, minWorldX - center.X); velClamped = true; }
+		else if (next.X > maxWorldX && NPC.velocity.X > 0f) { NPC.velocity.X = MathF.Min(0f, maxWorldX - center.X); velClamped = true; }
+		if (next.Y < minWorldY && NPC.velocity.Y < 0f) { NPC.velocity.Y = MathF.Max(0f, minWorldY - center.Y); velClamped = true; }
+		else if (next.Y > maxWorldY && NPC.velocity.Y > 0f) { NPC.velocity.Y = MathF.Min(0f, maxWorldY - center.Y); velClamped = true; }
 
 		if (Proxy.First<VelocityBehaviour>() is { } nativeVel) {
 			Vector2 v = nativeVel.Velocity;
@@ -604,8 +617,22 @@ public class NoitaCreature : ModNPC
 			else if (center.Y >= maxWorldY - 1f && v.Y > 0f) v.Y = 0f;
 			nativeVel.Velocity = v;
 		}
-		if (clamped && Main.netMode == NetmodeID.Server)
-			NPC.netUpdate = true;
+		bool clamped = posClamped || velClamped;
+		if (clamped) {
+			ulong now = Main.GameUpdateCount;
+			bool enteredEdge = !_hasBorderClamped || now < _lastBorderClampedTick || now - _lastBorderClampedTick > 1;
+			_hasBorderClamped = true;
+			_lastBorderClampedTick = now;
+			if (Main.netMode == NetmodeID.Server) {
+				bool significantPullback = posClamped && Vector2.DistanceSquared(beforeCenter, center) > 1f;
+				bool periodicTangential = (now + (uint)NPC.whoAmI) % 6 == 0 &&
+					Vector2.DistanceSquared(NPC.position, _synced) > 1f;
+				if (enteredEdge || significantPullback || periodicTangential) {
+					NPC.netUpdate = true;
+					_synced = NPC.position;
+				}
+			}
+		}
 	}
 
 	/// <summary>

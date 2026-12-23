@@ -119,6 +119,8 @@ public sealed class NoitaMaterials
 	/// smoke in one of the three cells above it.
 	/// </summary>
 	public byte[] AutoignitionTemperature, GeneratesFlames, GeneratesSmoke, Durability;
+	/// <summary>Optional explicit Terraria pickaxe gate per material (-1 = derive from <see cref="Durability"/> in <see cref="LooseDig.PickFor"/>).</summary>
+	public int[] ExplicitPickPower;
 	/// <summary>Material emission strength and packed RGBA override. A zero override uses the resolved cell colour.</summary>
 	public ushort[] Glow;
 	public uint[] GlowColor;
@@ -295,6 +297,7 @@ public sealed class NoitaMaterials
 		}
 		nm.NativeCount = nm.Table.Count;
 		var synthetic = new List<MaterialDef>();
+		Dictionary<int, int> explicitPicks = null;
 		foreach (FusionSpec.Synthetic s in fusion.SyntheticMaterials) {
 			if (nm.Table.Has(s.Name))
 				continue;
@@ -310,12 +313,14 @@ public sealed class NoitaMaterials
 				d.Attr["tags"] = string.Join(",", d.Tags);
 				d.Stains.AddRange(parent.Stains);
 				d.Ingestion.AddRange(parent.Ingestion);
-				nm.Table.AddCopy(s.Name, nm.Id(parent.Name));
+				ushort copyId = nm.Table.AddCopy(s.Name, nm.Id(parent.Name));
 				nm.Defs.Add(d);
 				synthetic.Add(d);
+				if (s.PickPower.HasValue)
+					(explicitPicks ??= new())[copyId] = s.PickPower.Value;
 				continue;
 			}
-			nm.Table.Add(s.Name, s.Kind, s.Density, color: s.Color);
+			ushort id = nm.Table.Add(s.Name, s.Kind, s.Density, color: s.Color);
 			var plain = new MaterialDef { Name = s.Name };
 			plain.Attr["burnable"] = "0";
 			plain.Attr["requires_oxygen"] = "0";
@@ -325,7 +330,20 @@ public sealed class NoitaMaterials
 				plain.Attr["liquid_sand"] = "1";
 			if (s.Kind == CellKind.Solid)
 				plain.Attr["liquid_static"] = "1";
+			if (s.Durability != 0)
+				plain.Attr["durability"] = s.Durability.ToString(System.Globalization.CultureInfo.InvariantCulture);
+			if (s.Hp != 100)
+				plain.Attr["hp"] = s.Hp.ToString(System.Globalization.CultureInfo.InvariantCulture);
+			if (s.Tags is { Length: > 0 }) {
+				foreach (string tag in s.Tags)
+					if (!string.IsNullOrWhiteSpace(tag))
+						plain.Tags.Add(tag);
+				if (plain.Tags.Count > 0)
+					plain.Attr["tags"] = string.Join(",", plain.Tags);
+			}
 			nm.Defs.Add(plain);
+			if (s.PickPower.HasValue)
+				(explicitPicks ??= new())[id] = s.PickPower.Value;
 		}
 		int baseCount = nm.Table.Count;
 		nm.AppendFungalProfiles(fungal);
@@ -384,6 +402,11 @@ public sealed class NoitaMaterials
 		nm.NormalMapped = new bool[n];
 		nm.FireColorIndex = new int[n];
 		nm.Durability = new byte[n];
+		nm.ExplicitPickPower = new int[n];
+		Array.Fill(nm.ExplicitPickPower, -1);
+		if (explicitPicks != null)
+			foreach (var (pickId, power) in explicitPicks)
+				nm.ExplicitPickPower[pickId] = power;
 		nm.Hp = new int[n];
 		nm.Crackable = new bool[n];
 		nm.LiquidStains = new byte[n];
@@ -472,8 +495,11 @@ public sealed class NoitaMaterials
 				nm.WarmthMeltsTo[frozen] = (ushort)id;
 			nm.WarmthMeltsTo[id] = nm.Id(d.S("warmth_melts_to_material"));
 		}
-		for (int id = baseCount; id < n; id++)
-			nm.WarmthMeltsTo[id] = nm.WarmthMeltsTo[nm.EffectiveOf((ushort)id)];
+		for (int id = baseCount; id < n; id++) {
+			ushort effective = nm.EffectiveOf((ushort)id);
+			nm.WarmthMeltsTo[id] = nm.WarmthMeltsTo[effective];
+			nm.ExplicitPickPower[id] = nm.ExplicitPickPower[effective];
+		}
 
 		var compiled = new List<CompiledReaction>();
 		var variants = ReactionVariants.Resolve(reactions, defs.Concat(synthetic));

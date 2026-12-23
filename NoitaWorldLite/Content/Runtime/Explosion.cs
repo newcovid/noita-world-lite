@@ -442,7 +442,10 @@ public static partial class Explosion
 		string load = cfg.OS(obj, "load_this_entity");
 		if (load.Length != 0 && spells != null)
 			foreach (string file in load.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
-				var child = spells.Spawn(file, x, y, spawned => Damage.InheritDpsOwner(spawned, source));
+				var child = spells.Spawn(file, x, y, spawned => {
+					Damage.InheritDpsOwner(spawned, source);
+					TerrainProtection.Inherit(spawned, source);
+				});
 				if (tw != null) ElectricBoxTerminals.LinkRoot(tw, electricRoot, file, child);
 			}
 

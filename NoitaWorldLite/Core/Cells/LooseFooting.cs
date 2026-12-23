@@ -159,6 +159,113 @@ public static class LooseFooting
 		return hitX || hitY;
 	}
 
+	/// <summary>
+	/// Sweeps a projectile axis-aligned box [x, x + width) × [y, y + height) by (vx, vy) (world pixels) against full
+	/// 16×16 host tiles selected by <paramref name="isFullTile"/> (used for falling-block projectiles colliding with
+	/// pixel-shaped <c>topSlope</c> tiles so vanilla <c>TileCollision</c> slope skipping cannot trap them in an
+	/// <c>AI_010</c> bounce loop). Also clamps downward velocity to 0 if already overlapping a matching tile.
+	/// </summary>
+	public static bool CollideBoxWithFullTiles(float x, float y, int width, int height, float vx, float vy,
+		Func<int, int, bool> isFullTile, out float outVx, out float outVy)
+	{
+		outVx = vx;
+		outVy = vy;
+		if (isFullTile == null || (vx == 0f && vy == 0f) || width <= 0 || height <= 0 ||
+			!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(vx) || !float.IsFinite(vy))
+			return false;
+
+		const float tileSize = WorldScale.TileWorldPixels;
+		const float stepLimit = WorldScale.WorldPixelsPerNoitaPixel;
+		const float eps = 1e-4f;
+
+		static void TileRange(float min, int size, out int t0, out int t1)
+		{
+			t0 = (int)MathF.Floor((min + eps) / tileSize);
+			t1 = (int)MathF.Floor((min + size - eps) / tileSize);
+			if (t1 < t0) t1 = t0;
+		}
+
+		// If a falling-block projectile already overlaps a pixel-shaped topSlope tile while falling, clamp Y to 0 so
+		// HandleMovement immediately triggers OnTileCollide -> Kill instead of letting AI_010 bounce it upward.
+		if (vy > 0f) {
+			TileRange(x, width, out int ox0, out int ox1);
+			TileRange(y, height, out int oy0, out int oy1);
+			for (int ty = oy0; ty <= oy1; ty++)
+				for (int tx = ox0; tx <= ox1; tx++)
+					if (isFullTile(tx, ty)) {
+						outVy = 0f;
+						return true;
+					}
+		}
+
+		int steps = Math.Clamp((int)MathF.Ceiling(MathF.Max(MathF.Abs(vx), MathF.Abs(vy)) / stepLimit), 1, 64);
+		float stepX = vx / steps, stepY = vy / steps;
+		float curX = x, curY = y;
+		bool hitX = false, hitY = false;
+
+		for (int s = 0; s < steps; s++) {
+			if (!hitX && stepX != 0f) {
+				TileRange(curX, width, out int prevX0, out int prevX1);
+				float nextX = curX + stepX;
+				TileRange(nextX, width, out int x0, out int x1);
+				TileRange(curY, height, out int y0, out int y1);
+				int hitCol = int.MinValue;
+				if (stepX > 0f) {
+					for (int tx = prevX1 + 1; tx <= x1 && hitCol == int.MinValue; tx++)
+						for (int ty = y0; ty <= y1; ty++)
+							if (isFullTile(tx, ty)) { hitCol = tx; break; }
+					if (hitCol != int.MinValue) {
+						curX = MathF.Max(curX, hitCol * tileSize - width);
+						hitX = true;
+					}
+					else curX = nextX;
+				}
+				else {
+					for (int tx = prevX0 - 1; tx >= x0 && hitCol == int.MinValue; tx--)
+						for (int ty = y0; ty <= y1; ty++)
+							if (isFullTile(tx, ty)) { hitCol = tx; break; }
+					if (hitCol != int.MinValue) {
+						curX = MathF.Min(curX, (hitCol + 1) * tileSize);
+						hitX = true;
+					}
+					else curX = nextX;
+				}
+			}
+			if (!hitY && stepY != 0f) {
+				TileRange(curY, height, out int prevY0, out int prevY1);
+				float nextY = curY + stepY;
+				TileRange(curX, width, out int x0, out int x1);
+				TileRange(nextY, height, out int y0, out int y1);
+				int hitRow = int.MinValue;
+				if (stepY > 0f) {
+					for (int ty = prevY1 + 1; ty <= y1 && hitRow == int.MinValue; ty++)
+						for (int tx = x0; tx <= x1; tx++)
+							if (isFullTile(tx, ty)) { hitRow = ty; break; }
+					if (hitRow != int.MinValue) {
+						curY = MathF.Max(curY, hitRow * tileSize - height);
+						hitY = true;
+					}
+					else curY = nextY;
+				}
+				else {
+					for (int ty = prevY0 - 1; ty >= y0 && hitRow == int.MinValue; ty--)
+						for (int tx = x0; tx <= x1; tx++)
+							if (isFullTile(tx, ty)) { hitRow = ty; break; }
+					if (hitRow != int.MinValue) {
+						curY = MathF.Min(curY, (hitRow + 1) * tileSize);
+						hitY = true;
+					}
+					else curY = nextY;
+				}
+			}
+			if (hitX && hitY) break;
+		}
+
+		if (hitX) outVx = curX - x;
+		if (hitY) outVy = curY - y;
+		return hitX || hitY;
+	}
+
 	public static bool CharacterContact(CellWorld world, int x, int y, Func<int, int, CellWorld> viewAt = null)
 	{
 		bool Sample(int px, int py, bool includeHost)
@@ -210,18 +317,47 @@ public static class LooseFooting
 		return false;
 	}
 
-	/// <summary>Whether any of the cell-sized foreground in a host tile occupies a torch placement.</summary>
-	public static bool OccupiesTile(CellWorld world, int tileX, int tileY)
+	/// <summary>Minimum settled/static top-row cells required in tile (tx, ty) to support a Terraria falling tile above it.</summary>
+	public const int MinFallingTileSupportCells = 2;
+
+	/// <summary>Whether any of the cell-sized foreground in a host tile occupies a torch or falling-tile placement.</summary>
+	public static bool OccupiesTile(CellWorld world, int tileX, int tileY, Func<int, int, CellWorld> viewAt = null)
 	{
 		const int side = WorldScale.NoitaPixelsPerTile;
 		int x0 = tileX * side, y0 = tileY * side;
-		if (world.GetChunk(x0 >> CellChunk.Bits, y0 >> CellChunk.Bits) is not { Population: > 0 } chunk) return false;
-		int start = (y0 & CellChunk.Mask) * CellChunk.Size + (x0 & CellChunk.Mask);
+		if (viewAt == null) {
+			if (world.GetChunk(x0 >> CellChunk.Bits, y0 >> CellChunk.Bits) is not { Population: > 0 } chunk) return false;
+			int start = (y0 & CellChunk.Mask) * CellChunk.Size + (x0 & CellChunk.Mask);
+			for (int y = 0; y < side; y++)
+				for (int x = 0; x < side; x++) {
+					ushort m = chunk.Mat[start + y * CellChunk.Size + x];
+					if (Holds(world, m)) return true;
+				}
+			return false;
+		}
 		for (int y = 0; y < side; y++)
 			for (int x = 0; x < side; x++) {
-				ushort m = chunk.Mat[start + y * CellChunk.Size + x];
-				if (Holds(world, m)) return true;
+				CellWorld view = viewAt(x0 + x, y0 + y) ?? world;
+				if (Holds(view, view.Get(x0 + x, y0 + y))) return true;
 			}
+		return false;
+	}
+
+	/// <summary>
+	/// Whether the top cell row of tile (<paramref name="tileX"/>, <paramref name="tileY"/>) holds enough settled
+	/// powder or solid Noita matter to support a Terraria falling tile resting directly on top of it without a visible gap.
+	/// </summary>
+	public static bool SupportsFallingTile(CellWorld world, int tileX, int tileY, Func<int, int, CellWorld> viewAt = null)
+	{
+		const int side = WorldScale.NoitaPixelsPerTile;
+		int x0 = tileX * side, y0 = tileY * side;
+		if (viewAt == null && world.GetChunk(x0 >> CellChunk.Bits, y0 >> CellChunk.Bits) is not { Population: > 0 })
+			return false;
+		int support = 0;
+		for (int lx = 0; lx < side; lx++) {
+			if (ProjectileSolid(world, x0 + lx, y0, viewAt) && ++support >= MinFallingTileSupportCells)
+				return true;
+		}
 		return false;
 	}
 

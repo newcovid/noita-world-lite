@@ -434,6 +434,8 @@ public sealed class LooseDigging : ModPlayer
 		// Rigid-body pixels dig to Gone (no item drops, preventing item minting from collapsed/summoned bodies).
 		n += DigRigidTile(w, i, j, pick);
 		CellsDug += n;
+		if (n > 0)
+			MatterSystem.NotifyMatterSupportChanged(i, j);
 		foreach (var (outcome, cells) in counted) {
 			ushort tile = (ushort)(outcome - 1);
 			int items = GroundBites.CreditLoose(tile, cells);

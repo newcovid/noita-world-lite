@@ -55,7 +55,8 @@ public enum PacketKind : byte
 	GroundWandToServer, GroundWandToClient, CastOwnerGroundReply, HookPull,
 	BossSummonToServer, BossSummonToClient,
 	TabletThrowToServer, TabletThrowToClient, DpsCredit,
-	PerkPouchAction, PerkPouchResult,
+	PerkPouchAction, PerkPouchResult, TerrariaExplosion,
+	HostProjectileSync, ClearPlayerBuffs, HostProjectileTransferAck,
 }
 
 public readonly record struct Packet(PacketKind Kind, uint Stream, uint Sequence, byte[] Body, Guid WorldSession = default, uint RunEpoch = 0);
@@ -66,7 +67,7 @@ public readonly record struct Packet(PacketKind Kind, uint Stream, uint Sequence
 /// </summary>
 public static class Protocol
 {
-	public const ushort Version = 256;
+	public const ushort Version = 257;
 	public const int MaxPacket = 32 * 1024 - 5, Header = 33, MaxBody = MaxPacket - Header;
 	public const int SequenceOffset = sizeof(ushort) + sizeof(byte) + sizeof(uint);
 	private const int CompressedBody = 1 << 15, CompressFrom = 1024;
@@ -82,7 +83,7 @@ public static class Protocol
 		or PacketKind.FungalProfilesApplied or PacketKind.NativeWalletAck or PacketKind.PotionToServer or PacketKind.PotionThrowToServer or PacketKind.PotionStorageToServer or PacketKind.MagicCoreToServer
 		or PacketKind.CastCheckpointRequest or PacketKind.CastRecoilCheck or PacketKind.IslandApplied or PacketKind.CastOwnerGround or PacketKind.OwnerPosition
 		or PacketKind.CastMatterFrontier or PacketKind.BlastWandDig or PacketKind.GroundWandToServer or PacketKind.BossSummonToServer
-		or PacketKind.TabletThrowToServer or PacketKind.PerkPouchAction;
+		or PacketKind.TabletThrowToServer or PacketKind.PerkPouchAction or PacketKind.TerrariaExplosion or PacketKind.HostProjectileTransferAck;
 
 	/// <summary>Kinds a client reads before it has a stream (in the loading screen between worlds).</summary>
 	public static bool Sessionless(PacketKind kind) => kind == PacketKind.TravelStatus;
@@ -269,5 +270,254 @@ public sealed class StreamGuard(int sender, uint stream, uint actorSession, Worl
 		if (packet.Sequence != Protocol.Next(Received)) throw new InvalidDataException("stream sequence gap");
 		Received = packet.Sequence;
 		return true;
+	}
+}
+
+/// <summary>Server-to-client synchronization for host Terraria projectile reflection, polarity flips, and field mutations.</summary>
+public readonly record struct HostProjectileSyncPacket(
+	short OldIdentity,
+	byte OldOwner,
+	short NewIdentity,
+	byte NewOwner,
+	short ProjectileType,
+	byte ExpectedSpawnGeneration,
+	float PosX,
+	float PosY,
+	float VelX,
+	float VelY,
+	int Damage,
+	int TimeLeft,
+	byte Flags,
+	byte ReflectedTeam,
+	byte ReflectedCooldown)
+{
+	public const byte FlagFriendly = 1 << 0;
+	public const byte FlagHostile = 1 << 1;
+	public const byte FlagPolarityOverridden = 1 << 2;
+	public const byte FlagSyncDamage = 1 << 3;
+	public const byte FlagSyncTimeLeft = 1 << 4;
+	public const byte FlagSyncReflection = 1 << 5;
+	private const byte AllowedFlagsMask = FlagFriendly | FlagHostile | FlagPolarityOverridden | FlagSyncDamage | FlagSyncTimeLeft | FlagSyncReflection;
+	public const int MaxIdentity = 1000;
+	public const int MaxOwner = 255;
+	public const float MaxCoordinate = 2_000_000f;
+	public const float MaxVelocityComponent = 1024f;
+
+	public void Write(BinaryWriter w)
+	{
+		w.Write(OldIdentity);
+		w.Write(OldOwner);
+		w.Write(NewIdentity);
+		w.Write(NewOwner);
+		w.Write(ProjectileType);
+		w.Write(ExpectedSpawnGeneration);
+		w.Write(PosX);
+		w.Write(PosY);
+		w.Write(VelX);
+		w.Write(VelY);
+		w.Write(Flags);
+		if ((Flags & FlagSyncDamage) != 0)
+			w.Write(Damage);
+		if ((Flags & FlagSyncTimeLeft) != 0)
+			w.Write(TimeLeft);
+		if ((Flags & FlagSyncReflection) != 0) {
+			w.Write(ReflectedTeam);
+			w.Write(ReflectedCooldown);
+		}
+	}
+
+	public static HostProjectileSyncPacket Read(BinaryReader r)
+	{
+		short oldIdentity = r.ReadInt16();
+		byte oldOwner = r.ReadByte();
+		short newIdentity = r.ReadInt16();
+		byte newOwner = r.ReadByte();
+		short projectileType = r.ReadInt16();
+		byte expectedSpawnGeneration = r.ReadByte();
+		if (oldIdentity < 0 || oldIdentity >= MaxIdentity || newIdentity < 0 || newIdentity >= MaxIdentity)
+			throw new InvalidDataException("host projectile identity");
+		if (projectileType <= 0)
+			throw new InvalidDataException("host projectile type");
+		float posX = Protocol.Finite(r, MaxCoordinate);
+		float posY = Protocol.Finite(r, MaxCoordinate);
+		float velX = Protocol.Finite(r, MaxVelocityComponent);
+		float velY = Protocol.Finite(r, MaxVelocityComponent);
+		byte flags = r.ReadByte();
+		if ((flags & ~AllowedFlagsMask) != 0)
+			throw new InvalidDataException("host projectile flags");
+		int damage = (flags & FlagSyncDamage) != 0 ? r.ReadInt32() : 0;
+		if (damage < 0)
+			throw new InvalidDataException("host projectile damage");
+		int timeLeft = (flags & FlagSyncTimeLeft) != 0 ? r.ReadInt32() : 0;
+		if (timeLeft < 0)
+			throw new InvalidDataException("host projectile timeLeft");
+		byte team = 0, cooldown = 0;
+		if ((flags & FlagSyncReflection) != 0) {
+			team = r.ReadByte();
+			cooldown = r.ReadByte();
+		}
+		return new HostProjectileSyncPacket(oldIdentity, oldOwner, newIdentity, newOwner, projectileType, expectedSpawnGeneration,
+			posX, posY, velX, velY, damage, timeLeft, flags, team, cooldown);
+	}
+}
+
+/// <summary>Client-to-server 5-byte acknowledgement releasing stale SyncProjectile suppression once the client retires the transferred slot.</summary>
+public readonly record struct HostProjectileTransferAckPacket(short OldIdentity, short ProjectileType, byte ExpectedSpawnGeneration)
+{
+	public void Write(BinaryWriter w)
+	{
+		w.Write(OldIdentity);
+		w.Write(ProjectileType);
+		w.Write(ExpectedSpawnGeneration);
+	}
+
+	public static HostProjectileTransferAckPacket Read(BinaryReader r)
+	{
+		short oldIdentity = r.ReadInt16();
+		short projectileType = r.ReadInt16();
+		byte expectedSpawnGeneration = r.ReadByte();
+		if (oldIdentity < 0 || oldIdentity >= HostProjectileSyncPacket.MaxIdentity)
+			throw new InvalidDataException("host projectile transfer ack identity");
+		if (projectileType <= 0)
+			throw new InvalidDataException("host projectile transfer ack type");
+		return new HostProjectileTransferAckPacket(oldIdentity, projectileType, expectedSpawnGeneration);
+	}
+}
+
+/// <summary>
+/// Bounded short-window server table suppressing stale client SyncProjectile (27) packets for
+/// projectiles whose ownership was recently transferred to the server.
+/// </summary>
+public sealed class TransferredProjectileSuppression
+{
+	public const int DefaultTtlTicks = 120;
+	public const int DefaultCapacity = 256;
+
+	private readonly record struct Entry(ulong Expiry, byte Generation);
+
+	private readonly System.Collections.Generic.Dictionary<(int Owner, int Identity, int Type), Entry> _expires = new();
+	private readonly int _ttlTicks;
+	private readonly int _capacity;
+
+	public TransferredProjectileSuppression(int ttlTicks = DefaultTtlTicks, int capacity = DefaultCapacity)
+	{
+		_ttlTicks = Math.Max(1, ttlTicks);
+		_capacity = Math.Max(1, capacity);
+	}
+
+	public int Count => _expires.Count;
+
+	public void Clear() => _expires.Clear();
+
+	public bool Remove(int owner, int identity, int projectileType, byte expectedSpawnGeneration)
+	{
+		var key = (owner, identity, projectileType);
+		if (!_expires.TryGetValue(key, out Entry entry) || entry.Generation != expectedSpawnGeneration)
+			return false;
+		return _expires.Remove(key);
+	}
+
+	public int Remove(int owner, int identity)
+	{
+		if (_expires.Count == 0)
+			return 0;
+		System.Collections.Generic.List<(int Owner, int Identity, int Type)> matched = null;
+		foreach (var key in _expires.Keys) {
+			if (key.Owner == owner && key.Identity == identity)
+				(matched ??= new()).Add(key);
+		}
+		if (matched == null)
+			return 0;
+		for (int i = 0; i < matched.Count; i++)
+			_expires.Remove(matched[i]);
+		return matched.Count;
+	}
+
+	public void Record(int oldOwner, int oldIdentity, int projectileType, ulong currentTick, byte spawnGeneration = 0)
+	{
+		if (oldOwner < 0 || oldIdentity < 0 || projectileType <= 0)
+			return;
+		PruneExpired(currentTick);
+		var key = (oldOwner, oldIdentity, projectileType);
+		ulong expiry = currentTick + (ulong)_ttlTicks;
+		if (!_expires.ContainsKey(key) && _expires.Count >= _capacity)
+			EvictOldest();
+		_expires[key] = new Entry(expiry, spawnGeneration);
+	}
+
+	public bool ShouldSuppress(int senderOwner, int identity, int projectileType, ulong currentTick)
+	{
+		var key = (senderOwner, identity, projectileType);
+		if (!_expires.TryGetValue(key, out Entry entry))
+			return false;
+		if (currentTick > entry.Expiry || entry.Expiry - currentTick > (ulong)_ttlTicks) {
+			_expires.Remove(key);
+			return false;
+		}
+		return true;
+	}
+
+	private void PruneExpired(ulong currentTick)
+	{
+		if (_expires.Count == 0)
+			return;
+		System.Collections.Generic.List<(int Owner, int Identity, int Type)> stale = null;
+		foreach (var kv in _expires) {
+			if (currentTick > kv.Value.Expiry || kv.Value.Expiry - currentTick > (ulong)_ttlTicks)
+				(stale ??= new()).Add(kv.Key);
+		}
+		if (stale != null) {
+			for (int i = 0; i < stale.Count; i++)
+				_expires.Remove(stale[i]);
+		}
+	}
+
+	private void EvictOldest()
+	{
+		bool found = false;
+		(int Owner, int Identity, int Type) oldestKey = default;
+		ulong oldestExpiry = ulong.MaxValue;
+		foreach (var kv in _expires) {
+			if (!found || kv.Value.Expiry < oldestExpiry) {
+				found = true;
+				oldestKey = kv.Key;
+				oldestExpiry = kv.Value.Expiry;
+			}
+		}
+		if (found)
+			_expires.Remove(oldestKey);
+	}
+}
+
+/// <summary>Server-to-client bounded buff removal list for host player debuffs cleared on the server.</summary>
+public static class ClearPlayerBuffsWire
+{
+	public const int MaxCount = 16;
+
+	public static void Write(BinaryWriter w, ReadOnlySpan<ushort> buffIds)
+	{
+		if (buffIds.Length == 0 || buffIds.Length > MaxCount)
+			throw new InvalidDataException("clear player buffs count");
+		w.Write((byte)buffIds.Length);
+		for (int i = 0; i < buffIds.Length; i++) {
+			if (buffIds[i] == 0)
+				throw new InvalidDataException("clear player buff id");
+			w.Write(buffIds[i]);
+		}
+	}
+
+	public static ushort[] Read(BinaryReader r)
+	{
+		int count = r.ReadByte();
+		if (count <= 0 || count > MaxCount)
+			throw new InvalidDataException("clear player buffs count");
+		ushort[] ids = new ushort[count];
+		for (int i = 0; i < count; i++) {
+			ushort id = r.ReadUInt16();
+			if (id == 0)
+				throw new InvalidDataException("clear player buff id");
+			ids[i] = id;
+		}
+		return ids;
 	}
 }

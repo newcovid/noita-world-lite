@@ -350,7 +350,7 @@ public sealed class ProjectileProxy : NoitaEntity
 	private bool _hasPlayerTag;
 
 	public Projectile Projectile { get; }
-	public int Identity { get; }
+	public int Identity { get; private set; }
 
 	public ProjectileProxy(Projectile projectile, NoitaEntity shooter)
 	{
@@ -391,8 +391,20 @@ public sealed class ProjectileProxy : NoitaEntity
 			}));
 	}
 
+	internal bool MatchesLiveHost(int slot)
+	{
+		if (!Alive || !Projectile.active || Projectile.whoAmI != slot ||
+			!TerrariaProjectileFilter.IsNativeCombatProjectile(Projectile))
+			return false;
+		if (Projectile.identity == Identity)
+			return true;
+		return TerrariaProjectileState.TryGet(Projectile, out var state) &&
+			state.LastTransferredFromIdentity == Identity;
+	}
+
 	internal void SyncFromHost(TWorld world = null)
 	{
+		Identity = Projectile.identity;
 		bool isPlayerShot = Projectile.friendly && !Projectile.hostile;
 		if (isPlayerShot != _hasPlayerTag) {
 			if (isPlayerShot) Tags.Add("player_projectile");
@@ -401,8 +413,13 @@ public sealed class ProjectileProxy : NoitaEntity
 		}
 		TWorld tw = world ?? World as TWorld;
 		if (isPlayerShot) {
-			if (tw != null && Projectile.owner is >= 0 and < Main.maxPlayers && Main.player[Projectile.owner].active)
-				_whoShot = tw.PlayerEntity(Main.player[Projectile.owner]).Id;
+			int ownerSlot = Projectile.owner;
+			if (ownerSlot == Main.maxPlayers && TerrariaProjectileState.TryGet(Projectile, out var projState))
+				ownerSlot = projState.ReflectedByPlayerSlot;
+			if (tw != null && ownerSlot is >= 0 and < Main.maxPlayers && Main.player[ownerSlot].active)
+				_whoShot = tw.PlayerEntity(Main.player[ownerSlot]).Id;
+			else
+				_whoShot = 0;
 			_shooterHerdId = tw?.PlayerHerdId ?? 0;
 			return;
 		}
@@ -430,4 +447,7 @@ public sealed class ProjectileProxy : NoitaEntity
 		get => Projectile.Center.Y / NoitaScale.Px;
 		set => TerrariaProjectileBridge.TrySetPosition(Projectile, X, value);
 	}
+
+	public override void SetTransformPosition(float x, float y) =>
+		TerrariaProjectileBridge.TrySetPosition(Projectile, x, y);
 }

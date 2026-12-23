@@ -45,6 +45,9 @@ public static class PixelMasks
 	/// <summary>A bitten falling block immediately hands its remainder to loose matter.</summary>
 	public static int AfterBite(ulong remaining, bool falling) => falling ? None : Fit(remaining);
 
+	/// <summary>Whether a bitten-tile mask is a valid non-empty partial subset that fits a host collision shape.</summary>
+	public static bool IsValidPartialMask(ulong mask) => mask != 0 && mask != Full && Fit(mask) != None;
+
 	public static int Count(ulong mask) => BitOperations.PopCount(mask);
 
 	public static bool Has(ulong mask, int lx, int ly) => (mask >> (ly * WorldScale.NoitaPixelsPerTile + lx) & 1) != 0;

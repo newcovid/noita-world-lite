@@ -355,6 +355,7 @@ public sealed partial class CellWorld
 	private readonly ConcurrentQueue<CellChunk> _incomingFlashingChunks = new();
 	private readonly List<CellChunk> _flashingChunks = new();
 	internal readonly ConcurrentQueue<CellChunk> IncomingHostChanged = new();
+	private readonly ConcurrentQueue<CellChunk> _incomingBlockChanged = new();
 	internal readonly List<CellChunk>[] SettleBuckets = MakeSettleBuckets();
 
 	private static List<CellChunk>[] MakeSettleBuckets()
@@ -368,6 +369,16 @@ public sealed partial class CellWorld
 	internal void EnqueuePendingSwap(CellChunk c) => _incomingPendingSwap.Enqueue(c);
 	internal void EnqueueFlashingChunk(CellChunk c) => _incomingFlashingChunks.Enqueue(c);
 	internal void EnqueueHostChanged(CellChunk c) => IncomingHostChanged.Enqueue(c);
+	internal void EnqueueBlockChanged(CellChunk c) => _incomingBlockChanged.Enqueue(c);
+
+	internal void DrainBlockChangedChunks(List<CellChunk> destination)
+	{
+		while (_incomingBlockChanged.TryDequeue(out CellChunk chunk)) {
+			chunk.ClearBlockChangedQueued();
+			if (!chunk.ChunkRemoved)
+				destination.Add(chunk);
+		}
+	}
 
 	private void RebuildChunkGrid()
 	{
@@ -1370,15 +1381,30 @@ public sealed partial class CellWorld
 	/// </summary>
 	public void RefreshAllSolids()
 	{
+		Span<ulong> prevSolid = stackalloc ulong[CellChunk.Size];
 		foreach (CellChunk c in new List<CellChunk>(_chunks.Values)) {
 			bool compact = c.IsCompacted;
+			c.Solid.CopyTo(prevSolid);
 			Array.Clear(c.Solid);
 			c.ClearSolidMat();
 			Solids?.FillSolids(c);
-			Evict(c);
+			bool solidsChanged = false;
+			for (int row = 0; row < CellChunk.Size; row++) {
+				if (prevSolid[row] != c.Solid[row]) {
+					solidsChanged = true;
+					break;
+				}
+			}
+			bool evicted = Evict(c);
 			c.SolidVersion++;
 			c.InvalidatePools();
+			if ((solidsChanged || evicted) && c.Population > 0)
+				c.NextFull = true;
 			c.WakeAll();
+			if (solidsChanged && prevSolid[0] != c.Solid[0] && GetChunk(c.CX, c.CY - 1) is { Population: > 0 } above) {
+				above.NextFull = true;
+				above.WakeAll();
+			}
 			if (compact) c.CompactCells();
 		}
 	}
@@ -1386,8 +1412,10 @@ public sealed partial class CellWorld
 	/// <summary>Re-reads external solids. An in-place phase change refreshes collision without waking the whole chunk.</summary>
 	public void RefreshSolids(int x0, int y0, int x1, int y1, bool wake = true)
 	{
-		for (int cy = y0 >> CellChunk.Bits; cy <= y1 >> CellChunk.Bits; cy++) {
-			for (int cx = x0 >> CellChunk.Bits; cx <= x1 >> CellChunk.Bits; cx++) {
+		int cx0 = x0 >> CellChunk.Bits, cx1 = x1 >> CellChunk.Bits;
+		int cy0 = y0 >> CellChunk.Bits, cy1 = y1 >> CellChunk.Bits;
+		for (int cy = cy0; cy <= cy1; cy++) {
+			for (int cx = cx0; cx <= cx1; cx++) {
 				CellChunk c = GetChunk(cx, cy);
 				if (c == null)
 					continue;
@@ -1397,8 +1425,27 @@ public sealed partial class CellWorld
 				Evict(c);
 				c.SolidVersion++;
 				c.InvalidatePools();
-				if (wake)
+				if (wake) {
+					if (c.Population > 0)
+						c.NextFull = true;
 					c.WakeAll();
+				}
+			}
+		}
+		if (!wake)
+			return;
+		// Wake populated border-adjacent chunks (1-cell margin) so sleeping powder directly above or beside a changed
+		// tile on a chunk edge wakes immediately even when the caller refreshed only the tile's own bounds.
+		int wcx0 = (x0 - 1) >> CellChunk.Bits, wcx1 = (x1 + 1) >> CellChunk.Bits;
+		int wcy0 = (y0 - 1) >> CellChunk.Bits, wcy1 = (y1 + 1) >> CellChunk.Bits;
+		for (int cy = wcy0; cy <= wcy1; cy++) {
+			for (int cx = wcx0; cx <= wcx1; cx++) {
+				if (cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1)
+					continue;
+				if (GetChunk(cx, cy) is { Population: > 0 } nb) {
+					nb.NextFull = true;
+					nb.WakeAll();
+				}
 			}
 		}
 	}
@@ -1675,15 +1722,18 @@ public sealed partial class CellWorld
 		finally { _noEvict = false; }
 	}
 
-	private void Evict(CellChunk c)
+	private bool Evict(CellChunk c)
 	{
 		if (c.Population <= 0 || _noEvict)
-			return;
+			return false;
+		bool movedAny = false;
 		if (DropInWalls) {
 			for (int i = 0; i < CellChunk.Area; i++)
-				if (c.Mat[i] != 0 && c.IsSolidAt(i & CellChunk.Mask, i >> CellChunk.Bits))
+				if (c.Mat[i] != 0 && c.IsSolidAt(i & CellChunk.Mask, i >> CellChunk.Bits)) {
 					ClearCell(c, i);
-			return;
+					movedAny = true;
+				}
+			return movedAny;
 		}
 		for (int ly = 0; ly < CellChunk.Size; ly++) {
 			if (c.Solid[ly] == 0)
@@ -1693,39 +1743,68 @@ public sealed partial class CellWorld
 				ushort m = c.Mat[i];
 				if (m == 0 || !c.IsSolidAt(lx, ly))
 					continue;
+				movedAny = true;
 				int x = (c.CX << CellChunk.Bits) + lx, y = (c.CY << CellChunk.Bits) + ly;
-				if (Rules?.LiquidKind[m] > 0 || c.HasNaturalBoxHeat(i) || c.GroundSprite(i) != null) {
+				if (Rules?.LiquidKind[m] > 0 || c.HasNaturalBoxHeat(i) || c.HasTerminalBoxHeat(i) ||
+					c.ChargeAt(i) != null || c.GroundSprite(i) != null) {
 					Displace(x, y);
 					continue;
 				}
 				using var origin = CellOrigin.Enter(c.Flags[i]);
 				using var cast = CellCastOrigin.EnterCell(c.CastAt(i));
-				bool barrel = c.BarrelGeneration(i) != 0;
-				c.SetBarrelWater(i,false);
-				c.Mat[i] = 0;
-				c.SetVerticalSpeedBits(i, 0);
-				c.Population--;
-				if (barrel) {
-					Drop(x,y,m,false,barrelWater:true);
+				if (!LiftForDisplacement(c, lx, ly, i, x, y, out LiftedCell lifted))
+					continue;
+				if (lifted.BarrelWater) {
+					Drop(x, y, lifted.Mat, false, barrelWater: true);
 					continue;
 				}
-				if (!PlaceNear(x, y, m))
-					Particles.Add(x + 0.5f, y - 16.5f, 0, -0.5f, m); // deep inside: try from above
+				if (!PlaceNear(in lifted))
+					Particles.Add(x + 0.5f, y - 16.5f, 0, -0.5f, lifted.Mat); // deep inside: try from above
 			}
 		}
+		return movedAny;
 	}
 
-	private bool PlaceNear(int x, int y, ushort m)
+	private bool PlaceNear(in LiftedCell lifted)
 	{
+		int x = lifted.X, y = lifted.Y;
 		for (int up = 1; up <= 24; up++)
-			if (InBounds(x, y - up) && !IsExternalSolid(x, y - up) && Get(x, y - up) == 0)
-				return Set(x, y - up, m, false, false);
+			if (TryPlaceEvicted(x, y - up, in lifted))
+				return true;
 		for (int r = 1; r <= 8; r++)
 			for (int dy = -r; dy <= r; dy++)
 				for (int dx = -r; dx <= r; dx++)
-					if ((Math.Abs(dx) == r || Math.Abs(dy) == r) && InBounds(x + dx, y + dy) && !IsExternalSolid(x + dx, y + dy) && Get(x + dx, y + dy) == 0)
-						return Set(x + dx, y + dy, m, false, false);
+					if ((Math.Abs(dx) == r || Math.Abs(dy) == r) && TryPlaceEvicted(x + dx, y + dy, in lifted))
+						return true;
 		return false;
+	}
+
+	private bool TryPlaceEvicted(int tx, int ty, in LiftedCell lifted)
+	{
+		if (!InBounds(tx, ty) || IsExternalSolid(tx, ty) || Get(tx, ty) != 0)
+			return false;
+		if (!Set(tx, ty, lifted.Mat, overwriteSolids: false, marks: false, wake: true, inPlace: false, allowTextureHoles: true))
+			return false;
+		if (GetChunk(tx >> CellChunk.Bits, ty >> CellChunk.Bits) is { } dst) {
+			int di = (ty & CellChunk.Mask) << CellChunk.Bits | (tx & CellChunk.Mask);
+			const byte preservedFlags = CellChunk.Loose | CellChunk.Burning | CellChunk.Spent | CellChunk.EnemyMatter | CellChunk.PerkPowder;
+			dst.Flags[di] = (byte)(lifted.Flags & preservedFlags);
+			dst.Origin[di] = lifted.Origin;
+			dst.Born[di] = lifted.Born;
+			dst.Life[di] = lifted.Life;
+			dst.Heat[di] = lifted.Heat;
+			dst.Rest[di] = 0;
+			dst.Fall[di] = 0;
+			dst.Vx[di] = 0;
+			dst.SetVerticalSpeedBits(di, 0);
+			dst.SetDamage(di, lifted.Damage);
+			dst.SetMade(di, lifted.Made);
+			dst.SetFragment(di, lifted.Fragment);
+			dst.SetStain(di, lifted.Stain);
+			dst.RenderDirty = true;
+			dst.ProjectionDirty = true;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -2048,7 +2127,10 @@ public sealed partial class CellWorld
 		c.Population--;
 		c.RenderDirty = true;
 		c.ProjectionDirty = true;
-		c.InvalidatePool(CellChunk.BlockOf(i & CellChunk.Mask, i >> CellChunk.Bits));
+		int lx = i & CellChunk.Mask, ly = i >> CellChunk.Bits;
+		if (c.CastWorld is { } cw)
+			c.MarkBlock(lx, ly, (int)cw.Frame, track: false);
+		c.InvalidatePool(CellChunk.BlockOf(lx, ly));
 		c.NotifyCast(i);
 	}
 	public const int PoolFrameWork = 8000, PoolFullMemory = 65536;
@@ -2190,7 +2272,9 @@ public sealed partial class CellWorld
 		c.SetFragment(i, default);
 		c.SetStain(i, 0);
 		c.Population--;
+		c.RenderDirty = true;
 		c.ProjectionDirty = true;
+		c.MarkBlock(lx, ly, (int)Frame, Liquids != null);
 		c.InvalidatePool(CellChunk.BlockOf(lx, ly));
 		if (CastDirectPageWrite != null && CellCastOrigin.DirectWrite.HasValue) c.NotifyCast(i);
 		return true;
@@ -2554,6 +2638,7 @@ public sealed partial class CellWorld
 			c.RehomeMinX = c.RehomeMaxX = lx;
 			c.RehomeMinY = c.RehomeMaxY = ly;
 			c.ProjectionDirty = c.RenderDirty = true;
+			c.NotifyBlockChanged();
 			_rehomeForcedChunks.Add(c);
 		}
 		else {

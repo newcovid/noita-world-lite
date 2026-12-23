@@ -20,7 +20,7 @@ Noita World Lite is a tModLoader mod that brings Noita wands, spells, reactive p
 - Vanilla water, lava, honey, shimmer, and all Noita pixel liquids share pixel fluid flow across slopes, half-blocks, and natural tile openings with player/rigid-body contact, splashes, shimmer tinting, and grappling-hook anchoring onto Noita solids and rigid bodies. Spell terrain cuts and chemistry protect blocks in front of player-placed background walls, platforms, ropes, and torches by default; enemy terrain destruction defaults to off.
 - Multiplayer runs authoritatively on the server for damage, terrain, wands, matter, and drops while providing responsive local projectile and supported terrain-cut previews for the caster.
 
-Current version: **0.7.1** (multiplayer protocol `256`).
+Current version: **0.7.1** (multiplayer protocol `257`).
 
 ## Installation, Runtime Data & Saves
 

@@ -19,7 +19,7 @@ public static class BodyCharacterDamage
 		bool DamagesPlayer = false, int Source = 0, int ExcludedEntity = 0, int ExcludeUntil = 0,
 		int LastTelekinesisFrame = int.MinValue, int TelekinesisCaster = 0, bool DirectThrow = false,
 		int SpellCaster = 0);
-	public readonly record struct Hit(float Damage, Vector2 Velocity, int Source, int TelekinesisCaster, bool DirectThrow = false);
+	public readonly record struct Hit(float Damage, Vector2 Velocity, int Source, int TelekinesisCaster, bool DirectThrow = false, int SpellCaster = 0);
 	public readonly record struct BossPhysicsState(bool HasHit, int LastHitFrame, int ConsecutiveHits);
 
 	/// <summary>Tracks shared invincibility frames and adaptive dynamic damage reduction per logical Boss group.</summary>
@@ -116,10 +116,12 @@ public static class BodyCharacterDamage
 		if (body.TelekinesisCaster != 0 && unchecked(frame - 180) < body.LastTelekinesisFrame) {
 			damage.Set("mPhysicsDamageTelekinesisCasterEntity", body.TelekinesisCaster);
 			damage.Set("litePhysicsDamageDirectThrow", body.DirectThrow);
+			damage.Set("mPhysicsDamageSpellCasterEntity", 0);
 		}
 		else if (body.SpellCaster != 0) {
 			damage.Set("mPhysicsDamageTelekinesisCasterEntity", 0);
 			damage.Set("litePhysicsDamageDirectThrow", false);
+			damage.Set("mPhysicsDamageSpellCasterEntity", body.SpellCaster);
 		}
 	}
 	public static void ClearPending(NoitaComponent damage)
@@ -128,6 +130,7 @@ public static class BodyCharacterDamage
 		damage.Set("mPhysicsDamageEntity", 0);
 		damage.Set("mPhysicsDamageTelekinesisCasterEntity", 0);
 		damage.Set("litePhysicsDamageDirectThrow", false);
+		damage.Set("mPhysicsDamageSpellCasterEntity", 0);
 	}
 	public static Hit? Take(NoitaComponent damage, double hp)
 	{
@@ -135,7 +138,8 @@ public static class BodyCharacterDamage
 		float amount = damage.F("mPhysicsDamageThisFrame") * .1f;
 		if (!(amount > 0) || unchecked(frame - damage.I("mPhysicsDamageLastFrame")) <= 20 && hp > amount) return null;
 		Vec2 velocity = damage.V("mPhysicsDamageVecThisFrame");
-		var hit = new Hit(amount, new(velocity.X, velocity.Y), damage.I("mPhysicsDamageEntity"), damage.I("mPhysicsDamageTelekinesisCasterEntity"), damage.B("litePhysicsDamageDirectThrow"));
+		var hit = new Hit(amount, new(velocity.X, velocity.Y), damage.I("mPhysicsDamageEntity"), damage.I("mPhysicsDamageTelekinesisCasterEntity"),
+			damage.B("litePhysicsDamageDirectThrow"), damage.I("mPhysicsDamageSpellCasterEntity"));
 		damage.Set("mPhysicsDamageLastFrame", frame);
 		ClearPending(damage);
 		return hit;

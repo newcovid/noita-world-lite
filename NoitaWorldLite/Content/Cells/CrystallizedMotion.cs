@@ -29,6 +29,7 @@ internal static class CrystallizedMotion
 	}
 	internal static bool Frame(int x, int y, int type, ref bool noBreak)
 	{
+		if (MatterSystem.ReplacingTile) return true;
 		bool placing = _placing.Material != 0 && _placing.X == x && _placing.Y == y;
 		ushort material = placing ? _placing.Material : CrystallizedAppearance.MaterialOf(x, y, (ushort)type);
 		if (material == 0 || !Main.tile[x, y].HasTile) return true;

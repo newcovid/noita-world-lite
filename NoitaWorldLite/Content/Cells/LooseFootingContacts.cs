@@ -282,6 +282,22 @@ public sealed class LooseFootingProjectiles : ModSystem
 {
 	private readonly record struct Scope(Projectile Projectile, CellWorld World, Func<int, int, CellWorld> ViewAt);
 	[ThreadStatic] private static Scope? t_active;
+	[ThreadStatic] private static bool t_fallingBlockLanding;
+	internal static bool FallingBlockLanding => t_fallingBlockLanding;
+
+	internal readonly struct FallingLandingPause : IDisposable
+	{
+		private readonly bool _previous;
+		internal FallingLandingPause(bool previous) => _previous = previous;
+		public void Dispose() => t_fallingBlockLanding = _previous;
+	}
+
+	internal static FallingLandingPause PauseFallingLanding()
+	{
+		bool previous = t_fallingBlockLanding;
+		t_fallingBlockLanding = false;
+		return new FallingLandingPause(previous);
+	}
 
 	public override void Load()
 	{
@@ -299,17 +315,21 @@ public sealed class LooseFootingProjectiles : ModSystem
 
 	private static void SuspendDuringKill(On_Projectile.orig_Kill orig, Projectile projectile)
 	{
-		if (!t_active.HasValue) {
+		bool fallingLanding = TerrariaMatterCouplingProjectile.IsFallingBlockProjectile(projectile);
+		if (!t_active.HasValue && !fallingLanding && !t_fallingBlockLanding) {
 			orig(projectile);
 			return;
 		}
 		Scope? previous = t_active;
+		bool previousLanding = t_fallingBlockLanding;
 		t_active = null;
+		t_fallingBlockLanding = fallingLanding;
 		try {
 			orig(projectile);
 		}
 		finally {
 			t_active = previous;
+			t_fallingBlockLanding = previousLanding;
 		}
 	}
 
@@ -317,14 +337,15 @@ public sealed class LooseFootingProjectiles : ModSystem
 		projectile.active && projectile.tileCollide &&
 		projectile.aiStyle != ProjAIStyleID.Hook &&
 		projectile.aiStyle != ProjAIStyleID.Kite &&
-		projectile.aiStyle != ProjAIStyleID.FallingTile &&
 		!ProjectileID.Sets.IsAWhip[projectile.type];
 
 	private static void HandleProjectileMovement(On_Projectile.orig_HandleMovement orig, Projectile projectile,
 		Vector2 wetVelocity, out int overrideWidth, out int overrideHeight)
 	{
 		Scope? previous = t_active;
-		if (Main.gameMenu || !ShouldCollideWithMatter(projectile) || LooseFootingContacts.World is not { } world) {
+		bool fallingBlock = TerrariaMatterCouplingProjectile.IsFallingBlockProjectile(projectile);
+		CellWorld world = LooseFootingContacts.World;
+		if (Main.gameMenu || !ShouldCollideWithMatter(projectile) || (world == null && !fallingBlock)) {
 			if (!previous.HasValue) {
 				orig(projectile, wetVelocity, out overrideWidth, out overrideHeight);
 				return;
@@ -351,6 +372,15 @@ public sealed class LooseFootingProjectiles : ModSystem
 		}
 	}
 
+	private static bool IsPixelShapedTopSlope(int tx, int ty)
+	{
+		if (!WorldGen.InWorld(tx, ty))
+			return false;
+		Tile t = Main.tile[tx, ty];
+		return t.HasUnactuatedTile && Main.tileSolid[t.TileType] && !Main.tileSolidTop[t.TileType] &&
+			t.TopSlope && GroundBites.IsPixelShaped(tx, ty);
+	}
+
 	private static Vector2 CollideProjectileWithMatter(On_Collision.orig_TileCollision orig,
 		Vector2 position, Vector2 velocity, int width, int height, bool fallThrough, bool fall2, int gravDir)
 	{
@@ -363,7 +393,14 @@ public sealed class LooseFootingProjectiles : ModSystem
 		if (MathF.Abs((position.X + width * 0.5f) - p.Center.X) > maxDx ||
 			MathF.Abs((position.Y + height * 0.5f) - p.Center.Y) > maxDy)
 			return allowed;
-		if (LooseFooting.CollideProjectileBox(scope.World, position.X, position.Y, width, height,
+		// Falling blocks cannot flatten pixel-shaped topSlope tiles via WorldGen.SlopeTile; clamp them flush on the
+		// tile top here so vanilla TileCollision slope skipping never traps them in AI_010's position.Y -= 16f loop.
+		if (TerrariaMatterCouplingProjectile.IsFallingBlockProjectile(p) &&
+			LooseFooting.CollideBoxWithFullTiles(position.X, position.Y, width, height,
+				allowed.X, allowed.Y, IsPixelShapedTopSlope, out float tileVx, out float tileVy)) {
+			allowed = new Vector2(tileVx, tileVy);
+		}
+		if (scope.World != null && LooseFooting.CollideProjectileBox(scope.World, position.X, position.Y, width, height,
 			allowed.X, allowed.Y, out float outVx, out float outVy, scope.ViewAt))
 			return new Vector2(outVx, outVy);
 		return allowed;

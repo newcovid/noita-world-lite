@@ -549,10 +549,10 @@ public sealed class EnergyShieldBehaviour() : NoitaComponent("EnergyShieldCompon
 					continue;
 				int rawDamage = p.damage;
 				float jitter = Main.rand.NextFloat(-.04f, .04f);
-				if (!TerrariaProjectileBridge.TryReflect(p, (Entity.Root as PlayerProxy)?.Player, worldCentre, jitter, shieldTeam))
-					continue;
 				Vector2 exitNoita = centre + radial * radius;
-				TerrariaProjectileBridge.TrySetPosition(p, exitNoita.X, exitNoita.Y);
+				Vector2 exitWorld = NoitaScale.ToWorld(exitNoita.X, exitNoita.Y);
+				if (!TerrariaProjectileBridge.TryReflect(p, (Entity.Root as PlayerProxy)?.Player, worldCentre, jitter, shieldTeam, exitWorld))
+					continue;
 				hostProxy.SyncFromHost(world);
 				foreach (var emitter in Entity.ComponentsOf("ParticleEmitterComponent", includeDisabled: true, tag: "shield_hit").OfType<ParticleEmitterBehaviour>())
 					emitter.EmitCosmeticBurst();

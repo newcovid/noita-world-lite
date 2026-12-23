@@ -413,6 +413,11 @@ public abstract partial class SpellWorld : EntityWorld
 	}
 	public override void CutThroughWorldVertical(float x, float fromY, float toY, int durability, float halfWidth) =>
 		Perks.PerkArtifact.CutVertical(UpdatedEntity, x, fromY, toY, durability, halfWidth);
+	public override void LooseChunk(float x, float y, string imageFile, int maxDurability = int.MaxValue)
+	{
+		if (this is TWorld world)
+			LooseGroundBehaviour.LooseChunk(world, x, y, imageFile, maxDurability, UpdatedEntity);
+	}
 	private protected virtual bool HasWaitingComponents => false;
 	private protected virtual bool WaitingForComponent(NoitaEntity entity) => false;
 	private protected virtual void BeforeActivation(NoitaEntity entity) { }

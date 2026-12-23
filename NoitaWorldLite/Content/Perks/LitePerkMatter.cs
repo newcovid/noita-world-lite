@@ -25,6 +25,7 @@ public sealed partial class LitePerkMatter : ModPlayer
 	private const string GrowRats = "VOMIT_RATS";
 	private const int MaxPowderCells = 32, MaxPowderMinions = 8, MaxPendingPowders = 2048;
 	private const int PowderLife = 180;
+	private static readonly int[] ExtinguishPlayerBuffs = [BuffID.OnFire, BuffID.OnFire3];
 	private NoitaEntity _fungalAura;
 	private readonly List<(NpcProxy Proxy, string Id)> _minions = new();
 
@@ -189,7 +190,7 @@ public sealed partial class LitePerkMatter : ModPlayer
 			if (!p.dead && Explosion.Overlaps(p.Hitbox, center, worldRadius) &&
 				(p.onFire || NativeStatuses.Has(tw.PlayerEntity(p), "ON_FIRE"))) {
 				NativeStatuses.PutOut(tw.PlayerEntity(p));
-				p.ClearBuff(BuffID.OnFire);
+				TerrariaPowderAndInstrumentBridge.ClearPlayerBuffs(p, ExtinguishPlayerBuffs);
 			}
 		foreach (NPC npc in Main.ActiveNPCs)
 			if (Explosion.Overlaps(npc.Hitbox, center, worldRadius) &&

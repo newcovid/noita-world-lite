@@ -361,14 +361,23 @@ public sealed partial class CellChunk
 	// Workers mark wet blocks above gas. The host consumes these after all workers finish.
 	internal readonly long[] GasContactMask = new long[(TileCount + 63) / 64];
 	private int _hostChanges;
+	private int _blockChangedQueued;
 	internal bool HasHostChanges => Volatile.Read(ref _hostChanges) != 0;
 	// Clear before visiting the words: exchange itself may make new changes, including in a word already visited.
 	internal void BeginHostExchange() => Volatile.Write(ref _hostChanges, 0);
+	internal void ClearBlockChangedQueued() => Volatile.Write(ref _blockChangedQueued, 0);
+
+	internal void NotifyBlockChanged()
+	{
+		if (CastWorld is { DisplayOnly: false } world && Interlocked.Exchange(ref _blockChangedQueued, 1) == 0)
+			world.EnqueueBlockChanged(this);
+	}
 
 	internal void MarkBlock(int lx, int ly, int frame, bool track)
 	{
 		int b = BlockOf(lx, ly);
 		BlockChanged[b] = frame;
+		NotifyBlockChanged();
 		if (track)
 			RequestHostExchange(b);
 	}
@@ -576,6 +585,7 @@ public sealed partial class CellChunk
 	internal CellChunk(int cx, int cy, PoolClock poolClock, bool deferCells = false)
 	{
 		if (!deferCells) AllocateCells();
+		Array.Fill(BlockChanged, -1);
 		_poolClock = poolClock;
 		CX = cx;
 		CY = cy;

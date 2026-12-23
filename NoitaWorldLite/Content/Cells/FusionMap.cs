@@ -120,10 +120,17 @@ public static class FusionMap
 	public static FusionSpec Spec()
 	{
 		var spec = new FusionSpec();
-		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Obsidian, CellKind.Solid, 10, 0xFF3C2846));
-		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(CrispyHoney, CellKind.Solid, 8, 0xFF2D7BD9));
-		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(HoneyBlock, CellKind.Solid, 8, 0xFF30A0E8));
-		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Aether, CellKind.Solid, 8, 0xFFF0C8E6));
+		// Fusion solids mirror static corrodible rock/earth without [alchemy]/[chaotic_transmutation], preventing
+		// transmutation/fungal minting while letting acid, tag converters and explosions treat them like real ground.
+		string[] fusionSolidTags = { "[static]", "[solid]", "[earth]", "[corrodible]" };
+		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Obsidian, CellKind.Solid, 10, 0xFF3C2846,
+			Durability: 10, Hp: 100000, Tags: fusionSolidTags, PickPower: LooseDig.HardPick));
+		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(CrispyHoney, CellKind.Solid, 8, 0xFF2D7BD9,
+			Durability: 10, Hp: 2000, Tags: fusionSolidTags));
+		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(HoneyBlock, CellKind.Solid, 8, 0xFF30A0E8,
+			Durability: 10, Hp: 2000, Tags: fusionSolidTags));
+		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Aether, CellKind.Solid, 8, 0xFFF0C8E6,
+			Durability: 10, Hp: 2000, Tags: fusionSolidTags));
 		// Terraria's honey flows as Noita's; not among the materials transmutation and alchemy pick from
 		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Honey, CellKind.Powder, 10, 0xFF5ABDE8, Parent: "honey",
 			DropTags: new[] { "[chaotic_transmutation]", "[alchemy]" }));

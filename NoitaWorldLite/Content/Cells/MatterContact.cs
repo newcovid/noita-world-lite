@@ -32,6 +32,7 @@ namespace NoitaWorld.Content.Cells;
 /// </summary>
 public sealed class MatterContact : ModSystem
 {
+	private static readonly int[] BurningPlayerBuffs = [BuffID.OnFire, BuffID.OnFire3];
 	private static float[] _damage = Array.Empty<float>();
 	private static float[] _radioactiveWardDamage = Array.Empty<float>();
 	private static ushort _lava, _water;
@@ -370,8 +371,7 @@ public sealed class MatterContact : ModSystem
 		if (water) {
 			// both burns: matter that burns sets OnFire3 (ON_FIRE), Terraria's own fire OnFire
 			if (p != null) {
-				p.ClearBuff(BuffID.OnFire);
-				p.ClearBuff(BuffID.OnFire3);
+				TerrariaPowderAndInstrumentBridge.ClearPlayerBuffs(p, BurningPlayerBuffs);
 			}
 			else {
 				foreach (int burn in new[] { BuffID.OnFire, BuffID.OnFire3 })

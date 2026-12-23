@@ -986,6 +986,28 @@ internal static partial class BodyCells
 		velocity = default; width = height = 0; return false;
 	}
 
+	internal delegate void BossHitboxPixelVisitor<TState>(ref TState state, int x, int y, System.Numerics.Vector2 velocity, int width, int height);
+
+	/// <summary>Allocation-free state-passing visit over solid character-contact pixels overlapping a hitbox in Noita pixel coordinates.</summary>
+	internal static void VisitBossHitboxPixels<TState>(Body body, int minX, int minY, int maxX, int maxY,
+		ref TState state, BossHitboxPixelVisitor<TState> onPixel)
+	{
+		if (MatterSystem.Rules is not { } rules || !Bodies.TryGetValue(body, out Placed placed) || placed.Pixels.Count == 0)
+			return;
+		System.Numerics.Vector2 center = PhysicsWorld.ToPixels(body.GetWorldCenterPrecise());
+		float radius = MathF.Max(placed.Width, placed.Height);
+		if (center.X + radius < minX || center.X - radius > maxX || center.Y + radius < minY || center.Y - radius > maxY)
+			return;
+		float scale = PhysicsWorld.PxPerMeter / BodyCellRule.PxPerUnit;
+		foreach (var (key, pixel) in placed.Pixels) {
+			int px = (int)(key >> 32), py = (int)key;
+			if (px < minX || px > maxX || py < minY || py > maxY) continue;
+			if (BodyPlatform.Type(rules.Defs[pixel.Material]) != 1) continue;
+			System.Numerics.Vector2 velocity = body.GetLinearVelocityFromWorldPointPrecise(body.GetWorldPointPrecise(pixel.Local)) * scale;
+			onPixel(ref state, px, py, velocity, placed.Width, placed.Height);
+		}
+	}
+
 	/// <summary>The pose whose pixels are currently recorded in the grid, before the next physics move.</summary>
 	internal static bool Placement(Body body, out System.Numerics.Vector2 position, out float angle)
 	{
