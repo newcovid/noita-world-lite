@@ -17,7 +17,7 @@ Brings Noita's wands, 422 spells, reactive pixel matter & liquid chemistry, 100 
 
 [h2]Mod Compatibility[/h2]
 [list]
-[*][b]Adapted Mods:[/b] [b]Magic Storage (>= 0.7.0.11)[/b] (per-charge spell stacking, wand/flask persistence, Pinyin search), [b]Boss Checklist[/b] (19 bosses with local portraits & defeat sync), [b]DPSExtreme[/b] (singleplayer & multiplayer spell/status/companion damage breakdowns), [b]Lights And Shadows (>= 1.5)[/b] (< 1.5 may black-screen), [b]High FPS Support[/b] (pixel terrain cuts & slope visuals), plus Calamity HUD avoidance, Fancy Lighting, ImproveGame, Loot Beams, HP Awareness, and Recipe Browser Pinyin search.
+[*][b]Adapted Mods:[/b] [b]Magic Storage[/b] (per-charge spell stacking, wand/flask persistence, Pinyin search), [b]Boss Checklist[/b] (19 bosses with local portraits & defeat sync), [b]DPSExtreme[/b] (singleplayer & multiplayer spell/status/companion damage breakdowns), [b]Lights And Shadows (>= 1.5)[/b] (< 1.5 may black-screen), [b]High FPS Support[/b] (pixel terrain cuts & slope visuals), plus Calamity HUD avoidance, Fancy Lighting, ImproveGame (Starburst/Magick Wand), Loot Beams, HP Awareness, and Recipe Browser Pinyin search.
 [*][b]Protection & Modded Tiles:[/b] Modded solid blocks auto-classify into matching Noita materials (pickaxe power > 65 becomes acid-resistant hard rock) and can be overridden in World Rules ("Tile material overrides"). Blocks in front of player-placed walls, platforms, ropes, and torches are protected by default; enemy terrain destruction defaults to off. Third-party custom liquids do not join vanilla 4-liquid pixel physics; large modpacks are not exhaustively tested.
 [/list]
 
