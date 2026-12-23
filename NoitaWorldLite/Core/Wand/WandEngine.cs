@@ -4,6 +4,7 @@ using System.Globalization;
 using MoonSharp.Interpreter;
 using NoitaWorld.Core.Data;
 using NoitaWorld.Core.Entities;
+using NoitaWorld.Core.Lite;
 using NoitaWorld.Core.Lua;
 using NoitaWorld.Core.Multiplayer;
 
@@ -197,14 +198,31 @@ public sealed partial class WandEngine
 
 	private void InstallMoneyMagicPaymentCheck()
 	{
-		// The installed no-payment case draws the next card without changing the shot. Keep that draw in this evaluation.
+		// Keep the installed MONEY_MAGIC deduction, sparks, and draw behavior intact while applying the
+		// Terraria-calibrated gold-to-damage conversion rate from GoldEconomy.MoneyMagicDamageAdd (1/25 of native).
 		var install = Lua.DoString("""
-			return function(can_pay)
+			return function(can_pay, damage_add)
 				for _, action in ipairs(actions) do
 					if action.id == 'MONEY_MAGIC' then
-						local native = action.action
-						action.action = function(...)
-							if can_pay() then return native(...) end
+						action.action = function()
+							if can_pay() then
+								local entity_id = GetUpdatedEntityID()
+								local dcomp = EntityGetFirstComponent(entity_id, "WalletComponent")
+								if dcomp ~= nil then
+									local money = ComponentGetValue2(dcomp, "money")
+									local moneyspent = ComponentGetValue2(dcomp, "money_spent")
+									local damage = math.min(math.floor(money * 0.05), 24000)
+									if damage > 1 and money >= 10 then
+										damage = math.max(damage, 10)
+										c.extra_entities = c.extra_entities .. "data/entities/particles/gold_sparks.xml,"
+										money = money - damage
+										moneyspent = moneyspent + damage
+										ComponentSetValue2(dcomp, "money", money)
+										ComponentSetValue2(dcomp, "money_spent", moneyspent)
+										c.damage_projectile_add = c.damage_projectile_add + damage_add(damage)
+									end
+								end
+							end
 							return draw_actions(1, true)
 						end
 						return
@@ -212,13 +230,15 @@ public sealed partial class WandEngine
 				end
 			end
 			""", "money_magic_payment");
-		Lua.Script.Call(install, DynValue.NewCallback((_, _) => {
-			_castImpure = true;
-			// A sampled WalletComponent carries no proof that the server prepaid this cast.
-			if (_predictionWorld != null)
-				throw new InvalidOperationException("Money Magic awaits the server wallet decision");
-			return _canPayMoneyMagic?.Invoke(World.UpdatedEntity) == false ? DynValue.False : DynValue.True;
-		}));
+		Lua.Script.Call(install,
+			DynValue.NewCallback((_, _) => {
+				_castImpure = true;
+				// A sampled WalletComponent carries no proof that the server prepaid this cast.
+				if (_predictionWorld != null)
+					throw new InvalidOperationException("Money Magic awaits the server wallet decision");
+				return _canPayMoneyMagic?.Invoke(World.UpdatedEntity) == false ? DynValue.False : DynValue.True;
+			}),
+			DynValue.NewCallback((_, args) => DynValue.NewNumber(GoldEconomy.MoneyMagicDamageAdd((long)args[0].Number))));
 	}
 
 	private void RegisterGunCallbacks()

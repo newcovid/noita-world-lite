@@ -9,6 +9,7 @@ public static class GoldEconomy
 {
 	public const long CopperPerGold = 10;
 	public const int GoldPerDustCell = 1;
+	public const double MoneyMagicDamageDivisor = 25.0;
 	public const long Platinum = 1_000_000, Gold = 10_000, Silver = 100;
 	public const int BackpackMainSlots = 50, BackpackCoinSlots = 4, CarriedSlots = BackpackMainSlots + BackpackCoinSlots, PiggyBankSlots = 40;
 	public const int DefaultMaxStack = 9999, WalletWindowCasts = 4, MaxEstimatedWalletCalls = 65536;
@@ -42,6 +43,22 @@ public static class GoldEconomy
 	{
 		long gold = WholeGold(copper), damage = Math.Min(gold / 20, 24000);
 		return damage > 1 && gold >= 10 ? Copper(Math.Max(damage, 10)) : 0;
+	}
+
+	/// <summary>
+	/// Terraria-calibrated Noita <c>damage_projectile_add</c> for a paid <c>MONEY_MAGIC</c> spend of
+	/// <paramref name="spentGold"/> Noita gold: preserves <c>gun_actions.lua</c>'s four-tier spend curve while
+	/// dividing by <see cref="MoneyMagicDamageDivisor"/> (25) so native damage numerals map 1:1 to Terraria base
+	/// damage (24,000-gold spend cap -> +17.4545 Noita / +436.36 Terraria).
+	/// </summary>
+	public static double MoneyMagicDamageAdd(long spentGold)
+	{
+		if (spentGold <= 0) return 0.0;
+		double native = spentGold < 120 ? spentGold / 25.0
+			: spentGold < 300 ? spentGold / 35.0
+			: spentGold < 500 ? spentGold / 45.0
+			: spentGold / 55.0;
+		return native / MoneyMagicDamageDivisor;
 	}
 	public static bool UsesWallet(IEnumerable<string> actions, IEnumerable<IEnumerable<string>> carriedWands) =>
 		WalletActionCount(actions, carriedWands) > 0;
