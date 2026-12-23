@@ -55,6 +55,10 @@ public partial class Body
 
 	internal double m_sleepTime;
 
+	internal int m_toiIteration;
+
+	internal int m_toiCount;
+
 	internal Sweep m_sweep;
 
 	internal double m_torque;
@@ -86,6 +90,25 @@ public partial class Body
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		get;
 		private set; }
+
+	public int LastToiIteration
+	{
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => m_toiIteration;
+	}
+
+	public int LastToiCount
+	{
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => m_toiCount;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void ResetToiIteration()
+	{
+		m_toiIteration = 0;
+		m_toiCount = 0;
+	}
 
 	private Body()
 	{
@@ -606,6 +629,8 @@ public partial class Body
 			m_sweep.a0 = m_sweep.a;
 			m_sweep.c0 = m_sweep.c;
 			m_flags &= ~BodyFlags.Awake;
+			m_toiIteration = 0;
+			m_toiCount = 0;
 			SynchronizeFixtures();
 		}
 		SetAwake(flag: true);

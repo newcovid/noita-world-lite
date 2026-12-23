@@ -386,11 +386,17 @@ public sealed class LooseGroundBehaviour() : NoitaComponent("LooseGroundComponen
 				ScratchTileCuts[tileKey] = ScratchTileCuts.GetValueOrDefault(tileKey) | bit;
 			}
 		}
+		int cutMinX = int.MaxValue, cutMinY = int.MaxValue, cutMaxX = int.MinValue, cutMaxY = int.MinValue;
 		if (cells != null) {
 			for (int i = 0; i < ScratchCellRemovals.Count; i++) {
 				var (cx, cy) = ScratchCellRemovals[i];
-				if (cells.Set(cx, cy, 0))
+				if (cells.Set(cx, cy, 0)) {
 					DetachedPixels++;
+					if (cx < cutMinX) cutMinX = cx;
+					if (cx > cutMaxX) cutMaxX = cx;
+					if (cy < cutMinY) cutMinY = cy;
+					if (cy > cutMaxY) cutMaxY = cy;
+				}
 			}
 		}
 		if (ScratchTileCuts.Count > 0) {
@@ -410,12 +416,19 @@ public sealed class LooseGroundBehaviour() : NoitaComponent("LooseGroundComponen
 				ScratchRemains.Add(bite);
 				ScratchSettleTiles.Add(new Point(at.x, at.y));
 				DetachedPixels += System.Numerics.BitOperations.PopCount(bite.Taken);
+				int bx0 = at.x << WorldScale.TileBits, by0 = at.y << WorldScale.TileBits;
+				if (bx0 < cutMinX) cutMinX = bx0;
+				if (bx0 + WorldScale.TileMask > cutMaxX) cutMaxX = bx0 + WorldScale.TileMask;
+				if (by0 < cutMinY) cutMinY = by0;
+				if (by0 + WorldScale.TileMask > cutMaxY) cutMaxY = by0 + WorldScale.TileMask;
 			}
 			GroundBites.SettleTiles(ScratchSettleTiles);
 			GroundBites.Scatter(ScratchRemains, blasted: false, loosen: true);
 			ScratchRemains.Clear();
 			ScratchSettleTiles.Clear();
 		}
+		if (cutMinX <= cutMaxX && cutMinY <= cutMaxY)
+			PhysicsSystem.World.SyncTerrainArea(cutMinX, cutMinY, cutMaxX, cutMaxY);
 		if (cells != null && ScratchBorderDebris.Count > 0) {
 			for (int i = 0; i < ScratchBorderDebris.Count; i++) {
 				var (bx, by, mat, colour, frag) = ScratchBorderDebris[i];
@@ -448,16 +461,21 @@ public sealed class LooseGroundBehaviour() : NoitaComponent("LooseGroundComponen
 			var entity = w.Register(new NoitaEntity { X = x0 + trimmed.OffsetX, Y = y0 + trimmed.OffsetY });
 			Damage.InheritDpsOwner(entity, source);
 			TerrainProtection.Inherit(entity, source);
-			w.AddComponent(entity, new FallingGround(trimmed.Pixels, islandRgba) {
+			var falling = new FallingGround(trimmed.Pixels, islandRgba) {
 				SourceFile = source?.FilePath ?? "",
 				Material = resolvedMaterial,
 				Origin = originFlags,
 				EnvironmentSource = envSource,
 				InitialType = initialType,
 				DamagesPlayer = true,
+				AutoFreezeStatic = true,
+				SkipClearTerrainOnCreate = true,
 				CellReactions = false,
-			});
+			};
+			w.AddComponent(entity, falling);
 			w.Activate(entity);
+			if (falling.Body != null && resolvedId != 0)
+				BodyCells.PublishImageBirth(falling.Body, falling, trimmed.Pixels, falling.Pivot, resolvedId);
 			spawned++;
 		}
 		if (spawned > 0) {
@@ -610,8 +628,42 @@ public sealed partial class FallingGround : NoitaComponent, IEntityDrawable, IOr
 	internal Guid NaturalRoot { get; init; }
 	internal double? RetainedGravity { get; init; }
 	internal double? RetainedLinearDamping { get; init; }
+	/// <summary>Native LooseGround bridge auto-freeze delay (frames) and max linear speed (m/s, 10 Noita px/s) in physics bridge.</summary>
+	public const int AutoFreezeStaticFrames = 600;
+	public const float AutoFreezeStaticMaxSpeed = 1f;
+	private const int StuckGuardMinAgeFrames = 15;
+	private const int StuckToiLowThreshold = 2;
+	private const int StuckToiHighThreshold = 4;
+	private const int StuckToiScoreLimit = 12;
+	private const float StuckToiMaxSpeedSquared = 0.25f;
+	private const float StuckEjectionMaxSpeedSquared = 4f;
+	private const float StuckEjectionJumpPx = 5f;
+	private const float StuckEjectionAngleRad = 0.25f;
+	private const int StuckJitterMinAgeFrames = 45;
+	private const int StuckJitterMinFrames = 45;
+	private const int StuckJitterMinReversals = 10;
+	private const float StuckJitterMaxSpeedSquared = 1f;
+	private const float StuckJitterRadiusPx = 1.5f;
+	private const float StuckJitterAngleRad = 0.20f;
+	private const float StuckJitterBounceDeltaVel = 0.04f;
+	private const int ManipulatedGraceFrames = 120;
+
 	/// <summary>LooseGround creation's bridge birth mark. New fragments do not inherit it.</summary>
 	public bool DamagesPlayer { get; init; }
+	/// <summary>LooseGround creation's auto-freeze static flag, inherited by split fragments and saves.</summary>
+	public bool AutoFreezeStatic { get; init; }
+	/// <summary>Authoritative world frame when this loose piece (or its parent chunk) was created.</summary>
+	public long CreatedFrame { get; init; } = -1;
+	/// <summary>When terrain in the carved area was already synced incrementally, skip the destructive full-chunk ClearTerrain wipe.</summary>
+	internal bool SkipClearTerrainOnCreate { get; init; }
+	private long _createdFrame;
+	private int _stuckToiStreak;
+	private int _jitterFrames, _jitterReversals;
+	private float _jitterAnchorX, _jitterAnchorY, _jitterAnchorAngle;
+	private bool _hasJitterAnchor;
+	private float _prevCenterX, _prevCenterY, _prevAngle, _prevVx, _prevVy, _prevSpeedSq, _prevAngVel;
+	private float _prevDx, _prevDy, _prevDa;
+	private bool _hasPrevPose, _hasPrevDelta;
 	/// <summary>
 	/// Explicitly supplied durability; -1 uses <see cref="Material"/>.
 	/// </summary>
@@ -662,14 +714,26 @@ public sealed partial class FallingGround : NoitaComponent, IEntityDrawable, IOr
 	private Body _body;
 	private PhysicsWorld _world;
 	internal Body ReleaseBody() { Body body = _body; _body = null; return body; }
-	internal void AdoptBody(Body body) => _body = body;
+	internal void AdoptBody(Body body) { _body = body; ResetPoseTracking(); }
+	internal void ResetPoseTracking()
+	{
+		_hasPrevPose = false;
+		_hasPrevDelta = false;
+		_prevDx = _prevDy = _prevDa = 0f;
+		_stuckToiStreak = 0;
+		_jitterFrames = 0;
+		_jitterReversals = 0;
+		_hasJitterAnchor = false;
+	}
 	public override void OnAdded()
 	{
 		using var origin = Core.Cells.CellOrigin.Enter(Origin);
 		if (EnvironmentSource) TerrainProtection.MarkEnvironment(Entity);
 		TerrainProtection.Inherit(Entity, null);
 		CreatedTick = Main.GameUpdateCount;
-		DespawnAnchorFrame = World?.Frame ?? (long)Main.GameUpdateCount;
+		long frameNow = World?.Frame ?? (long)Main.GameUpdateCount;
+		_createdFrame = CreatedFrame >= 0 ? CreatedFrame : frameNow;
+		DespawnAnchorFrame = frameNow;
 		if (IsCorpse && World is TWorld hostWorld)
 			hostWorld.TrackCorpse(this);
 		_world = PhysicsSystem.World;
@@ -682,7 +746,7 @@ public sealed partial class FallingGround : NoitaComponent, IEntityDrawable, IOr
 		var (friction, restitution) = _world?.Surface(Matter.Id(Material)) ?? (PhysicsWorld.DefaultFriction, PhysicsWorld.DefaultRestitution);
 		_body = _world?.CreateBody(_mask, Pivot.X, Pivot.Y, Entity.X, Entity.Y, Angle, InitialType,
 			density: BodyCellRule.FixtureDensity(BodyRig.DensityOf(Matter.Id(Material))), friction: friction, restitution: restitution,
-			userData: Entity, carries: CarriesCharacters, group: CollisionGroup);
+			userData: Entity, carries: CarriesCharacters, group: CollisionGroup, clearTerrain: !SkipClearTerrainOnCreate);
 		if (_body != null) BodyRig.SetCollisionFilter(_body, Material, null);
 		BodyCells.ObserveMaterial(_body, Matter.Id(Material), RetainedSleepConversion);
 		Entity.Rotation = Angle;
@@ -693,7 +757,26 @@ public sealed partial class FallingGround : NoitaComponent, IEntityDrawable, IOr
 		if (RetainedLinearDamping is { } linearDamping) _body?.SetLinearDampling(linearDamping);
 		_body?.SetSleepingAllowed(SleepingAllowed);
 		_body?.SetAwake(InitiallyAwake);
+		RecordPoseSnapshot();
 		RefreshCharacters();
+	}
+
+	private void RecordPoseSnapshot()
+	{
+		if (_body == null) {
+			ResetPoseTracking();
+			return;
+		}
+		var wc = _body.GetWorldCenter() * PhysicsWorld.PxPerMeter;
+		var vel = _body.GetLinearVelocity();
+		_prevCenterX = wc.X;
+		_prevCenterY = wc.Y;
+		_prevAngle = _body.GetAngle();
+		_prevVx = vel.X;
+		_prevVy = vel.Y;
+		_prevSpeedSq = vel.LengthSquared();
+		_prevAngVel = _body.GetAngularVelocity();
+		_hasPrevPose = true;
 	}
 	/// <summary>
 	/// The piece keeps only these of its pixels (a blast took the others, <see cref="BodyDamage"/>): its body and picture are
@@ -722,10 +805,12 @@ public sealed partial class FallingGround : NoitaComponent, IEntityDrawable, IOr
 		Surface = Surface?.Keep(pixels);
 		_image?.Dispose();
 		_image = new RuntimeImage(w, pixels.GetLength(1), rgba, Surface);
-		if (_body != null)
+		if (_body != null) {
 			_world?.Reshape(_body, new[] { (pixels, Pivot.X, Pivot.Y, CarriesCharacters) }, group: CollisionGroup,
 				material: (BodyCellRule.FixtureDensity(BodyRig.DensityOf(Matter.Id(Material))),
 					_world.Surface(Matter.Id(Material)).friction, _world.Surface(Matter.Id(Material)).restitution));
+			ResetPoseTracking();
+		}
 		RefreshCharacters();
 	}
 	/// <summary>
@@ -779,11 +864,133 @@ public sealed partial class FallingGround : NoitaComponent, IEntityDrawable, IOr
 	}
 	internal void CommitMaterialChanges() { BodyCells.MaterialChanged(_body, Mask, MaterialAt); RefreshCharacters(); }
 
+	internal long EffectiveCreatedFrame => _createdFrame;
+
 	public override void Update()
 	{
 		if (_body == null) return;
 		var p = _body.GetPosition() * PhysicsWorld.PxPerMeter;
-		Entity.X = p.X; Entity.Y = p.Y; Entity.Rotation = _body.GetAngle();
+		float angle = _body.GetAngle();
+		if (AutoFreezeStatic && _body.Type() == BodyType.Dynamic && _world != null && World != null) {
+			if (_body.GetJointList() != null || Perks.LitePerkMovement.IsBodyHeldByAnyPlayer(_body)) {
+				ResetPoseTracking();
+				Entity.X = p.X; Entity.Y = p.Y; Entity.Rotation = angle;
+				return;
+			}
+			long age = World.Frame - _createdFrame;
+			var vel = _body.GetLinearVelocity();
+			float speedSq = vel.LengthSquared();
+			float angVel = _body.GetAngularVelocity();
+			var wc = _body.GetWorldCenter() * PhysicsWorld.PxPerMeter;
+			var credit = Perks.LitePerkMovement.BodyCredit(_body);
+			bool recentlyManipulated = credit.Frame != int.MinValue && unchecked((int)World.Frame - credit.Frame) is >= 0 and < ManipulatedGraceFrames;
+			bool froze = false;
+			float dx = _hasPrevPose ? wc.X - _prevCenterX : 0f;
+			float dy = _hasPrevPose ? wc.Y - _prevCenterY : 0f;
+			float da = _hasPrevPose ? angle - _prevAngle : 0f;
+			if (age > AutoFreezeStaticFrames && speedSq < AutoFreezeStaticMaxSpeed * AutoFreezeStaticMaxSpeed) {
+				_world.SetStatic(_body, true);
+				_body.ResetToiIteration();
+				ResetPoseTracking();
+				froze = true;
+			}
+			else if (!recentlyManipulated && _hasPrevPose && speedSq < StuckEjectionMaxSpeedSquared && _prevSpeedSq < StuckEjectionMaxSpeedSquared) {
+				// Velocity-consistent solver ejection check: catches both SolveTOI and non-TOI Island position-solver
+				// ejections (e.g., Overlapped rock pockets or squeezed pile contacts) when single-frame pose jumps far
+				// exceed what velocity integration could physically produce.
+				float maxSpeedPx = MathF.Sqrt(MathF.Max(speedSq, _prevSpeedSq)) * PhysicsWorld.PxPerMeter;
+				float moveBudget = maxSpeedPx * Core.WorldScale.FixedDeltaSeconds + StuckEjectionJumpPx;
+				float expectedRot = MathF.Max(MathF.Abs(angVel), MathF.Abs(_prevAngVel)) * Core.WorldScale.FixedDeltaSeconds;
+				if (dx * dx + dy * dy > moveBudget * moveBudget || MathF.Abs(da) > expectedRot + StuckEjectionAngleRad) {
+					_body.SetTransform(PhysicsWorld.ToMetersPrecise(Entity.X, Entity.Y), Entity.Rotation);
+					_world.SetStatic(_body, true);
+					_body.ResetToiIteration();
+					ResetPoseTracking();
+					p = new System.Numerics.Vector2(Entity.X, Entity.Y);
+					angle = Entity.Rotation;
+					froze = true;
+				}
+			}
+			if (!froze && !recentlyManipulated && age >= StuckGuardMinAgeFrames) {
+				int toiCount = _body.LastToiCount;
+				if (_body.IsAwake() && toiCount >= StuckToiLowThreshold && speedSq < StuckToiMaxSpeedSquared) {
+					_stuckToiStreak += toiCount >= StuckToiHighThreshold ? 2 : 1;
+					if (_stuckToiStreak >= StuckToiScoreLimit) {
+						_world.SetStatic(_body, true);
+						_body.ResetToiIteration();
+						ResetPoseTracking();
+						froze = true;
+					}
+				}
+				else if (!_body.IsAwake() || toiCount == 0 || speedSq >= StuckToiMaxSpeedSquared) {
+					_stuckToiStreak = 0;
+				}
+			}
+			if (!froze && !recentlyManipulated && age >= StuckJitterMinAgeFrames) {
+				if (!_body.IsAwake() || speedSq >= StuckJitterMaxSpeedSquared) {
+					_jitterFrames = 0;
+					_jitterReversals = 0;
+					_hasJitterAnchor = false;
+				}
+				else if (!_hasJitterAnchor) {
+					_jitterAnchorX = wc.X;
+					_jitterAnchorY = wc.Y;
+					_jitterAnchorAngle = angle;
+					_jitterFrames = 1;
+					_jitterReversals = 0;
+					_hasJitterAnchor = true;
+				}
+				else {
+					float adx = wc.X - _jitterAnchorX, ady = wc.Y - _jitterAnchorY;
+					if (adx * adx + ady * ady > StuckJitterRadiusPx * StuckJitterRadiusPx ||
+						MathF.Abs(angle - _jitterAnchorAngle) > StuckJitterAngleRad) {
+						_jitterAnchorX = wc.X;
+						_jitterAnchorY = wc.Y;
+						_jitterAnchorAngle = angle;
+						_jitterFrames = 1;
+						_jitterReversals = 0;
+					}
+					else {
+						_jitterFrames++;
+						bool poseReversed = _hasPrevDelta && (
+							dx * _prevDx < -1e-6f ||
+							dy * _prevDy < -1e-6f ||
+							da * _prevDa < -1e-6f);
+						bool velReversed = _hasPrevPose && (
+							vel.X * _prevVx < 0f ||
+							vel.Y * _prevVy < 0f ||
+							angVel * _prevAngVel < 0f ||
+							vel.Y < _prevVy - StuckJitterBounceDeltaVel);
+						if (poseReversed || velReversed) {
+							_jitterReversals++;
+						}
+						if (_jitterFrames >= StuckJitterMinFrames && _jitterReversals >= StuckJitterMinReversals) {
+							_world.SetStatic(_body, true);
+							_body.ResetToiIteration();
+							ResetPoseTracking();
+							froze = true;
+						}
+					}
+				}
+			}
+			if (!froze) {
+				if (_hasPrevPose) {
+					_prevDx = dx;
+					_prevDy = dy;
+					_prevDa = da;
+					_hasPrevDelta = true;
+				}
+				_prevCenterX = wc.X;
+				_prevCenterY = wc.Y;
+				_prevAngle = angle;
+				_prevVx = vel.X;
+				_prevVy = vel.Y;
+				_prevSpeedSq = speedSq;
+				_prevAngVel = angVel;
+				_hasPrevPose = true;
+			}
+		}
+		Entity.X = p.X; Entity.Y = p.Y; Entity.Rotation = angle;
 	}
 	/// <summary>Its picture is made at run time: remote clients get the pixels once (<see cref="RuntimeImage"/>) and stand on it.</summary>
 	public void Draw(IDrawTarget target, float intensity)

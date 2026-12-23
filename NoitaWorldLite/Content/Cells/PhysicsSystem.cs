@@ -41,11 +41,30 @@ public sealed class PhysicsSystem : ModSystem
 		Runtime.TWorld.Instance?.PendingGunBodies.Clear();
 		BodyCells.ClearGridTargets();
 		_official = Authority.IsOwner && MatterSystem.World is { } cells ? new PhysicsWorld(cells) : null;
-		if (_official != null && Main.netMode == NetmodeID.Server) {
-			_official.ForceApplied += Multiplayer.CastIslandReplica.FormalForce;
-			_official.AngularApplied += (body, _, torque) => Multiplayer.CastIslandReplica.Mutation(_official, body, torque ? 4u : 5u);
+		if (_official != null) {
+			_official.FreezeStuckBodies = true;
+			_official.CanFreezeStuck = CanFreezeStuckBody;
+			if (Main.netMode == NetmodeID.Server) {
+				_official.ForceApplied += Multiplayer.CastIslandReplica.FormalForce;
+				_official.AngularApplied += (body, _, torque) => Multiplayer.CastIslandReplica.Mutation(_official, body, torque ? 4u : 5u);
+			}
 		}
 		SteppedThisUpdate = false;
+	}
+
+	private static bool CanFreezeStuckBody(Box2D.NetStandard.Dynamics.Bodies.Body body)
+	{
+		if (body == null || body.GetJointList() != null)
+			return false;
+		if (Perks.LitePerkMovement.IsBodyHeldByAnyPlayer(body))
+			return false;
+		if (body.UserData is not Core.Entities.NoitaEntity { Alive: true, Host: null } entity)
+			return false;
+		if (entity is Runtime.PlayerProxy or Runtime.NpcProxy)
+			return false;
+		if (entity.First("ItemComponent", includeDisabled: true) != null)
+			return false;
+		return true;
 	}
 
 	public override void PreUpdateProjectiles()

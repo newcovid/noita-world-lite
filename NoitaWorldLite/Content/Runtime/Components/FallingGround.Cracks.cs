@@ -9,11 +9,9 @@ public sealed partial class FallingGround
 	private int MaterialHpAt(int x, int y) => MaterialAt(x, y) is var material and > 0 && MatterSystem.Rules is { } rules
 		? rules.Hp[material] : 100;
 
-	internal uint ShownColour(int x, int y)
-	{
-		int index = y * _mask.GetLength(0) + x;
-		return Surface?.Encoded(index) == true ? Surface.Colors[index] : _rgba[index];
-	}
+	internal uint ShownColour(int x, int y) => ShownColourAt(y * _mask.GetLength(0) + x);
+
+	internal uint ShownColourAt(int index) => Surface?.Encoded(index) == true ? Surface.Colors[index] : _rgba[index];
 
 	internal bool IsCracked(int x, int y) => _pixelHp != null && _pixelHp[y * _mask.GetLength(0) + x] < MaterialHpAt(x, y);
 

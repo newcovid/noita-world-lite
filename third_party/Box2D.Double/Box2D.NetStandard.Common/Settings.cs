@@ -72,7 +72,7 @@ public class Settings
 
 	public const double LinearSleepTolerance = 0.01f;
 
-	public const double AngularSleepTolerance = 1f / 90f;
+	public const double AngularSleepTolerance = 2.0 * System.Math.PI / 180.0;
 
 	public const bool BlockSolve = true;
 

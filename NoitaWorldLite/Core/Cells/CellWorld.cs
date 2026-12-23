@@ -162,6 +162,13 @@ public sealed partial class CellWorld
 	internal Action<int, int, ushort, bool> RigidVisited { get; set; }
 	internal Action<int, int, RigidCell> RigidChanged { get; set; }
 	internal Action BeforeRigidRead = null;
+	private int _rigidCellsMutated;
+
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	internal void MarkRigidMutated() => Volatile.Write(ref _rigidCellsMutated, 1);
+
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	internal bool ConsumeRigidMutated() => Interlocked.Exchange(ref _rigidCellsMutated, 0) != 0;
 	private bool _rigidIndexed;
 	private readonly List<CellChunk> _rigidIndexedChunks = new();
 	internal bool HasRigidIndex => _rigidIndexed;
@@ -262,6 +269,7 @@ public sealed partial class CellWorld
 			}
 		}
 		else { cell.ConvertTo = material; cell.RemoveRequested = true; }
+		MarkRigidMutated();
 		RigidChanged?.Invoke(x, y, cell);
 		return true;
 	}
@@ -1099,6 +1107,7 @@ public sealed partial class CellWorld
 		if (m == 0 && RigidAt(x, y) is { } rigid) {
 			rigid.Fire.Ignite(heat);
 			rigid.ConvertTo = Rules.OnFireConvertTo[rigid.Material];
+			if (rigid.ConvertTo != 0) MarkRigidMutated();
 			WakeAround(x, y);
 			return true;
 		}
@@ -1139,6 +1148,7 @@ public sealed partial class CellWorld
 		if (m == 0 && RigidAt(x, y) is { } rigid) {
 			if (!rigid.Fire.TryIgnite(Rules.AutoignitionTemperature[rigid.Material], heat, random)) return false;
 			rigid.ConvertTo = Rules.OnFireConvertTo[rigid.Material];
+			if (rigid.ConvertTo != 0) MarkRigidMutated();
 			// The native pass notes a fire event; only the unconditional Ignite path explicitly marks this cell dirty.
 			EmitFire(x, y, 2);
 			return true;

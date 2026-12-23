@@ -45,6 +45,7 @@ public static partial class BodyKeep
 		public ushort[] PixelMaterials;
 		public bool SleepConversion;
 		public bool DamagesPlayer;
+		public bool AutoFreezeStatic;
 		public bool CellReactions = true;
 		public bool IsCorpse;
 		public short CollisionGroup;
@@ -575,7 +576,7 @@ public static partial class BodyKeep
 			EnvironmentSource = g.EnvironmentSource, NaturalRoot = g.NaturalRoot,
 			Gravity = g.RetainedGravity.HasValue ? g.Body?.GetGravityScalePrecise() ?? g.RetainedGravity : null,
 			LinearDamping = g.RetainedLinearDamping.HasValue ? g.Body?.GetLinearDampingPrecise() ?? g.RetainedLinearDamping : null,
-			Hardness = g.Hardness, PixelHardness = g.PixelHardness, PixelHp = g.PixelHp, Key = g.Key, Joints = JointsOf(g), DamagesPlayer = g.DamagesPlayer, IsCorpse = g.IsCorpse, CollisionGroup = g.CollisionGroup,
+			Hardness = g.Hardness, PixelHardness = g.PixelHardness, PixelHp = g.PixelHp, Key = g.Key, Joints = JointsOf(g), DamagesPlayer = g.DamagesPlayer, AutoFreezeStatic = g.AutoFreezeStatic, IsCorpse = g.IsCorpse, CollisionGroup = g.CollisionGroup,
 			FirePixels = g.FirePixels.Copy(g.Mask),
 			CellReactions = g.CellReactions,
 			Surface = g.Surface, NormalFlags = g.NormalFlags, NormalColor = g.NormalColor,
@@ -613,7 +614,7 @@ public static partial class BodyKeep
 		NoitaEntity e = world.Register(new NoitaEntity { X = p.X, Y = p.Y });
 		var g = new FallingGround(p.Mask, p.Rgba, p.Surface, p.Made) {
 			SourceFile = p.Source, Material = p.Material, PixelMaterials = p.PixelMaterials, IsCorpse = p.IsCorpse, Hardness = p.Hardness, PixelHardness = p.PixelHardness, PixelHp = p.PixelHp, FirePixels = p.FirePixels.Copy(p.Mask), Pivot = new Vector2(p.PivotX, p.PivotY), Angle = p.Angle, Velocity = new Vector2(p.Vx, p.Vy),
-			Spin = p.Spin, AngularDamping = p.AngularDamping, Key = p.Key, DamagesPlayer = p.DamagesPlayer, CollisionGroup = p.CollisionGroup,
+			Spin = p.Spin, AngularDamping = p.AngularDamping, Key = p.Key, DamagesPlayer = p.DamagesPlayer, AutoFreezeStatic = p.AutoFreezeStatic, CollisionGroup = p.CollisionGroup,
 			CellReactions = p.CellReactions,
 			NormalFlags = p.NormalFlags, NormalColor = p.NormalColor,
 			InitialType = p.Type, InitiallyAwake = p.Awake, SleepingAllowed = p.Sleep,
@@ -694,6 +695,7 @@ public static partial class BodyKeep
 		if (p.Gravity is { } gravity) tag["gravity"] = gravity;
 		if (p.LinearDamping is { } linearDamping) tag["linearDamping"] = linearDamping;
 		if (p.DamagesPlayer) tag["damagesPlayer"] = true;
+		if (p.AutoFreezeStatic) tag["autoFreezeStatic"] = true;
 		if (p.IsCorpse) tag["corpse"] = true;
 		if (p.Surface != null) tag["normal"] = SaveSurface(p.Surface, p.NormalFlags, p.NormalColor);
 		if (p.Bleeding != null) tag["bleeding"] = p.Bleeding;
@@ -763,7 +765,7 @@ public static partial class BodyKeep
 			CellReactions = t.GetBool("cellReactions"),
 			PixelMaterials = t.ContainsKey("materials") ? LoadMaterials(t.GetCompound("materials"), mask) : null,
 			Surface = surface, NormalFlags = flags, NormalColor = normalColor,
-			Hardness = hard0, PixelHardness = hard, PixelHp = hp, Key = t.ContainsKey("key") ? t.GetInt("key") : 0, DamagesPlayer = t.GetBool("damagesPlayer"), IsCorpse = t.GetBool("corpse"), CollisionGroup = t.GetShort("group"),
+			Hardness = hard0, PixelHardness = hard, PixelHp = hp, Key = t.ContainsKey("key") ? t.GetInt("key") : 0, DamagesPlayer = t.GetBool("damagesPlayer"), AutoFreezeStatic = t.GetBool("autoFreezeStatic"), IsCorpse = t.GetBool("corpse"), CollisionGroup = t.GetShort("group"),
 			Bleeding = t.ContainsKey("bleeding") ? t.GetCompound("bleeding") : null,
 			Joints = t.ContainsKey("joints") ? t.GetList<TagCompound>("joints").Select(j => new PieceJoint {
 				Peer = j.GetInt("peer"), X = j.GetFloat("x"), Y = j.GetFloat("y"), Limit = j.GetFloat("limit"), Weld = j.GetBool("weld"),

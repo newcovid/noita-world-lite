@@ -34,6 +34,7 @@ namespace NoitaWorld.Content.Cells;
 public sealed class GroundBites : ModSystem
 {
 	private static readonly Dictionary<int, ulong> Bites = new();
+	private static readonly Dictionary<int, int> BiteSectorCounts = new();
 	/// <summary>Pixels of partly gone tiles broken so far, by tile kind (type, and material for Noita ground).</summary>
 	private static readonly Dictionary<long, int> Credit = new();
 	[ThreadStatic] private static (int I, int J, bool Native, bool Wake)? _crumble;
@@ -48,6 +49,48 @@ public sealed class GroundBites : ModSystem
 	public const int MaxDebrisCells = 16000;
 
 	private static int Key(int i, int j) => i << 16 | j;
+	private static int SectorKey(int sx, int sy) => sx << 16 | (sy & 0xFFFF);
+
+	private static void AdjustBiteSectors(int i, int j, int delta)
+	{
+		int sx0 = (i - 1) >> 4, sx1 = (i + 1) >> 4;
+		int sy0 = (j - 1) >> 4, sy1 = (j + 1) >> 4;
+		for (int sy = sy0; sy <= sy1; sy++)
+			for (int sx = sx0; sx <= sx1; sx++) {
+				int sk = SectorKey(sx, sy);
+				if (delta > 0) {
+					BiteSectorCounts[sk] = BiteSectorCounts.GetValueOrDefault(sk) + delta;
+				}
+				else if (BiteSectorCounts.TryGetValue(sk, out int count)) {
+					int next = count + delta;
+					if (next <= 0) BiteSectorCounts.Remove(sk);
+					else BiteSectorCounts[sk] = next;
+				}
+			}
+	}
+
+	private static void SetBite(int i, int j, ulong mask)
+	{
+		int key = Key(i, j);
+		if (!Bites.ContainsKey(key))
+			AdjustBiteSectors(i, j, 1);
+		Bites[key] = mask;
+	}
+
+	private static void RemoveBite(int i, int j)
+	{
+		if (Bites.Remove(Key(i, j)))
+			AdjustBiteSectors(i, j, -1);
+	}
+
+	private static void ClearBites()
+	{
+		Bites.Clear();
+		BiteSectorCounts.Clear();
+	}
+
+	internal static bool HasBiteNearSector(int i, int j) =>
+		BiteSectorCounts.Count > 0 && BiteSectorCounts.ContainsKey(SectorKey(i >> 4, j >> 4));
 
 	public static ulong ShapeMask(Tile t) => PixelMasks.Shape(t.IsHalfBlock ? PixelMasks.Half : (int)t.Slope);
 
@@ -86,7 +129,7 @@ public sealed class GroundBites : ModSystem
 			return false;
 		if (!Main.tile[i, j].HasTile || !PixelMasks.IsValidPartialMask(mask)) {
 			// the tile went without KillTile (world generation, another mod's code) or held a corrupt mask: drop it
-			if (Authority.IsOwner) Bites.Remove(key);
+			if (Authority.IsOwner) RemoveBite(i, j);
 			mask = 0;
 			return false;
 		}
@@ -98,7 +141,7 @@ public sealed class GroundBites : ModSystem
 	{
 		if (!Authority.IsOwner) return;
 		if (Bites.Count > 0)
-			Bites.Remove(Key(i, j));
+			RemoveBite(i, j);
 	}
 
 	/// <summary>
@@ -118,7 +161,7 @@ public sealed class GroundBites : ModSystem
 		if (Bites.Count == 0 || !Bites.TryGetValue(key, out ulong m))
 			return;
 		if (!t.HasTile) {
-			Bites.Remove(key);
+			RemoveBite(i, j);
 			return;
 		}
 		if (PixelMasks.IsValidPartialMask(m)) {
@@ -126,7 +169,7 @@ public sealed class GroundBites : ModSystem
 			return;
 		}
 		ushort removedType = t.TileType;
-		Bites.Remove(key);
+		RemoveBite(i, j);
 		CrystallizedAppearance.Forget(i, j);
 		t.ClearTile();
 		t.ClearBlockPaintAndCoating();
@@ -226,7 +269,7 @@ public sealed class GroundBites : ModSystem
 		if (TerrainPrediction.Simulating) return Runtime.CastEvents.Current is { } key && TerrainPrediction.TryCut(key, bite.X, bite.Y, bite.Bit, out _);
 		var tile = bite.Tile;
 		TerrainPrediction.BeforeAuthoritative(bite.X, bite.Y);
-		Bites[Key(bite.X, bite.Y)] = bite.Remainder;
+		SetBite(bite.X, bite.Y, bite.Remainder);
 		tile.IsHalfBlock = bite.Shape == PixelMasks.Half;
 		tile.Slope = tile.IsHalfBlock ? SlopeType.Solid : (SlopeType)bite.Shape;
 		PixelsTaken++;
@@ -264,7 +307,7 @@ public sealed class GroundBites : ModSystem
 	internal static void CommitBarrelBite(BarrelBite prepared)
 	{
 		Tile tile = Main.tile[prepared.X, prepared.Y];
-		Bites[Key(prepared.X, prepared.Y)] = prepared.Remaining;
+		SetBite(prepared.X, prepared.Y, prepared.Remaining);
 		ApplyPartialShape(tile, prepared.Shape);
 		PixelsTaken++;
 	}
@@ -327,7 +370,7 @@ public sealed class GroundBites : ModSystem
 			}
 			bite.Skin = noita || bite.Colours != null ? 0 : CellSkin.Encode(t.TileType, t.TileColor, t.IsTileFullbright);
 			TilesCrumbled++;
-			Bites.Remove(Key(i, j));
+			RemoveBite(i, j);
 			MatterSystem.ForgetMatterSupportedFallingTile(i, j);
 			if (!silent && UseDetailedKill(t.TileType, ref detailedKills)) {
 				var previous = _crumble;
@@ -354,7 +397,7 @@ public sealed class GroundBites : ModSystem
 		if (noita)
 			NoitaTileData.SetPixels(i, j, left);
 		else
-			Bites[Key(i, j)] = left;
+			SetBite(i, j, left);
 		ApplyPartialShape(t, shape);
 		TerrainPrediction.NotePartialCut(i, j, bite.Taken);
 		return bite;
@@ -534,7 +577,7 @@ public sealed class GroundBites : ModSystem
 	/// <summary>Tests: no bites, no credit (each test builds its own ground).</summary>
 	public static void ResetForTests()
 	{
-		Bites.Clear();
+		ClearBites();
 		Credit.Clear();
 	}
 
@@ -542,7 +585,7 @@ public sealed class GroundBites : ModSystem
 
 	public override void ClearWorld()
 	{
-		Bites.Clear();
+		ClearBites();
 		Credit.Clear();
 		PixelsTaken = TilesCrumbled = 0;
 	}
@@ -570,7 +613,7 @@ public sealed class GroundBites : ModSystem
 
 	public override void LoadWorldData(TagCompound tag)
 	{
-		Bites.Clear();
+		ClearBites();
 		Credit.Clear();
 		if (!Authority.IsOwner) return;
 		if (!tag.ContainsKey("bites"))
@@ -595,7 +638,7 @@ public sealed class GroundBites : ModSystem
 				tile.ClearBlockPaintAndCoating();
 				continue;
 			}
-			Bites[key] = mask;
+			SetBite(x, y, mask);
 			ApplyPartialShape(tile, PixelMasks.Fit(mask));
 		}
 		n = br.ReadInt32();
@@ -603,11 +646,11 @@ public sealed class GroundBites : ModSystem
 			Credit[br.ReadInt64()] = br.ReadInt32();
 	}
 
-	internal static void ForgetReplica(int x, int y) => Bites.Remove(Key(x, y));
+	internal static void ForgetReplica(int x, int y) => RemoveBite(x, y);
 
 	internal static void ApplyReplica(ReplicaWorld replica)
 	{
-		Bites.Clear();
+		ClearBites();
 		foreach (var (key, chunk) in replica.Chunks)
 			for (int i = 0; i < CellChunk.TileCount; i++) {
 				if (!chunk.Terrain[i].Bitten || !PixelMasks.IsValidPartialMask(chunk.Terrain[i].Bite)) continue;
@@ -618,7 +661,7 @@ public sealed class GroundBites : ModSystem
 				Tile live = Main.tile[x, y];
 				int shape = live.IsHalfBlock ? 5 : (int)live.Slope;
 				if (live.HasTile && live.TileType == projected.Tile && shape == projected.Shape)
-					Bites[Key(x, y)] = projected.Bite;
+					SetBite(x, y, projected.Bite);
 			}
 	}
 }
@@ -678,7 +721,7 @@ public sealed class GroundBitesTile : GlobalTile
 			TerrainPrediction.Drawn(i, j, mask);
 			if (mask == 0) return false;
 		}
-		else if (GroundBites.Count == 0 || !GroundBites.TryGetBite(i, j, out mask)) {
+		else if (!GroundBites.HasBiteNearSector(i, j) || !GroundBites.TryGetBite(i, j, out mask)) {
 			if (!Seamed(i, j))
 				return true;
 			if (!GroundBites.Bitable(i, j, t, out _))
@@ -736,15 +779,24 @@ public sealed class GroundBitesTile : GlobalTile
 	/// <summary>Is a tile round (i, j) bitten, or does it hold a crumbled block's cells?</summary>
 	private static bool Seamed(int i, int j)
 	{
+		bool hasBiteSector = GroundBites.HasBiteNearSector(i, j);
 		bool predicted = TerrainPrediction.MayTouch(i, j, 1);
-		if (GroundBites.Count == 0 && !predicted && !MatterRenderer.AnySkins)
+		bool anySkins = MatterRenderer.AnySkins;
+		if (!hasBiteSector && !predicted && !anySkins)
 			return false;
-		for (int dy = -1; dy <= 1; dy++)
-			for (int dx = -1; dx <= 1; dx++)
-				if ((dx != 0 || dy != 0) && (GroundBites.Count > 0 && GroundBites.TryGetBite(i + dx, j + dy, out _) ||
-					predicted && TerrainPrediction.TryMask(i + dx, j + dy, out _) || MatterRenderer.SkinNear(i + dx, j + dy)))
-					return true;
-		return false;
+		if (hasBiteSector) {
+			for (int dy = -1; dy <= 1; dy++)
+				for (int dx = -1; dx <= 1; dx++)
+					if ((dx != 0 || dy != 0) && GroundBites.TryGetBite(i + dx, j + dy, out _))
+						return true;
+		}
+		if (predicted) {
+			for (int dy = -1; dy <= 1; dy++)
+				for (int dx = -1; dx <= 1; dx++)
+					if ((dx != 0 || dy != 0) && TerrainPrediction.TryMask(i + dx, j + dy, out _))
+						return true;
+		}
+		return anySkins && MatterRenderer.AnySkinAround(i, j);
 	}
 
 	public override bool Slope(int i, int j, int type) => !GroundBites.IsPixelShaped(i, j);

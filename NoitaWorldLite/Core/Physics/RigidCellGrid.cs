@@ -98,9 +98,12 @@ internal sealed class RigidCellGrid
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public bool Remove(long key, RigidCell expected)
 	{
-		if (!Cells.TryGetValue(key, out var existing) || !ReferenceEquals(existing, expected))
+		if (!Cells.Remove(key, out var existing))
 			return false;
-		Cells.Remove(key);
+		if (!ReferenceEquals(existing, expected)) {
+			Cells[key] = existing;
+			return false;
+		}
 		ApplyChunkDelta(ChunkCoord(key), -1);
 		return true;
 	}
@@ -111,9 +114,12 @@ internal sealed class RigidCellGrid
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public bool Remove(long key, RigidCell expected, ref long lastChunkKey, ref int pendingDelta)
 	{
-		if (!Cells.TryGetValue(key, out var existing) || !ReferenceEquals(existing, expected))
+		if (!Cells.Remove(key, out var existing))
 			return false;
-		Cells.Remove(key);
+		if (!ReferenceEquals(existing, expected)) {
+			Cells[key] = existing;
+			return false;
+		}
 		long ck = ChunkKey(key);
 		if (ck == lastChunkKey) {
 			pendingDelta--;

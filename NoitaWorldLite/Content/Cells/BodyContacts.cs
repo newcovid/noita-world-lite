@@ -37,21 +37,35 @@ public sealed class BodyContacts : ModPlayer
 	public static long ClientStands;
 
 	private static readonly System.Collections.Generic.HashSet<Box2D.NetStandard.Dynamics.Bodies.Body> ObservedBodies = new();
+	private System.Collections.Generic.HashSet<Box2D.NetStandard.Dynamics.Bodies.Body> _stoodBodies = new();
+	private System.Collections.Generic.HashSet<Box2D.NetStandard.Dynamics.Bodies.Body> _prevStoodBodies = new();
+
+	public override void OnEnterWorld()
+	{
+		_stoodBodies.Clear();
+		_prevStoodBodies.Clear();
+	}
 
 	public override void PostUpdate()
 	{
-		if (Player.dead || Player.shimmering)
+		if (Player.dead || Player.shimmering) {
+			_prevStoodBodies.Clear();
 			return;
+		}
 		if (Main.netMode == NetmodeID.MultiplayerClient) {
+			_prevStoodBodies.Clear();
 			if (!Player.mount.Active && Player.whoAmI == Main.myPlayer)
 				Shown();
 			return;
 		}
-		if (PhysicsSystem.World is not { } pw)
+		if (PhysicsSystem.World is not { } pw) {
+			_prevStoodBodies.Clear();
 			return;
+		}
 		const float px = NoitaScale.Px;
 		Rectangle r = Player.Hitbox;
 		if (Player.mount.Active) {
+			_prevStoodBodies.Clear();
 			var mountNear = pw.BoxesNear(r.Left / px - 1, r.Top / px - 1, r.Right / px + 1, r.Bottom / px + 1);
 			if (mountNear.Count == 0)
 				return;
@@ -70,16 +84,21 @@ public sealed class BodyContacts : ModPlayer
 		var near = pw.BoxesNear((r.Left - reach) / px - 1, r.Top / px - 1, (r.Right + reach) / px + 1, r.Bottom / px + 1);
 		var pushed = reach > 0 ? new System.Collections.Generic.HashSet<Box2D.NetStandard.Dynamics.Bodies.Body>() : null;
 		ObservedBodies.Clear();
+		_stoodBodies.Clear();
 		foreach (var (body, nx0, ny0, nx1, ny1) in near) {
 			System.Numerics.Vector2 bv = body.GetLinearVelocity() * PhysicsWorld.PxPerMeter * px / NoitaScale.TicksPerSecondF; // world px / frame
 			float x0 = nx0 * px, y0 = ny0 * px, x1 = nx1 * px, y1 = ny1 * px;
 			Rectangle current = Player.Hitbox;
 			if (current.Right > x0 && current.Left < x1 && current.Bottom > y0 && current.Top < y1 && ObservedBodies.Add(body))
 				BodyCharacterContacts.ObservePlayerCollision(Player, body);
+			float preVy = Player.velocity.Y;
 			switch (Resolve(Player, Player.direction, x0, y0, x1, y1, new Vector2(bv.X, bv.Y))) {
 				case Contact.Standing:
 					Player.fallStart = (int)(Player.position.Y / WorldScale.TileWorldPixels);
-					body.ApplyForceToCenter(new System.Numerics.Vector2(0, 2f), true); // the player's weight
+					_stoodBodies.Add(body);
+					// Wake on landing or first contact; while standing still on a settled body, keep applying weight only
+					// if Box2D still considers it awake so resting rubble piles are not re-awakened every frame.
+					body.ApplyForceToCenter(new System.Numerics.Vector2(0, 2f), wake: preVy > 0.5f || !_prevStoodBodies.Contains(body));
 					break;
 				case Contact.Pushing:
 					pushed?.Add(body);
@@ -96,6 +115,8 @@ public sealed class BodyContacts : ModPlayer
 			}
 		}
 		ObservedBodies.Clear();
+		(_prevStoodBodies, _stoodBodies) = (_stoodBodies, _prevStoodBodies);
+		_stoodBodies.Clear();
 	}
 
 	/// <summary>Walking into it: the body is pushed up to the player's pace (heavier bodies slow the player more).</summary>
@@ -225,12 +246,23 @@ public sealed class CreatureBodyContacts : ModSystem
 	public static long Stands;
 
 	private static readonly System.Collections.Generic.HashSet<Box2D.NetStandard.Dynamics.Bodies.Body> ObservedBodies = new();
+	private static System.Collections.Generic.HashSet<(int Npc, Box2D.NetStandard.Dynamics.Bodies.Body Body)> _stoodNpcBodies = new();
+	private static System.Collections.Generic.HashSet<(int Npc, Box2D.NetStandard.Dynamics.Bodies.Body Body)> _prevStoodNpcBodies = new();
+
+	public override void OnWorldUnload()
+	{
+		_stoodNpcBodies.Clear();
+		_prevStoodNpcBodies.Clear();
+	}
 
 	public override void PostUpdateNPCs()
 	{
-		if (Main.netMode == NetmodeID.MultiplayerClient || PhysicsSystem.World is not { } pw)
+		if (Main.netMode == NetmodeID.MultiplayerClient || PhysicsSystem.World is not { } pw) {
+			_prevStoodNpcBodies.Clear();
 			return;
+		}
 		const float px = NoitaScale.Px;
+		_stoodNpcBodies.Clear();
 		foreach (NPC npc in Main.ActiveNPCs) {
 			if (npc.ModNPC is not Creatures.NoitaCreature || npc.noGravity || npc.noTileCollide)
 				continue;
@@ -242,10 +274,13 @@ public sealed class CreatureBodyContacts : ModSystem
 				Rectangle current = npc.Hitbox;
 				if (current.Right > x0 && current.Left < x1 && current.Bottom > y0 && current.Top < y1 && ObservedBodies.Add(body))
 					BodyCharacterContacts.ObserveNpcCollision(npc, body);
+				float preVy = npc.velocity.Y;
 				switch (BodyContacts.Resolve(npc, npc.direction, x0, y0, x1, y1, new Vector2(bv.X, bv.Y))) {
 					case BodyContacts.Contact.Standing:
 						Stands++;
-						body.ApplyForceToCenter(new System.Numerics.Vector2(0, 2f), true);
+						var stoodKey = (npc.whoAmI, body);
+						_stoodNpcBodies.Add(stoodKey);
+						body.ApplyForceToCenter(new System.Numerics.Vector2(0, 2f), wake: preVy > 0.5f || !_prevStoodNpcBodies.Contains(stoodKey));
 						break;
 					case BodyContacts.Contact.Pushing:
 						float target = npc.velocity.X * NoitaScale.TicksPerSecondF / px / PhysicsWorld.PxPerMeter, now = body.GetLinearVelocity().X;
@@ -256,5 +291,7 @@ public sealed class CreatureBodyContacts : ModSystem
 			}
 			ObservedBodies.Clear();
 		}
+		(_prevStoodNpcBodies, _stoodNpcBodies) = (_stoodNpcBodies, _prevStoodNpcBodies);
+		_stoodNpcBodies.Clear();
 	}
 }

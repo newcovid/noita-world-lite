@@ -200,7 +200,7 @@ public class Island
 			Body body2 = m_bodies[num9];
 			if (body2.Type() != BodyType.Static)
 			{
-				if (!body2.HasFlag(BodyFlags.AutoSleep) || body2.m_angularVelocity * body2.m_angularVelocity > 0.00012345679f || Vector2d.Dot(body2.m_linearVelocity, body2.m_linearVelocity) > 0.0001f)
+				if (!body2.HasFlag(BodyFlags.AutoSleep) || body2.m_angularVelocity * body2.m_angularVelocity > Box2D.NetStandard.Common.Settings.AngularSleepTolerance * Box2D.NetStandard.Common.Settings.AngularSleepTolerance || Vector2d.Dot(body2.m_linearVelocity, body2.m_linearVelocity) > 0.0001f)
 				{
 					body2.m_sleepTime = 0f;
 					num8 = 0f;

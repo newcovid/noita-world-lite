@@ -76,7 +76,14 @@ internal static partial class BodyCells
 		public bool FireWasStatic;
 		public bool FireHasBurnExplosive;
 		public bool FireHasCharge;
+		public bool InFireDirtyPass;
+		public ulong FireChemSignature;
 		public int LastStampedCount = -1;
+		public ulong LastStampedHash;
+		public ulong LastPlacedCellHash;
+		public int LastPlacedCellCount = -1;
+		public bool PlacementChangedThisStamp;
+		public bool AllPixelsOwnedInTaken;
 		public readonly List<PlacedImage> CachedImages = new(2);
 		public bool HasWorldBounds;
 		public int WorldX0, WorldY0, WorldX1, WorldY1;
@@ -128,6 +135,10 @@ internal static partial class BodyCells
 			WallCache.Invalidate();
 			FireDirty = true;
 			LastStampedCount = -1;
+			LastStampedHash = 0;
+			LastPlacedCellHash = 0;
+			LastPlacedCellCount = -1;
+			AllPixelsOwnedInTaken = false;
 		}
 	}
 
@@ -187,7 +198,7 @@ internal static partial class BodyCells
 	private static readonly HashSet<Body> Seen = new();
 	private static readonly List<Body> Gone = new();
 	private static readonly List<NoitaEntity> CleanedEntities = new();
-	private static readonly List<(int Key, Body Body, NoitaEntity Entity, Placed Placed, bool Birth)> Moved = new();
+	private static readonly List<(int Key, Body Body, NoitaEntity Entity, Placed Placed, bool Birth, bool CanKeepPlacement)> Moved = new();
 	private static readonly Dictionary<CoordKey, (int X0, int Y0, int X1, int Y1)> BirthMarks = new();
 	private static uint _rng = 1;
 	private static readonly HashSet<string> Noted = new();
@@ -371,16 +382,31 @@ internal static partial class BodyCells
 				if (placed.Pixels.Count != 0) {
 					if (!placed.WallCache.IsValid)
 						placed.WallCache.Build(placed.Pixels, static p => p.Material);
-					int stamped = placed.WallCache.StampUnmoved(w, body, Taken, GetWallBits);
+					int stamped = placed.WallCache.StampUnmoved(w, body, Taken, GetWallBits, out ulong stampedHash);
 					LastPixels += stamped;
-					if (stamped != placed.LastStampedCount || stamped != placed.Pixels.Count) {
+					bool allOwned = stamped == placed.Pixels.Count;
+					placed.AllPixelsOwnedInTaken = allOwned;
+					if (placed.LastStampedCount < 0) {
 						placed.LastStampedCount = stamped;
+						placed.LastStampedHash = stampedHash;
+						if (!allOwned)
+							placed.FireDirty = true;
+					}
+					else if (stamped != placed.LastStampedCount || stampedHash != placed.LastStampedHash) {
+						placed.LastStampedCount = stamped;
+						placed.LastStampedHash = stampedHash;
 						placed.FireDirty = true;
+					}
+					if (!allOwned) {
+						placed.LastPlacedCellHash = 0;
+						placed.LastPlacedCellCount = -1;
 					}
 				}
 				continue;
 			}
 			placed.PendingBirth = false;
+			bool canKeepPlacement = !birth && !placed.Dirty && !placed.Teleported && !placed.FireDirty &&
+				placed.LastPlacedCellHash != 0 && placed.LastPlacedCellCount == placed.Pixels.Count;
 			// The native pass marks the old and new AABBs for redraw. A changed pose alone does not schedule the surrounding
 			// cells for a material update.
 			placed.X = (float)precise.X;
@@ -393,23 +419,27 @@ internal static partial class BodyCells
 			placed.Dirty = placed.Clipped = false;
 			placed.Visibility.Clear();
 			placed.Pixels.Clear();
-			placed.InvalidatePlacement();
-			Moved.Add((key, body, e, placed, birth));
+			placed.PlacementChangedThisStamp = false;
+			placed.AllPixelsOwnedInTaken = false;
+			if (!canKeepPlacement)
+				placed.InvalidatePlacement();
+			Moved.Add((key, body, e, placed, birth, canKeepPlacement));
 		}
 		// Native ascending placement; the native pass lets the larger key replace an earlier body's cell.
 		if (Moved.Count != 0) {
-			for (int mi = 0; mi < Moved.Count; mi++)
-				InvalidateColorsForBody(Moved[mi].Body, Moved[mi].Placed);
 			Moved.Sort((a, b) => a.Key.CompareTo(b.Key));
 			using (w.BatchHostLiquid()) {
-				foreach (var (_, body, e, placed, birth) in Moved)
-					Place(w, rules, body, e, placed, birth);
+				foreach (var (_, body, e, placed, birth, canKeepPlacement) in Moved)
+					Place(w, rules, body, e, placed, birth, canKeepPlacement);
 			}
 			foreach (var (x0, y0, x1, y1) in BirthMarks.Values)
 				w.QueueForcedPoints(x0, y0, x1, y1);
 			BirthMarks.Clear();
-			for (int mi = 0; mi < Moved.Count; mi++)
-				MarkBodyGridDirty(Moved[mi].Body, Moved[mi].Placed);
+			for (int mi = 0; mi < Moved.Count; mi++) {
+				var m = Moved[mi];
+				if (m.Placed.PlacementChangedThisStamp || m.Placed.FireDirty)
+					MarkBodyGridDirty(m.Body, m.Placed);
+			}
 		}
 		if (newBody1Only)
 			return;
@@ -477,6 +507,8 @@ internal static partial class BodyCells
 	/// <summary>A teleport moves the existing collision projection immediately; normal stamping handles material placement.</summary>
 	internal static void Relocated(Body body)
 	{
+		if ((body?.UserData as NoitaEntity)?.First<FallingGround>() is { } loose && loose.Body == body)
+			loose.ResetPoseTracking();
 		// The explicit teleport moves collision immediately; its later stamp must use the same destination.
 		UseTargetWorld(PhysicsSystem.World);
 		if (_targetFrame != Terraria.Main.GameUpdateCount) GridTargets.Clear();
@@ -1088,8 +1120,14 @@ internal static partial class BodyCells
 		public bool Pushed, Armed;
 	}
 
-	private static void Place(CellWorld w, NoitaMaterials rules, Body body, NoitaEntity e, Placed placed, bool birth)
+	private static void Place(CellWorld w, NoitaMaterials rules, Body body, NoitaEntity e, Placed placed, bool birth, bool canKeepPlacement)
 	{
+		bool hadOldBounds = placed.HasWorldBounds;
+		int oldX0 = placed.WorldX0, oldY0 = placed.WorldY0, oldX1 = placed.WorldX1, oldY1 = placed.WorldY1;
+		ulong prevCellHash = placed.LastPlacedCellHash;
+		int prevCellCount = placed.LastPlacedCellCount;
+		ulong cellHash = 14695981039346656037UL ^ (placed.PreciseAngle != 0 ? 1UL : 2UL);
+		cellHash *= 1099511628211UL;
 		using var terrainSource = TerrainProtection.Enter(e);
 		var centre = body.GetWorldCenterPrecise();
 		var linear = body.GetLinearVelocity();
@@ -1227,15 +1265,19 @@ internal static partial class BodyCells
 						if (x > worldX1) worldX1 = x;
 						if (y < worldY0) worldY0 = y;
 						if (y > worldY1) worldY1 = y;
-						ref var pixel = ref CollectionsMarshal.GetValueRefOrAddDefault(placed.Pixels, Key(x, y), out bool previous);
+						long cellKey = Key(x, y);
+						ref var pixel = ref CollectionsMarshal.GetValueRefOrAddDefault(placed.Pixels, cellKey, out bool previous);
 						if (previous && !ReferenceEquals(pixel.Image, mask)) placed.Clipped = true;
 						pixel = new(source, index, what.Material);
+						cellHash = (cellHash ^ (ulong)cellKey ^ ((ulong)(uint)index << 17) ^ ((ulong)what.Material << 48) ^ ((ulong)(uint)k << 33)) * 1099511628211UL;
 					}
 					else placed.Clipped = true;
 				}
 			}
 		}
 		PlaceStuff.Clear();
+		cellHash = (cellHash ^ (placed.Clipped ? 3UL : 4UL)) * 1099511628211UL;
+		if (cellHash == 0) cellHash = 1UL;
 		if (placed.Pixels.Count != 0) {
 			placed.WorldX0 = worldX0; placed.WorldY0 = worldY0;
 			placed.WorldX1 = worldX1; placed.WorldY1 = worldY1;
@@ -1244,6 +1286,16 @@ internal static partial class BodyCells
 		else {
 			placed.HasWorldBounds = false;
 		}
+		bool sameCells = canKeepPlacement && !placed.FireDirty && placed.Pixels.Count == prevCellCount && cellHash == prevCellHash;
+		if (!sameCells) {
+			if (hadOldBounds && !_colorFullInvalid)
+				AddDirtyColorBox(oldX0, oldY0, oldX1, oldY1);
+			placed.InvalidatePlacement();
+			placed.LastPlacedCellHash = cellHash;
+			placed.LastPlacedCellCount = placed.Pixels.Count;
+			placed.PlacementChangedThisStamp = true;
+		}
+		placed.AllPixelsOwnedInTaken = true;
 		placed.Width = float.IsFinite(minX) ? (int)MathF.Floor(maxX) - (int)MathF.Floor(minX) + 1 : 0;
 		placed.Height = float.IsFinite(minY) ? (int)MathF.Floor(maxY) - (int)MathF.Floor(minY) + 1 : 0;
 		placed.LocalLeft = members != 0 ? (int)MathF.Floor(minX) : 0;
@@ -1270,9 +1322,12 @@ internal static partial class BodyCells
 	{
 		var (ax, ay) = BodyCellRule.ClampAcceleration(push.Ax, push.Ay);
 		float alpha = BodyCellRule.ClampAngular(push.Alpha);
+		if (ax == 0f && ay == 0f && alpha == 0f)
+			return;
 		float toMeters = BodyCellRule.PxPerUnit / PhysicsWorld.PxPerMeter;
-		body.ApplyForceToCenter(new System.Numerics.Vector2(ax, ay) * body.GetMass() * toMeters, true);
-		if (CentralInertia(body) is var inertia and > 0)
+		if (ax != 0f || ay != 0f)
+			body.ApplyForceToCenter(new System.Numerics.Vector2(ax, ay) * body.GetMass() * toMeters, true);
+		if (alpha != 0f && CentralInertia(body) is var inertia and > 0)
 			body.ApplyTorque(alpha * inertia, true);
 		Note("sand_push", "a body's push from ground and resting sand is held to Noita's limits once over the frame's sum (Noita: the body's whole force after each cell)");
 	}

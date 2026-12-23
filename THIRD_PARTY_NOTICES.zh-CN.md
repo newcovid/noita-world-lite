@@ -21,7 +21,7 @@ Box2D 双精度源码分支的受管源文件哈希与输出哈希记录在 [Box
 | 分发二进制文件 | SHA-256 |
 | --- | --- |
 | `NoitaWorldLite/lib/MoonSharp.Interpreter.dll` | `1ead0c4103ff72694d21e209a55fc44362212e2b5b4fff0d4cb224ac26ec9fc3` |
-| `NoitaWorldLite/lib/Box2D.NetStandard.dll` | `cc1ac2aca55949e63c8388d82f9f1539ad50520c3159fe517beb5c05877dc818` |
+| `NoitaWorldLite/lib/Box2D.NetStandard.dll` | `3928e58c762c8644fdecdd101f9ebcae7603f4649f3dbf070ec07be541e06815` |
 | `NoitaWorldLite/Audio/audio-host.exe` | `2e3524c8f46a0b433736f382b23144c511ac9dc79b1b7ffdae1c221135f1f8cc` |
 
 Clipper 源码来自上游 SVN r330；上游原始文件（UTF-8 BOM、CRLF）的 SHA-256 为 `b082fb67e2700b7810697c5b88d93abbdfc41f9e566e58f044a62ca5a6e7ab03`，仓库按 [.gitattributes](.gitattributes) 统一以 LF 行尾保存，使用 5.1.6 的 `OffsetPolygons` 处理刚体地形轮廓内缩。

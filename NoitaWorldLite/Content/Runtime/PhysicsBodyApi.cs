@@ -93,6 +93,8 @@ internal static class PhysicsBodyApi
 	{
 		body.SetAwake(true);
 		body.SetTransform(new Vector2d(edit.X, edit.Y), edit.Angle ?? body.GetAngle());
+		if ((body.UserData as NoitaEntity)?.First<FallingGround>() is { } loose && loose.Body == body)
+			loose.ResetPoseTracking();
 		var velocity = body.GetLinearVelocity();
 		if (edit.Vx.HasValue || edit.Vy.HasValue) body.SetLinearVelocity(new(edit.Vx ?? velocity.X,edit.Vy ?? velocity.Y));
 		if (edit.Angular.HasValue) body.SetAngularVelocity(edit.Angular.Value);

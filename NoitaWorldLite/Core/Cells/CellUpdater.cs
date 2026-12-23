@@ -1601,7 +1601,14 @@ internal struct CellUpdater
 
 	private void Darken(CellChunk c, int i, RigidCell rigid, float amount)
 	{
-		if (rigid != null) { rigid.Colour = CellStains.Scorch(rigid.Colour, amount); return; }
+		if (rigid != null) {
+			uint next = CellStains.Scorch(rigid.Colour, amount);
+			if (next != rigid.Colour) {
+				rigid.Colour = next;
+				_w.MarkRigidMutated();
+			}
+			return;
+		}
 		uint made = _w.MadeColourAt(c, i);
 		uint shown = c.ColourStainAt(i) is var tint and not 0 ? tint : made;
 		uint scorched = CellStains.Scorch(shown, amount);
@@ -1707,12 +1714,17 @@ internal struct CellUpdater
 		BurnTick(x, y, cell.Material, ref flags, ref cell.Fire.Heat, rigid: true, warmGas: false);
 		cell.Fire.Burning = (flags & CellChunk.Burning) != 0;
 		uint quench = _mods.Extinguish != 0 ? (uint)Rand() << 16 : 0;
+		uint prevColour = cell.Colour;
 		var end = cell.Fire.FinishTick(_w.Frame, _r.FireHp[cell.Material], _mods.Extinguish, quench,
 			cell.RemovalGuard, ref cell.Colour);
 		if (end == BodyBurnEnd.Remove) {
 			cell.Removed = true;
 			_c.Solid[y] &= ~(1UL << x);
 			_c.ClearRigidBit(x, y);
+			_w.MarkRigidMutated();
+		}
+		else if (cell.Colour != prevColour) {
+			_w.MarkRigidMutated();
 		}
 		if (end != BodyBurnEnd.Continue) return false;
 		// Expired guarded pixels skip this branch too. Extinguishing during the shared tick does not.
@@ -1766,10 +1778,15 @@ internal struct CellUpdater
 			ushort sm = t.SolidMatAt(ni);
 			if (sm == 0 && _w.RigidAt(t, nx & CellChunk.Mask, ny & CellChunk.Mask) is { } bodyCell) {
 				if (naturalHeat) { _w.NoteNaturalHeatBoundary(); return; }
-				bodyCell.Colour = CellStains.Scorch(bodyCell.Colour, 0.0045f + 0.001f * R01());
+				uint nextColour = CellStains.Scorch(bodyCell.Colour, 0.0045f + 0.001f * R01());
+				if (nextColour != bodyCell.Colour) {
+					bodyCell.Colour = nextColour;
+					_w.MarkRigidMutated();
+				}
 				if (_r.Burnable[bodyCell.Material] && !bodyCell.Fire.Burning) {
 					if (bodyCell.Fire.TryIgnite(_r.AutoignitionTemperature[bodyCell.Material], heat, (uint)Rand() << 16)) {
 						bodyCell.ConvertTo = _r.OnFireConvertTo[bodyCell.Material];
+						if (bodyCell.ConvertTo != 0) _w.MarkRigidMutated();
 						if (_w.HasRigidIndex) t.MarkRigidActive(nx & CellChunk.Mask, ny & CellChunk.Mask);
 						_w.EmitFire(WorldX(nx), WorldY(ny), 2, deferred: true);
 						AddFireSound(nx, ny, bodyCell.Material);

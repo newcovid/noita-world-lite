@@ -1594,6 +1594,31 @@ public sealed partial class MatterRenderer : ModSystem
 			t.Skinned[(j % CellChunk.TilesPerSide) * CellChunk.TilesPerSide + i % CellChunk.TilesPerSide];
 	}
 
+	/// <summary>Fast 8-neighbour check for <see cref="GroundBitesTile"/>: avoids 8 dictionary probes for chunk-interior tiles.</summary>
+	public static bool AnySkinAround(int i, int j)
+	{
+		if (_skinChunks <= 0)
+			return false;
+		int lx = i & CellChunk.TileSideMask, ly = j & CellChunk.TileSideMask;
+		if (i > 0 && j > 0 && lx > 0 && lx < CellChunk.TileSideMask && ly > 0 && ly < CellChunk.TileSideMask) {
+			var key = new ChunkKey((ushort)(i >> CellChunk.TileSideBits), (ushort)(j >> CellChunk.TileSideBits));
+			if (!Textures.TryGetValue(key, out ChunkTex t) || !t.AnySkin)
+				return false;
+			bool[] sk = t.Skinned;
+			int rowUp = (ly - 1) << CellChunk.TileSideBits;
+			int rowMid = ly << CellChunk.TileSideBits;
+			int rowDown = (ly + 1) << CellChunk.TileSideBits;
+			return sk[rowUp + lx - 1] || sk[rowUp + lx] || sk[rowUp + lx + 1] ||
+				sk[rowMid + lx - 1] || sk[rowMid + lx + 1] ||
+				sk[rowDown + lx - 1] || sk[rowDown + lx] || sk[rowDown + lx + 1];
+		}
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dx = -1; dx <= 1; dx++)
+				if ((dx != 0 || dy != 0) && SkinNear(i + dx, j + dy))
+					return true;
+		return false;
+	}
+
 	/// <summary>
 	/// The outline of a Noita pixel whose top left is at <paramref name="at"/> (screen px): two world pixels inside each
 	/// side in <paramref name="open"/> (1 left, 2 right, 4 up, 8 down), as Terraria's blocks have one art pixel of outline.

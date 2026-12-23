@@ -182,8 +182,21 @@ internal sealed class BodyWallCache
 		TBody body,
 		BodyTileIndex<TBody> taken,
 		Func<CellChunk, ulong[]> getWallBits) where TBody : class
+		=> StampUnmoved(world, body, taken, getWallBits, out _);
+
+	/// <summary>
+	/// Stamps all cached chunk rows and computes a fingerprint of the exact stamped pixel bitmask so callers can
+	/// detect occlusion changes on unmoved bodies without rebuilding fire cells every frame.
+	/// </summary>
+	public int StampUnmoved<TBody>(
+		CellWorld world,
+		TBody body,
+		BodyTileIndex<TBody> taken,
+		Func<CellChunk, ulong[]> getWallBits,
+		out ulong stampedHash) where TBody : class
 	{
 		int stamped = 0;
+		ulong hash = 14695981039346656037UL;
 		for (int ci = 0; ci < _chunks.Count; ci++) {
 			ChunkSpan cs = _chunks[ci];
 			if (!world.InBounds(cs.CX << CellChunk.Bits, cs.CY << CellChunk.Bits))
@@ -219,6 +232,8 @@ internal sealed class BodyWallCache
 				c.Solid[ly] |= avail;
 				wallBits[ly] |= avail;
 				stamped += BitOperations.PopCount(avail);
+				hash = (hash ^ (uint)ri) * 1099511628211UL;
+				hash = (hash ^ avail) * 1099511628211UL;
 
 				// Record into Taken by 4-pixel horizontal tile slices (up to 4x fewer dictionary probes per row).
 				if (taken != null) {
@@ -236,6 +251,7 @@ internal sealed class BodyWallCache
 				}
 			}
 		}
+		stampedHash = hash;
 		return stamped;
 	}
 

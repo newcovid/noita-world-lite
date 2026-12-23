@@ -1058,17 +1058,20 @@ public static class BodyDamage
 			var key = CastEvents.Next(CastEventSite.LoadEntity);
 			if (key is { } birth && world is OwnerSpellWorld owner && owner.Bodies.HasBirth(birth)) continue;
 			var debris = new NoitaEntity { X = origin.X, Y = origin.Y };
+			var parentFalling = (body.UserData as NoitaEntity)?.First<FallingGround>();
 			var falling = new FallingGround(piece, rgba, surface?.Keep(piece), made) {
 				SourceFile = source, Material = pieceMaterial, PixelMaterials = pixelMaterials, SourceClearance = sourceClearance, RetainedSleepConversion = Cells.PhysicsSystem.World?.ConvertsOnSleep(body) == true,
 				IsCorpse = corpse, Hardness = hardness, PixelHardness = pixelHardness, PixelHp = pixelHp, Pivot = pivot, Angle = body.GetAngle(), Velocity = new Vector2(v.X, v.Y),
 				FirePixels = firePixels?.Copy(piece) ?? new(),
-				CellReactions = (body.UserData as NoitaEntity)?.First<FallingGround>()?.CellReactions ?? true,
+				CellReactions = parentFalling?.CellReactions ?? true,
+				AutoFreezeStatic = parentFalling?.AutoFreezeStatic == true,
+				CreatedFrame = body.Type() == BodyType.Static ? -1 : parentFalling?.EffectiveCreatedFrame ?? -1,
 				Spin = body.GetAngularVelocity(),
 				AngularDamping = body.GetAngularDamping(),
 				CollisionGroup = body.GetFixtureList()?.FilterData.groupIndex ?? 0,
 				NormalFlags = style.Flags, NormalColor = style.Color,
 				Origin = (byte)(OriginOf(body) | Core.Cells.CellOrigin.Flags),
-				EnvironmentSource = OwnerOf(body)?.First<FallingGround>()?.EnvironmentSource == true,
+				EnvironmentSource = parentFalling?.EnvironmentSource == true,
 			};
 			world.RegisterFallingBody(debris, falling, key);
 			if (!world.IsPrivateCast) PiecesCut++;

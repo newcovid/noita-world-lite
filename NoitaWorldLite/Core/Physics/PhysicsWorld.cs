@@ -319,6 +319,18 @@ public sealed partial class PhysicsWorld
 	/// <summary>Speed (m/s) an explosion gives a body at its centre, for a bomb-sized blast.</summary>
 	public const float BlastSpeed = 14f;
 
+	/// <summary>Native BOX2D_THREAD_MAX_WAIT_IN_MS threshold (ms) above which the worst stuck TOI body is frozen static.</summary>
+	public const double FreezeStuckStepThresholdMs = 12.0;
+
+	/// <summary>When enabled by the runtime host, freezes the highest-TOI dynamic body after a step exceeding <see cref="FreezeStuckStepThresholdMs"/> (native BOX2D_FREEZE_STUCK_BODIES).</summary>
+	public bool FreezeStuckBodies { get; set; }
+
+	/// <summary>Optional host guard restricting which dynamic bodies may be frozen by <see cref="FreezeStuckBodies"/>.</summary>
+	public Func<Body, bool> CanFreezeStuck { get; set; }
+
+	/// <summary>Dynamic bodies frozen static by the stuck-body safeguard (diagnostics, tests).</summary>
+	public int StuckBodiesFrozen { get; private set; }
+
 	/// <summary>Last step's main-thread allocations (bytes): terrain upkeep, and Box2D's own step (diagnostics).</summary>
 	public long LastTerrainBytes { get; private set; }
 	public long LastSolveBytes { get; private set; }
@@ -464,7 +476,7 @@ public sealed partial class PhysicsWorld
 	/// </summary>
 	public Body CreateBody(bool[,] mask, float ox, float oy, float xPx, float yPx, float angle, BodyType type,
 		double density = 1f, float friction = DefaultFriction, float restitution = DefaultRestitution, object userData = null, bool carries = true,
-		bool circle = false, short group = 0)
+		bool circle = false, short group = 0, bool clearTerrain = true)
 	{
 		Body b = B2.CreateBody(new BodyDef { type = type, position = new Box2D.NetStandard.Numerics.Vector2d((double)xPx / NativeRateX, (double)yPx / NativeRateY), angle = angle, userData = userData });
 		_ownedBodies.Add(b);
@@ -477,7 +489,7 @@ public sealed partial class PhysicsWorld
 		}
 		if (type == BodyType.Dynamic)
 			_dynamic.Add(b);
-		RequestImageTerrain(b);
+		RequestImageTerrain(b, clearTerrain);
 		return b;
 	}
 
@@ -520,11 +532,11 @@ public sealed partial class PhysicsWorld
 	}
 
 	// The native pass makes the forced request while the new image is being inserted.
-	private void RequestImageTerrain(Body body)
+	private void RequestImageTerrain(Body body, bool forced = true)
 	{
 		// Natural prop generation also builds fixtures in a geometry-only world.
 		if (_cells != null && FixtureBox(body, out Vector2 lo, out Vector2 hi))
-			Request(lo - Vector2.One, hi + Vector2.One, forced: true);
+			Request(lo - Vector2.One, hi + Vector2.One, forced: forced);
 	}
 
 	/// <summary>
@@ -987,11 +999,39 @@ public sealed partial class PhysicsWorld
 		return result;
 	}
 
+	/// <summary>
+	/// Freezes the dynamic body with the highest TOI iteration count from the preceding over-budget step, matching
+	/// native stuck-body protection when Box2D exceeds <see cref="FreezeStuckStepThresholdMs"/>.
+	/// </summary>
+	internal Body FreezeWorstStuckBody()
+	{
+		Body worst = null;
+		int maxIter = 0;
+		for (int i = 0; i < _dynamic.Count; i++) {
+			Body b = _dynamic[i];
+			if (b.Type() != BodyType.Dynamic)
+				continue;
+			int iter = b.LastToiIteration;
+			if (iter > maxIter && (CanFreezeStuck == null || CanFreezeStuck(b))) {
+				maxIter = iter;
+				worst = b;
+			}
+		}
+		if (worst == null)
+			return null;
+		SetStatic(worst, true);
+		worst.ResetToiIteration();
+		StuckBodiesFrozen++;
+		return worst;
+	}
+
 	public void Step(float dt = WorldScale.FixedDeltaSeconds)
 	{
 		long bytes0 = GC.GetAllocatedBytesForCurrentThread(), t0 = System.Diagnostics.Stopwatch.GetTimestamp();
 		_step++;
 		LastTerrainBuilds = 0;
+		if (FreezeStuckBodies && LastSolveMs > FreezeStuckStepThresholdMs)
+			FreezeWorstStuckBody();
 		// the tiles asked for last step scan their cells (Noita writes the values in the worker update that follows
 		// the request), and the ones whose values changed are rebuilt (Noita: next frame, before the workers run)
 		ScanRequested();
@@ -1236,6 +1276,66 @@ public sealed partial class PhysicsWorld
 			_pendingTerrain.RemoveRange(writeIdx, _pendingTerrain.Count - writeIdx);
 	}
 
+	/// <summary>
+	/// Incrementally updates terrain contours over a freshly carved world-cell rectangle [x0..x1] x [y0..y1] without
+	/// wiping untouched floor/wall fixtures or waking sleeping bodies elsewhere in the same 64x64 chunks.
+	/// </summary>
+	public void SyncTerrainArea(int x0, int y0, int x1, int y1)
+	{
+		if (_cells == null || x1 < x0 || y1 < y0)
+			return;
+		int ax0 = x0 - 1, ay0 = y0 - 1, ax1 = x1 + 1, ay1 = y1 + 1;
+		for (int cy = ay0 >> CellChunk.Bits; cy <= ay1 >> CellChunk.Bits; cy++) {
+			for (int cx = ax0 >> CellChunk.Bits; cx <= ax1 >> CellChunk.Bits; cx++) {
+				if (!_cells.InBounds(cx << CellChunk.Bits, cy << CellChunk.Bits))
+					continue;
+				CellChunk c = _cells.GetOrCreateWallChunk(cx, cy);
+				if (c == null)
+					continue;
+				long k = Key(cx, cy);
+				bool created = false;
+				if (!_terrain.TryGetValue(k, out Terrain t)) {
+					var terrainBody = B2.CreateBody(new BodyDef { type = BodyType.Static, position = TerrainPosition(cx, cy) });
+					_terrain[k] = t = new Terrain { Body = terrainBody, Order = ++_nextTerrainOrder };
+					_terrainKeyByBody[terrainBody] = k;
+					created = true;
+				}
+				t.UsedAt = _step;
+				bool fullScan = created || t.LastFull < 0;
+				int ox = cx << CellChunk.Bits, oy = cy << CellChunk.Bits;
+				int lx0 = fullScan ? 0 : Math.Max(0, ax0 - ox);
+				int ly0 = fullScan ? 0 : Math.Max(0, ay0 - oy);
+				int lx1 = fullScan ? CellChunk.Mask : Math.Min(CellChunk.Mask, ax1 - ox);
+				int ly1 = fullScan ? CellChunk.Mask : Math.Min(CellChunk.Mask, ay1 - oy);
+				bool changed = fullScan || t.Changed;
+				for (int ly = ly0; ly <= ly1; ly++) {
+					int row = ly << CellChunk.Bits;
+					for (int lx = lx0; lx <= lx1; lx++) {
+						int i = row | lx;
+						byte v = TerrainValue(c, lx, ly);
+						if (v != 0)
+							t.Material[v] = c.IsSolidAt(lx, ly) ? (ushort)0 : c.Mat[i];
+						if (t.Values[i] != v) {
+							t.Values[i] = v;
+							changed = true;
+						}
+					}
+				}
+				if (fullScan)
+					t.LastFull = _step;
+				if (changed) {
+					t.Changed = false;
+					if (UpdateTerrain(c, t) || fullScan) {
+						t.Version++;
+						t.BuiltAt = _step;
+						LastTerrainBuilds++;
+						TotalTerrainBuilds++;
+					}
+				}
+			}
+		}
+	}
+
 	/// <summary>A tile scanned whole and rebuilt now: what one honoured FullUpdate gives (tests of the contours alone).</summary>
 	internal void ScanAndBuild(int cx, int cy)
 	{
@@ -1263,11 +1363,12 @@ public sealed partial class PhysicsWorld
 		CellChunk c = _cells.GetOrCreateChunk(cx, cy);
 		if (c == null)
 			return;
-		UpdateTerrain(c, t);
-		t.Version++;
-		t.BuiltAt = _step;
-		LastTerrainBuilds++;
-		TotalTerrainBuilds++;
+		if (UpdateTerrain(c, t) || t.Version == 0) {
+			t.Version++;
+			t.BuiltAt = _step;
+			LastTerrainBuilds++;
+			TotalTerrainBuilds++;
+		}
 	}
 
 	/// <summary>
@@ -1293,7 +1394,7 @@ public sealed partial class PhysicsWorld
 	/// elsewhere on the chunk keep their contacts and stay asleep (rebuilding the whole body woke every one of them, again
 	/// and again while something burned nearby).
 	/// </summary>
-	private void UpdateTerrain(CellChunk c, Terrain t)
+	private bool UpdateTerrain(CellChunk c, Terrain t)
 	{
 		_edgeScratch.Clear();
 		CollectGround(t.Values, _edgeScratch);
@@ -1335,13 +1436,16 @@ public sealed partial class PhysicsWorld
 				_wakeSleepers.Clear();
 			}
 		}
+		int addedCount = 0;
 		foreach (var e in _edgeScratch)
 			if (!t.Edges.ContainsKey(e)) {
 				Fixture added = AddEdge(t.Body, e, Surface(t.Material[e.sand ? 2 : 1]));
 				t.Edges[e] = added;
 				t.EdgesByFixture[added] = e;
 				_terrainEdgeCount++;
+				addedCount++;
 			}
+		return _goneScratch.Count > 0 || addedCount > 0;
 	}
 
 	/// <summary>A segment shorter than this (cells) gets the thin quad.</summary>

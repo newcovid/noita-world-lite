@@ -804,11 +804,27 @@ public partial class World
 		EnqueueToiDirty(c);
 	}
 
+	public const int MaxToiOuterIterations = 512;
+	public const int MaxToiFailedEvaluations = 512;
+
+	public int LastToiIterations { get; private set; }
+	public int LastToiFailed { get; private set; }
+	public int LastToiEvalCalls { get; private set; }
+	public double LastCollideMs { get; private set; }
+	public double LastSolveIslandMs { get; private set; }
+	public double LastSolveToiMs { get; private set; }
+
 	private void SolveTOI(in TimeStep step)
 	{
 		Island island = SolverIsland(ref _toiIsland, 64, 32, 0);
 		_toiDirty.Clear();
 		_toiHeapCount = 0;
+		LastToiIterations = 0;
+		LastToiFailed = 0;
+		LastToiEvalCalls = 0;
+		int toiIterations = 0;
+		int toiFailed = 0;
+		int toiEvals = 0;
 		int dirtyEpoch = BumpToiDirtyEpoch();
 		if (m_stepComplete)
 		{
@@ -816,6 +832,8 @@ public partial class World
 			{
 				body.UnsetFlag(BodyFlags.Island);
 				body.m_sweep.alpha0 = 0f;
+				body.m_toiIteration = 0;
+				body.m_toiCount = 0;
 			}
 			for (Contact contact = m_contactManager.m_contactList; contact != null; contact = contact.m_next)
 			{
@@ -865,9 +883,10 @@ public partial class World
 		DistanceProxy proxyB = default;
 		TimeStep subStep = default(TimeStep);
 		_inSolveToi = true;
+		bool subStepStopped = false;
 		try
 		{
-			while (true)
+			while (toiIterations < MaxToiOuterIterations)
 			{
 				int dirtyCount = _toiDirty.Count;
 				if (dirtyCount > 0)
@@ -881,6 +900,7 @@ public partial class World
 					Fixture cachedFix = null;
 					AABB cachedFixAabb = default;
 					bool cachedFixValid = false;
+					bool failedCapHit = false;
 					for (int cIdx = 0; cIdx < dirtyCount; cIdx++)
 					{
 						Contact contact3 = _toiDirty[cIdx];
@@ -926,6 +946,7 @@ public partial class World
 							body3.m_sweep.Advance(alpha);
 						}
 						double num2;
+						TOIOutputState toiState = TOIOutputState.Separated;
 						if (body2.m_type == BodyType.Static && double.IsFinite(fixtureA.m_localBoundRadius) && (uint)contact3.ChildIndexA < (uint)fixtureA.m_proxyCount)
 						{
 							if (cacheDyn.Prepare(body3)) cachedFix = null;
@@ -944,6 +965,8 @@ public partial class World
 								proxyA.Set(fixtureA.Shape, contact3.ChildIndexA);
 								proxyB.Set(fixtureB.Shape, contact3.ChildIndexB);
 								TOI.TimeOfImpactCached(out var output, in proxyA, ref cacheOther, in proxyB, ref cacheDyn, 1f);
+								toiEvals++;
+								toiState = output.state;
 								num2 = ((output.state != TOIOutputState.Touching) ? 1f : System.Math.Min(alpha + (1f - alpha) * output.t, 1f));
 							}
 						}
@@ -965,6 +988,8 @@ public partial class World
 								proxyA.Set(fixtureA.Shape, contact3.ChildIndexA);
 								proxyB.Set(fixtureB.Shape, contact3.ChildIndexB);
 								TOI.TimeOfImpactCached(out var output, in proxyA, ref cacheDyn, in proxyB, ref cacheOther, 1f);
+								toiEvals++;
+								toiState = output.state;
 								num2 = ((output.state != TOIOutputState.Touching) ? 1f : System.Math.Min(alpha + (1f - alpha) * output.t, 1f));
 							}
 						}
@@ -983,6 +1008,8 @@ public partial class World
 								proxyA.Set(fixtureA.Shape, contact3.ChildIndexA);
 								proxyB.Set(fixtureB.Shape, contact3.ChildIndexB);
 								TOI.TimeOfImpactCached(out var output, in proxyA, ref cacheDyn, in proxyB, ref cacheOther, 1f);
+								toiEvals++;
+								toiState = output.state;
 								num2 = ((output.state != TOIOutputState.Touching) ? 1f : System.Math.Min(alpha + (1f - alpha) * output.t, 1f));
 							}
 						}
@@ -996,10 +1023,19 @@ public partial class World
 						{
 							RemoveFromToiHeap(contact3);
 						}
+						if (toiState == TOIOutputState.Failed && ++toiFailed > MaxToiFailedEvaluations)
+						{
+							failedCapHit = true;
+							break;
+						}
 					}
 					_toiDirty.Clear();
 					_toiDirtySorted = true;
 					BumpToiDirtyEpoch();
+					if (failedCapHit)
+					{
+						break;
+					}
 				}
 				Contact contact2 = null;
 				double num = 1f;
@@ -1024,6 +1060,11 @@ public partial class World
 				Fixture fixtureB2 = contact2.m_fixtureB;
 				Body body4 = fixtureA2.Body;
 				Body body5 = fixtureB2.Body;
+				toiIterations++;
+				body4.m_toiIteration = toiIterations;
+				body5.m_toiIteration = toiIterations;
+				body4.m_toiCount++;
+				body5.m_toiCount++;
 				Sweep sweep = body4.m_sweep;
 				Sweep sweep2 = body5.m_sweep;
 				body4.Advance(num);
@@ -1140,13 +1181,17 @@ public partial class World
 				m_contactManager.FindNewContacts();
 				if (m_subStepping)
 				{
+					subStepStopped = true;
 					break;
 				}
 			}
-			m_stepComplete = false;
+			m_stepComplete = !subStepStopped;
 		}
 		finally
 		{
+			LastToiIterations = toiIterations;
+			LastToiFailed = toiFailed;
+			LastToiEvalCalls = toiEvals;
 			_inSolveToi = false;
 			_toiDirty.Clear();
 			if (_toiHeapCount > 0)
@@ -1185,15 +1230,22 @@ public partial class World
 		}
 		step.dtRatio = m_inv_dt0 * dt;
 		step.warmStarting = m_warmStarting;
+		long st0 = System.Diagnostics.Stopwatch.GetTimestamp();
 		m_contactManager.Collide();
+		long st1 = System.Diagnostics.Stopwatch.GetTimestamp();
 		if (m_stepComplete && step.dt > 0f)
 		{
 			Solve(step);
 		}
+		long st2 = System.Diagnostics.Stopwatch.GetTimestamp();
 		if (m_continuousPhysics && step.dt > 0f)
 		{
 			SolveTOI(in step);
 		}
+		long st3 = System.Diagnostics.Stopwatch.GetTimestamp();
+		LastCollideMs = System.Diagnostics.Stopwatch.GetElapsedTime(st0, st1).TotalMilliseconds;
+		LastSolveIslandMs = System.Diagnostics.Stopwatch.GetElapsedTime(st1, st2).TotalMilliseconds;
+		LastSolveToiMs = System.Diagnostics.Stopwatch.GetElapsedTime(st2, st3).TotalMilliseconds;
 		if (step.dt > 0f)
 		{
 			m_inv_dt0 = step.inv_dt;
