@@ -344,8 +344,11 @@ public static class LooseFooting
 	}
 
 	/// <summary>
-	/// Whether the top cell row of tile (<paramref name="tileX"/>, <paramref name="tileY"/>) holds enough settled
-	/// powder or solid Noita matter to support a Terraria falling tile resting directly on top of it without a visible gap.
+	/// Whether the upper half (<c>ly = 0..1</c>, within 1 Noita pixel / 4 world pixels of the tile top) of tile
+	/// (<paramref name="tileX"/>, <paramref name="tileY"/>) holds enough settled powder or solid Noita matter to
+	/// support a Terraria falling tile resting on top of it without a visible floating gap. Allowing <c>ly = 1</c>
+	/// keeps uneven post-explosion craters from dropping sand when the surface sits just 4 px below a tile boundary,
+	/// while still rejecting shallow <c>ly = 2..3</c> rims that would leave an 8–12 px air gap or require evicting matter.
 	/// </summary>
 	public static bool SupportsFallingTile(CellWorld world, int tileX, int tileY, Func<int, int, CellWorld> viewAt = null)
 	{
@@ -355,7 +358,8 @@ public static class LooseFooting
 			return false;
 		int support = 0;
 		for (int lx = 0; lx < side; lx++) {
-			if (ProjectileSolid(world, x0 + lx, y0, viewAt) && ++support >= MinFallingTileSupportCells)
+			if ((ProjectileSolid(world, x0 + lx, y0, viewAt) || ProjectileSolid(world, x0 + lx, y0 + 1, viewAt)) &&
+				++support >= MinFallingTileSupportCells)
 				return true;
 		}
 		return false;

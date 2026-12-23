@@ -75,6 +75,24 @@ public static class TerrariaProjectileRules
 	public static bool ShouldDeflect(bool isFriendly, bool isHostile, bool guardsEnemy) =>
 		guardsEnemy ? (isFriendly && !isHostile) : (isHostile && !isFriendly);
 
+	/// <summary>
+	/// Whether a falling-block projectile (Terraria <c>aiStyle == ProjAIStyleID.FallingTile</c> or
+	/// <c>ProjectileID.Sets.FallingBlockTileItem</c>) represents a world-gravity terrain block or Dirt Rod block
+	/// rather than a combat projectile (Antlion sand spit, Snow Balla snowballs, or player Sandgun shots).
+	/// World falling blocks must never be proxied, repelled, orbited, slowed, or eaten by Noita perks or shields.
+	/// </summary>
+	public static bool IsWorldFallingBlock(bool isFallingBlockProjectile, bool isDirtBall, bool isAntlionSandSpit,
+		bool isFriendly, bool isHostile)
+	{
+		if (!isFallingBlockProjectile)
+			return false;
+		if (isAntlionSandSpit)
+			return false;
+		if (isDirtBall)
+			return true;
+		return isFriendly == isHostile;
+	}
+
 	public static bool CanReflect(int currentCooldownTicks, int currentTeam, int shieldTeam) =>
 		shieldTeam != TeamNone && currentCooldownTicks <= 0 && currentTeam != shieldTeam;
 

@@ -378,7 +378,7 @@ public sealed class LooseFootingProjectiles : ModSystem
 			return false;
 		Tile t = Main.tile[tx, ty];
 		return t.HasUnactuatedTile && Main.tileSolid[t.TileType] && !Main.tileSolidTop[t.TileType] &&
-			t.TopSlope && GroundBites.IsPixelShaped(tx, ty);
+			(t.TopSlope || t.IsHalfBlock) && GroundBites.IsPixelShaped(tx, ty);
 	}
 
 	private static Vector2 CollideProjectileWithMatter(On_Collision.orig_TileCollision orig,

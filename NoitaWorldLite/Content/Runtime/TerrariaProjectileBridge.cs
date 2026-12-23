@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using Microsoft.Xna.Framework;
+using NoitaWorld.Content.Cells;
 using NoitaWorld.Content.Creatures;
 using NoitaWorld.Content.Multiplayer;
 using NoitaWorld.Content.Perks;
@@ -18,11 +19,21 @@ namespace NoitaWorld.Content.Runtime;
 /// <summary>Filters native Terraria projectiles suitable for proxy bridging and field/shield/eater interaction.</summary>
 public static class TerrariaProjectileFilter
 {
+	public static bool IsWorldFallingBlock(Projectile p) =>
+		p != null && TerrariaProjectileRules.IsWorldFallingBlock(
+			TerrariaMatterCouplingProjectile.IsFallingBlockProjectile(p),
+			isDirtBall: p.type == ProjectileID.DirtBall,
+			isAntlionSandSpit: p.type == ProjectileID.SandBallFalling && p.ai[0] == 2f,
+			isFriendly: p.friendly,
+			isHostile: p.hostile);
+
 	public static bool IsNativeCombatProjectile(Projectile p)
 	{
 		if (p == null || !p.active || p.damage <= 0)
 			return false;
 		if (p.minion || p.sentry || p.bobber || p.aiStyle == ProjAIStyleID.HeldProjectile || p.netImportant)
+			return false;
+		if (IsWorldFallingBlock(p))
 			return false;
 		int type = p.type;
 		if ((uint)type < (uint)Main.projPet.Length && Main.projPet[type])
