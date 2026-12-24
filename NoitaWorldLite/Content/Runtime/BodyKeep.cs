@@ -720,9 +720,11 @@ public static partial class BodyKeep
 	public static Piece Load(TagCompound t)
 	{
 		int w = t.GetInt("w"), h = t.GetInt("h");
-		int area = checked(w * h);
+		if (w <= 0 || h <= 0 || (long)w * h > 4_000_000)
+			throw new InvalidDataException("incomplete body piece");
+		int area = w * h;
 		byte[] bits = t.GetByteArray("bits");
-		if (w <= 0 || h <= 0 || bits.Length != (area + 7) / 8 || !t.ContainsKey("type") || !t.ContainsKey("awake") || !t.ContainsKey("sleep"))
+		if (bits.Length != (area + 7) / 8 || !t.ContainsKey("type") || !t.ContainsKey("awake") || !t.ContainsKey("sleep"))
 			throw new InvalidDataException("incomplete body piece");
 		BodyType type = (BodyType)t.GetInt("type");
 		if (!Enum.IsDefined(type)) throw new InvalidDataException("body piece type");
@@ -755,7 +757,7 @@ public static partial class BodyKeep
 		return new Piece {
 			X = t.GetFloat("x"), Y = t.GetFloat("y"), Angle = t.GetFloat("a"), Vx = t.GetFloat("vx"), Vy = t.GetFloat("vy"), Spin = t.GetFloat("spin"), AngularDamping = t.GetFloat("angularDamping"),
 			Type = type, Awake = t.GetBool("awake"), Sleep = t.GetBool("sleep"), Made = made, Origin = t.GetByte("origin"),
-			EnvironmentSource = t.GetBool("environment"), NaturalRoot = t.ContainsKey("naturalRoot") ? Guid.Parse(t.GetString("naturalRoot")) : Guid.Empty,
+			EnvironmentSource = t.GetBool("environment"), NaturalRoot = t.ContainsKey("naturalRoot") && Guid.TryParse(t.GetString("naturalRoot"), out Guid naturalRoot) ? naturalRoot : Guid.Empty,
 			Gravity = t.ContainsKey("gravity") ? t.GetDouble("gravity") : null,
 			LinearDamping = t.ContainsKey("linearDamping") ? t.GetDouble("linearDamping") : null,
 			SleepConversion = t.GetBool("sleepConversion"),

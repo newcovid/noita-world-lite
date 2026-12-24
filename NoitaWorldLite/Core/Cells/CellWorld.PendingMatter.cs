@@ -17,21 +17,42 @@ public sealed partial class CellWorld
 		float Drift, byte Rest, byte Fall, uint Origin, uint Stain, uint Made, long ShockAge, uint VerticalSpeedBits = 0);
 	public readonly record struct PendingEmitterCell(uint Age, ushort Life, sbyte Direction, uint Colour, bool ExpiresIfUnplaced, int? WaitFrames = null);
 
+	private bool ValidNaturalHeatCell(ushort material, byte flags) =>
+		M.Kind[material] == CellKind.Fire ||
+		(Rules != null && material == Rules.Id("wood_static") && (flags & CellChunk.Burning) != 0);
+
+	private bool ValidTerminalHeatCell(ushort material, byte flags) =>
+		M.Kind[material] == CellKind.Fire ||
+		(Rules != null && Rules.Burnable[material] && (flags & CellChunk.Burning) != 0);
+
 	private PendingMatter SavePending(LiftedCell cell)
 	{
-		uint verticalSpeedBits = cell.Fall != 0 && CellChunk.ValidExplicitVerticalSpeed(cell.VerticalSpeedBits) ? cell.VerticalSpeedBits : 0;
+		uint verticalSpeedBits = cell.Fall != 0 && M.KeepsPausedFall(cell.Mat) && CellChunk.ValidExplicitVerticalSpeed(cell.VerticalSpeedBits)
+			? cell.VerticalSpeedBits : 0;
 		byte sourceFlags = cell.Fall == 0 || !M.KeepsPausedFall(cell.Mat)
 			? (byte)(cell.Flags & ~CellChunk.FallPaused)
 			: cell.Flags;
-		PendingNaturalHeat? heat = cell.NaturalBoxHeat || cell.TerminalBoxHeat || cell.CarriedLiquid || cell.GroundSprite != null
-			? new(cell.Life, unchecked((uint)Frame - cell.Born), cell.Heat, cell.Vx, cell.Rest, cell.Fall,
+		float drift = float.IsFinite(cell.Vx) ? cell.Vx : 0f;
+		int damage = Math.Max(0, cell.Damage);
+		bool carriedLiquid = cell.CarriedLiquid && LiquidContact.PlainLiquid(this, cell.Mat);
+		CellGroundSprite groundSprite = !carriedLiquid && cell.GroundSprite != null && IsGroundSpriteMaterial(cell.Mat)
+			? cell.GroundSprite : null;
+		bool terminalBoxHeat = cell.TerminalBoxHeat && ValidTerminalHeatCell(cell.Mat, sourceFlags);
+		bool naturalBoxHeat = cell.NaturalBoxHeat && !terminalBoxHeat && !carriedLiquid && groundSprite == null &&
+			ValidNaturalHeatCell(cell.Mat, sourceFlags);
+		bool barrelWater = cell.BarrelWater && InBounds(cell.X, cell.Y) && IsBarrelMaterial(cell.Mat);
+		PendingNaturalHeat? heat = naturalBoxHeat || terminalBoxHeat || carriedLiquid || groundSprite != null
+			? new(cell.Life, unchecked((uint)Frame - cell.Born), cell.Heat, drift, cell.Rest, cell.Fall,
 				cell.Origin, cell.Stain, cell.Made, cell.Shocked > 0 ? Frame - cell.Shocked : -1, verticalSpeedBits)
 			: null;
-		return new(cell.X, cell.Y, cell.Mat, sourceFlags, cell.Fragment, heat, cell.TerminalBoxHeat, cell.BarrelWater, cell.CarriedLiquid,
-			cell.Damage, cell.Damage > 0 ? cell.Stain : 0, cell.Damage > 0 ? (cell.Made != 0 ? cell.Made : MadeColourOf(cell.Mat, cell.Origin)) : 0,
-			cell.EmitterCell ? new(unchecked((uint)Frame - cell.Born), cell.Life, (sbyte)Math.Sign(cell.Vx), cell.Made,
-				cell.PlacementDeadline != long.MaxValue, cell.PlacementDeadline is long.MaxValue or long.MinValue ? null : (int)Math.Clamp(cell.PlacementDeadline - Frame, -1, 60)) : null) {
-			GroundSprite = cell.GroundSprite,
+		bool emitterExpires = cell.PlacementDeadline != long.MaxValue;
+		int? emitterWait = emitterExpires && cell.PlacementDeadline != long.MinValue
+			? (int)Math.Clamp(cell.PlacementDeadline - Frame, -1, 60) : null;
+		return new(cell.X, cell.Y, cell.Mat, sourceFlags, cell.Fragment, heat, terminalBoxHeat, barrelWater, carriedLiquid,
+			damage, damage > 0 ? cell.Stain : 0, damage > 0 ? (cell.Made != 0 ? cell.Made : MadeColourOf(cell.Mat, cell.Origin)) : 0,
+			cell.EmitterCell ? new(unchecked((uint)Frame - cell.Born), cell.Life, (sbyte)Math.Sign(drift), cell.Made,
+				emitterExpires, emitterWait) : null) {
+			GroundSprite = groundSprite,
 		};
 	}
 	internal void Drop(LiftedCell cell) => _displaced.Add(cell);
@@ -43,7 +64,8 @@ public sealed partial class CellWorld
 			if (p.PickedUp is { } source)
 				cells.Add(SavePending(source.Cell with { X = (int)p.X, Y = (int)p.Y, Flags = (byte)(source.Cell.Flags | p.SourceFlags) }));
 			else if (p.CarriesCell)
-				cells.Add(new((int)p.X, (int)p.Y, p.Material, (byte)(p.SourceFlags | (p.Spent ? CellChunk.Spent : 0)), p.Fragment, BarrelWater: p.BarrelWater,
+				cells.Add(new((int)p.X, (int)p.Y, p.Material, (byte)(p.SourceFlags | (p.Spent ? CellChunk.Spent : 0)), p.Fragment,
+					BarrelWater: p.BarrelWater && InBounds((int)p.X, (int)p.Y) && IsBarrelMaterial(p.Material),
 					Emitter: p.Birth is { } b ? new(unchecked((uint)Frame - b.Born), b.Life, b.Direction, p.BirthColour, p.ExpiresIfUnplaced) : null));
 		foreach (var c in _homeless) cells.Add(SavePending(c));
 		foreach (var c in _displaced) cells.Add(SavePending(c));
@@ -52,48 +74,98 @@ public sealed partial class CellWorld
 		return cells.ToArray();
 	}
 	/// <summary>Reopened flying and waiting matter lands through the normal collision-safe placement queue.</summary>
-	public void RestorePendingMatter(PendingMatter cell)
+	public void RestorePendingMatter(PendingMatter cell) => RestorePendingMatter(cell, out _);
+
+	internal void RestorePendingMatter(PendingMatter cell, out int repaired)
 	{
+		repaired = 0;
 		if (cell.Material == 0 || cell.Material >= M.Count) return;
 		int x = Width > 0 ? Math.Clamp(cell.X, 0, Width - 1) : cell.X;
 		int y = Height > 0 ? Math.Clamp(cell.Y, 0, Height - 1) : cell.Y;
-		if (cell.Damage < 0) throw new System.IO.InvalidDataException("saved pending cell damage");
-		if (cell.TerminalBoxHeat && !cell.Heat.HasValue)
-			throw new System.IO.InvalidDataException("saved terminal electrical pending heat state");
-		if (cell.GroundSprite != null && (!IsGroundSpriteMaterial(cell.Material) || !cell.Heat.HasValue))
-			throw new System.IO.InvalidDataException("saved pending ground sprite");
-		if (cell.CarriedLiquid && (!cell.Heat.HasValue || !LiquidContact.PlainLiquid(this, cell.Material)))
-			throw new System.IO.InvalidDataException("saved carried liquid state");
+		int damage = cell.Damage;
+		if (damage < 0) {
+			damage = 0;
+			repaired++;
+		}
+		bool barrelWater = cell.BarrelWater;
+		if (barrelWater && (!InBounds(x, y) || !IsBarrelMaterial(cell.Material))) {
+			barrelWater = false;
+			repaired++;
+		}
+		bool terminalBoxHeat = cell.TerminalBoxHeat;
+		if (terminalBoxHeat && !cell.Heat.HasValue) {
+			terminalBoxHeat = false;
+			repaired++;
+		}
+		CellGroundSprite groundSprite = cell.GroundSprite;
+		if (groundSprite != null && (!IsGroundSpriteMaterial(cell.Material) || !cell.Heat.HasValue)) {
+			groundSprite = null;
+			repaired++;
+		}
+		bool carriedLiquid = cell.CarriedLiquid;
+		if (carriedLiquid && (!cell.Heat.HasValue || !LiquidContact.PlainLiquid(this, cell.Material))) {
+			carriedLiquid = false;
+			repaired++;
+		}
+		if (carriedLiquid && groundSprite != null) {
+			groundSprite = null;
+			repaired++;
+		}
 		if (cell.Heat is { } heat) {
-			if (!float.IsFinite(heat.Drift)) throw new System.IO.InvalidDataException("saved pending horizontal velocity");
-			if (heat.VerticalSpeedBits != 0 && !CellChunk.ValidExplicitVerticalSpeed(heat.VerticalSpeedBits))
-				throw new System.IO.InvalidDataException("saved pending vertical velocity");
-			uint verticalSpeedBits = heat.Fall == 0 ? 0u : heat.VerticalSpeedBits;
+			float drift = heat.Drift;
+			if (!float.IsFinite(drift)) {
+				drift = 0f;
+				repaired++;
+			}
+			uint verticalSpeedBits = heat.VerticalSpeedBits;
+			if (verticalSpeedBits != 0 && (heat.Fall == 0 || !M.KeepsPausedFall(cell.Material) || !CellChunk.ValidExplicitVerticalSpeed(verticalSpeedBits))) {
+				verticalSpeedBits = 0u;
+				repaired++;
+			}
 			byte sourceFlags = heat.Fall == 0 || !M.KeepsPausedFall(cell.Material)
 				? (byte)(cell.SourceFlags & ~CellChunk.FallPaused)
 				: cell.SourceFlags;
-			if (cell.GroundSprite == null && (!cell.CarriedLiquid || cell.TerminalBoxHeat) && M.Kind[cell.Material] != CellKind.Fire &&
-				((cell.TerminalBoxHeat ? !Rules.Burnable[cell.Material] : cell.Material != Rules.Id("wood_static")) ||
-				(sourceFlags & CellChunk.Burning) == 0))
-				throw new System.IO.InvalidDataException("saved electrical pending heat material");
-			var lifted = new LiftedCell(x, y, cell.Material, heat.Life, unchecked((uint)Frame - heat.Age),
-				heat.Temperature, heat.Drift, heat.Rest, heat.Fall, heat.Origin, sourceFlags,
-				heat.Stain, Made: heat.Made, Fragment: cell.Fragment, NaturalBoxHeat: cell.GroundSprite == null && !cell.TerminalBoxHeat && !cell.CarriedLiquid,
-				TerminalBoxHeat: cell.TerminalBoxHeat, BarrelWater: cell.BarrelWater, CarriedLiquid: cell.CarriedLiquid, Damage: cell.Damage, GroundSprite: cell.GroundSprite) {
-				VerticalSpeedBits = verticalSpeedBits,
-			};
-			if (heat.ShockAge >= 0)
-				_homeless.Add(lifted with { Shocked = Math.Max(1, (int)(Frame - heat.ShockAge)) });
-			else
-				_displaced.Add(lifted);
-			return;
+			if (sourceFlags != cell.SourceFlags) repaired++;
+			if (terminalBoxHeat && !ValidTerminalHeatCell(cell.Material, sourceFlags)) {
+				terminalBoxHeat = false;
+				repaired++;
+			}
+			bool naturalBoxHeat = groundSprite == null && !terminalBoxHeat && !carriedLiquid;
+			if (naturalBoxHeat && !ValidNaturalHeatCell(cell.Material, sourceFlags)) {
+				naturalBoxHeat = false;
+				repaired++;
+			}
+			if (naturalBoxHeat || terminalBoxHeat || carriedLiquid || groundSprite != null) {
+				var lifted = new LiftedCell(x, y, cell.Material, heat.Life, unchecked((uint)Frame - heat.Age),
+					heat.Temperature, drift, heat.Rest, heat.Fall, heat.Origin, sourceFlags,
+					heat.Stain, Made: heat.Made, Fragment: cell.Fragment, NaturalBoxHeat: naturalBoxHeat,
+					TerminalBoxHeat: terminalBoxHeat, BarrelWater: barrelWater, CarriedLiquid: carriedLiquid, Damage: damage, GroundSprite: groundSprite) {
+					VerticalSpeedBits = verticalSpeedBits,
+				};
+				if (heat.ShockAge >= 0)
+					_homeless.Add(lifted with { Shocked = Math.Max(1, (int)(Frame - heat.ShockAge)) });
+				else
+					_displaced.Add(lifted);
+				return;
+			}
 		}
-		if (cell.Emitter?.WaitFrames is < -1 or > 60 || cell.Emitter is { ExpiresIfUnplaced: false, WaitFrames: not null })
-			throw new System.IO.InvalidDataException("saved emitter placement deadline");
-		CellBirth? birth = cell.Emitter is { } b ? new(unchecked((uint)Frame - b.Age), b.Life, b.Direction) : null;
-		long deadline = cell.Emitter?.ExpiresIfUnplaced == true ? long.MinValue : long.MaxValue;
-		if (cell.Emitter?.WaitFrames is int frames) deadline = Frame + frames;
+		PendingEmitterCell? emitter = cell.Emitter;
+		if (emitter is { } e) {
+			int? wait = e.WaitFrames;
+			if (!e.ExpiresIfUnplaced && wait.HasValue) {
+				wait = null;
+				repaired++;
+			}
+			else if (wait is < -1 or > 60) {
+				wait = Math.Clamp(wait.Value, -1, 60);
+				repaired++;
+			}
+			emitter = e with { WaitFrames = wait };
+		}
+		CellBirth? birth = emitter is { } b ? new(unchecked((uint)Frame - b.Age), b.Life, b.Direction) : null;
+		long deadline = emitter?.ExpiresIfUnplaced == true ? long.MinValue : long.MaxValue;
+		if (emitter?.WaitFrames is int frames) deadline = Frame + frames;
 		Drop(x, y, cell.Material, (cell.SourceFlags & CellChunk.Spent) != 0, (byte)(cell.SourceFlags & (CellChunk.EnemyMatter | CellChunk.PerkPowder)),
-			cell.Fragment, cell.BarrelWater, cell.Emitter?.Colour ?? cell.DamageMade, cell.Damage, cell.DamageStain, birth, deadline);
+			cell.Fragment, barrelWater, emitter?.Colour ?? cell.DamageMade, damage, cell.DamageStain, birth, deadline);
 	}
 }

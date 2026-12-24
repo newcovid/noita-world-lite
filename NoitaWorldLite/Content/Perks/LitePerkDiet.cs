@@ -1091,13 +1091,16 @@ public sealed class PerkDietControls : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
-		var rows = new List<TagCompound>();
-		foreach (var (character, satiety) in WorldFood) {
-			var row = new TagCompound { ["id"] = character.ToString("N") };
-			WriteSatiety(row, satiety, "food");
-			rows.Add(row);
-		}
-		tag["food"] = rows;
+		if (Runtime.NativeGoldSaving.CopySnapshot<PerkDietControls>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => {
+			var rows = new List<TagCompound>(WorldFood.Count);
+			foreach (var (character, satiety) in WorldFood) {
+				var row = new TagCompound { ["id"] = character.ToString("N") };
+				WriteSatiety(row, satiety, "food");
+				rows.Add(row);
+			}
+			tag["food"] = rows;
+		});
 	}
 
 	public override void LoadWorldData(TagCompound tag)

@@ -44,6 +44,8 @@ internal static class PotionThrowWorldEscrow
 	private static Plan _armed;
 	private static NoitaEntity _candidate;
 	private static readonly Dictionary<Guid, Plan> Held = [];
+	private static readonly Dictionary<string, List<TagCompound>> Quarantined = new(StringComparer.Ordinal);
+	internal static int QuarantinedCount => Quarantined.Values.Sum(list => list.Count);
 
 	internal sealed record Plan(Guid Admission, PotionThrowRoleEscrow.Held Role, Vector2 Origin, Vector2 Direction)
 	{
@@ -54,11 +56,12 @@ internal static class PotionThrowWorldEscrow
 
 		internal static Plan Read(TagCompound tag)
 		{
-			Guid admission = Guid.ParseExact(tag.GetString("admission"), "N");
+			if (!Guid.TryParseExact(tag.GetString("admission"), "N", out Guid admission) || admission == Guid.Empty)
+				throw new InvalidDataException("The stored potion throw has an invalid admission identity.");
 			var role = PotionThrowRoleEscrow.Held.Read(tag.GetCompound("role"));
 			var origin = new Vector2(tag.GetFloat("x"), tag.GetFloat("y"));
 			var direction = new Vector2(tag.GetFloat("dx"), tag.GetFloat("dy"));
-			if (admission == Guid.Empty || !Finite(origin) || !ValidDirection(direction))
+			if (!Finite(origin) || !ValidDirection(direction))
 				throw new InvalidDataException("The stored potion throw did not preserve its admitted transform.");
 			return new(admission, role, origin, direction);
 		}
@@ -67,6 +70,7 @@ internal static class PotionThrowWorldEscrow
 	internal static void Clear()
 	{
 		Held.Clear();
+		Quarantined.Clear();
 		Bodies.Clear();
 		Spent.Clear();
 		Returned.Clear();
@@ -249,6 +253,7 @@ internal static class PotionThrowWorldEscrow
 			player is not { active: true, dead: false, ghost: false } || slot is < 0 or >= 10 || owner == Guid.Empty ||
 			action == Guid.Empty || !Finite(aim) || player.inventory[slot].ModItem is not NoitaThing { IsPotion: true } bottle ||
 			bottle.ContainerIdentity == Guid.Empty || bottle.OwnershipEpoch == Guid.Empty || Held.ContainsKey(action) ||
+			WorldPotionCustody.Suppresses(action) || WorldPotionCustody.IsContainerPaused(bottle.ContainerIdentity) ||
 			ActiveContainer(bottle.ContainerIdentity) || ConsumedEpoch(bottle.ContainerIdentity, bottle.OwnershipEpoch) ||
 			NaturalPotionHandoff.PayloadDigest(bottle.Item) is not { } digest)
 			return null;
@@ -280,6 +285,8 @@ internal static class PotionThrowWorldEscrow
 	internal static bool Recover(Plan plan, bool prepared)
 	{
 		Guid action = plan.Role.Action;
+		if (WorldPotionCustody.Suppresses(action) || WorldPotionCustody.IsContainerPaused(plan.Role.Container))
+			return false;
 		if (Current(action) is { } live) {
 			if (live.Admission != plan.Admission || !SameReceipt(live.Role, plan.Role) ||
 				live.Origin != plan.Origin || live.Direction != plan.Direction)
@@ -301,6 +308,8 @@ internal static class PotionThrowWorldEscrow
 	internal static bool Archive(NaturalPotionClaim claim, Plan recovered, bool hasBody)
 	{
 		Guid action = claim.Source;
+		if (WorldPotionCustody.Suppresses(action) || WorldPotionCustody.IsContainerPaused(claim.Container))
+			return false;
 		var plan = Current(action) ?? recovered;
 		if (plan == null || plan.Role.World != claim.World || plan.Role.Container != claim.Container ||
 			NaturalPotionClaim.SourceEpoch(action, claim.Container) != claim.BeforeEpoch ||
@@ -316,7 +325,7 @@ internal static class PotionThrowWorldEscrow
 		return true;
 	}
 
-	internal static bool HasTrackedActions => Held.Count > 0;
+	internal static bool HasTrackedActions => Held.Count > 0 || Quarantined.Count > 0;
 	internal static bool IsSpent(Guid action) => Spent.Contains(action);
 
 	internal static bool ActiveContainer(Guid container) =>
@@ -342,10 +351,27 @@ internal static class PotionThrowWorldEscrow
 	internal static bool IsReturned(Guid action, Guid container) =>
 		Returned.Contains(action) && Current(action)?.Role.Container == container;
 
+	private static bool TryReadPlan(TagCompound row, out Plan plan)
+	{
+		try {
+			plan = Plan.Read(row);
+			return true;
+		}
+		catch (Exception ex) when (ex is InvalidDataException or FormatException or ArgumentException or KeyNotFoundException or InvalidOperationException) {
+			plan = null;
+			return false;
+		}
+	}
+
 	internal static Plan FindOnDisk(TagCompound spawns, string field, Guid action)
 	{
-		return spawns.GetList<TagCompound>(field).Select(Plan.Read)
-			.SingleOrDefault(plan => plan.Role.Action == action);
+		Plan found = null;
+		foreach (var row in spawns.GetList<TagCompound>(field)) {
+			if (!TryReadPlan(row, out var plan) || plan.Role.Action != action) continue;
+			if (found != null) throw new InvalidOperationException("Sequence contains more than one matching element");
+			found = plan;
+		}
+		return found;
 	}
 
 	internal static void MarkPendingRestored(TagCompound record)
@@ -366,6 +392,7 @@ internal static class PotionThrowWorldEscrow
 			world.UniqueId != receipt.World || player is not { active: true, dead: false, ghost: false } ||
 			player.GetModPlayer<PerkCharacterIdentity>().Id != receipt.Owner || !Finite(aim) ||
 			!player.inventory[receipt.Slot].IsAir ||
+			WorldPotionCustody.Suppresses(receipt.Action) || WorldPotionCustody.IsContainerPaused(receipt.Container) ||
 			Held.ContainsKey(receipt.Action) || ActiveContainer(receipt.Container) || ConsumedEpoch(receipt.Container, receipt.Epoch))
 			return null;
 		Vector2 origin = Pickups.ThrowOrigin(player, aim, out Vector2 direction);
@@ -377,102 +404,188 @@ internal static class PotionThrowWorldEscrow
 		return plan;
 	}
 
+	private static void AddQuarantined(string field, TagCompound row, string reason)
+	{
+		if (!Quarantined.TryGetValue(field, out var list)) Quarantined[field] = list = [];
+		list.Add(row);
+		bool attributed = false;
+		if (row != null) {
+			try {
+				if (row.TryGet("role", out TagCompound role)) {
+					try {
+						if (Guid.TryParse(role.GetString("action"), out Guid action) && action != Guid.Empty) {
+							WorldPotionCustody.PauseSource(action, $"quarantined escrow ({field}): {reason}");
+							attributed = true;
+						}
+					}
+					catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+					try {
+						if (Guid.TryParse(role.GetString("container"), out Guid container) && container != Guid.Empty) {
+							WorldPotionCustody.PauseContainer(container);
+							attributed = true;
+						}
+					}
+					catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+				}
+			}
+			catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+		}
+		if (!attributed)
+			WorldPotionCustody.PauseUnresolved($"escrow ({field}): {reason}");
+	}
+
+	private static void AppendField(TagCompound tag, string field, List<TagCompound> rows)
+	{
+		if (Quarantined.TryGetValue(field, out var extra))
+			rows.AddRange(extra);
+		if (rows.Count > 0)
+			tag[field] = rows;
+	}
+
 	internal static void Save(TagCompound tag, Guid world, IReadOnlyList<NoitaSpawns.Stored> calls, IEnumerable<TagCompound> spills)
 	{
-		if (Held.Count == 0) return;
-		if (Held.Values.Any(row => row.Role.World != world))
-			throw new InvalidDataException("The world capture includes a held potion from another world.");
+		if (Held.Count == 0 && Quarantined.Count == 0) return;
+		var spillList = spills as IReadOnlyList<TagCompound> ?? spills.ToList();
+		int invalid = 0;
+
+		List<TagCompound> Collect(IEnumerable<Plan> source, string field, Action<Plan> validate)
+		{
+			var rows = new List<TagCompound>();
+			foreach (var row in source) {
+				var saved = row.Save();
+				try {
+					if (row.Role.World != world)
+						throw new InvalidDataException("The world capture includes a held potion from another world.");
+					validate(row);
+				}
+				catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or InvalidOperationException) {
+					invalid++;
+					WorldPotionCustody.PauseSource(row.Role.Action, $"inconsistent escrow ({field}) during save: {ex.Message}");
+					WorldPotionCustody.PauseContainer(row.Role.Container);
+				}
+				rows.Add(saved);
+			}
+			return rows;
+		}
+
 		var prepared = Held.Values.Where(row => Prepared.Contains(row.Role.Action)).ToArray();
-		foreach (var row in prepared) RequireNoBody(calls, row.Role.Action);
-		if (prepared.Length > 0) tag[PrepareField] = prepared.Select(row => row.Save()).ToList();
+		AppendField(tag, PrepareField, Collect(prepared, PrepareField, row => RequireNoBody(calls, row.Role.Action)));
+
 		var held = Held.Values.Where(row => !Bodies.Contains(row.Role.Action) && !Pending.Contains(row.Role.Action) &&
 			!Prepared.Contains(row.Role.Action) && !Spent.Contains(row.Role.Action) && !Returned.Contains(row.Role.Action) &&
-			!Canceled.Contains(row.Role.Action))
-			.Select(row => row.Save()).ToList();
-		if (held.Count > 0) tag[Field] = held;
+			!Canceled.Contains(row.Role.Action)).ToArray();
+		AppendField(tag, Field, Collect(held, Field, _ => { }));
+
 		var dying = Held.Values.Where(row => Pending.Contains(row.Role.Action) ||
-			Bodies.Contains(row.Role.Action) && SpillCopies(spills, row.Role.Action) != 0).ToArray();
-		foreach (var row in dying) RequirePending(calls, spills, row.Role.Action);
+			Bodies.Contains(row.Role.Action) && SpillCopies(spillList, row.Role.Action) != 0).ToArray();
 		var dyingIds = dying.Select(row => row.Role.Action).ToHashSet();
-		if (dying.Length > 0) tag[PendingField] = dying.Select(row => row.Save()).ToList();
+		AppendField(tag, PendingField, Collect(dying, PendingField, row => RequirePending(calls, spillList, row.Role.Action)));
+
 		var live = Held.Values.Where(row => Bodies.Contains(row.Role.Action) && !dyingIds.Contains(row.Role.Action)).ToArray();
-		foreach (var action in live) RequireBody(calls, action.Role.Action);
-		if (live.Length > 0) tag[BodyField] = live.Select(row => row.Save()).ToList();
+		AppendField(tag, BodyField, Collect(live, BodyField, row => RequireBody(calls, row.Role.Action)));
+
 		var terminal = Held.Values.Where(row => Spent.Contains(row.Role.Action)).ToArray();
-		foreach (var row in terminal) {
+		AppendField(tag, SpentField, Collect(terminal, SpentField, row => {
 			RequireNoBody(calls, row.Role.Action);
-			if (SpillCopies(spills, row.Role.Action) != 0)
+			if (SpillCopies(spillList, row.Role.Action) != 0)
 				throw new InvalidDataException("A spent potion also retains a pending spill.");
-		}
-		if (terminal.Length > 0) tag[SpentField] = terminal.Select(row => row.Save()).ToList();
+		}));
+
 		var returns = Held.Values.Where(row => Returned.Contains(row.Role.Action)).ToArray();
-		foreach (var row in returns) {
+		AppendField(tag, ReturnedField, Collect(returns, ReturnedField, row => {
 			RequireNoBody(calls, row.Role.Action);
 			if (NaturalPotionClaims.Find(row.Role.Action)?.Container != row.Role.Container ||
-				SpillCopies(spills, row.Role.Action) != 0)
+				SpillCopies(spillList, row.Role.Action) != 0)
 				throw new InvalidDataException("The returned potion has no unique delivery claim.");
-		}
-		if (returns.Length > 0) tag[ReturnedField] = returns.Select(row => row.Save()).ToList();
+		}));
+
 		var canceled = Held.Values.Where(row => Canceled.Contains(row.Role.Action)).ToArray();
-		foreach (var row in canceled) {
+		AppendField(tag, CanceledField, Collect(canceled, CanceledField, row => {
 			RequireNoBody(calls, row.Role.Action);
-			if (SpillCopies(spills, row.Role.Action) != 0)
+			if (SpillCopies(spillList, row.Role.Action) != 0)
 				throw new InvalidDataException("A canceled potion retains a pending spill.");
-		}
-		if (canceled.Length > 0) tag[CanceledField] = canceled.Select(row => row.Save()).ToList();
+		}));
+
+		if (invalid > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"PotionThrowWorldEscrow: preserved {invalid} inconsistent escrow records in quarantine during world save.");
 	}
 
 	internal static void Load(TagCompound tag, Guid world)
 	{
+		Quarantined.Clear();
 		HashSet<Guid> activeContainers = [];
 		HashSet<(Guid Container, Guid Epoch)> consumed = [];
 		var spills = tag.GetList<TagCompound>("naturalSpills");
+		int quarantined = 0;
 		foreach (var field in new[] { PrepareField, Field, BodyField, PendingField, SpentField, ReturnedField, CanceledField }) {
 			foreach (var row in tag.GetList<TagCompound>(field)) {
-				var plan = Plan.Read(row);
-				bool active = field != ReturnedField && field != SpentField && field != CanceledField;
-				if (plan.Role.World != world || active && !activeContainers.Add(plan.Role.Container) ||
-					!consumed.Add((plan.Role.Container, plan.Role.Epoch)) || !Held.TryAdd(plan.Role.Action, plan))
-					throw new InvalidDataException("Duplicate or foreign held potion in the world snapshot.");
-				if (field == PrepareField) {
-					RequireNoBody(NoitaSpawns.Calls, plan.Role.Action);
-					Prepared.Add(plan.Role.Action);
+				try {
+					var plan = Plan.Read(row);
+					bool active = field != ReturnedField && field != SpentField && field != CanceledField;
+					if (plan.Role.World != world || active && activeContainers.Contains(plan.Role.Container) ||
+						consumed.Contains((plan.Role.Container, plan.Role.Epoch)) || Held.ContainsKey(plan.Role.Action))
+						throw new InvalidDataException("Duplicate or foreign held potion in the world snapshot.");
+					if (field == PrepareField) {
+						RequireNoBody(NoitaSpawns.Calls, plan.Role.Action);
+					}
+					else if (field == BodyField) {
+						RequireBody(NoitaSpawns.Calls, plan.Role.Action);
+					}
+					else if (field == PendingField) {
+						RequirePending(NoitaSpawns.Calls, spills, plan.Role.Action);
+					}
+					else if (field == SpentField) {
+						if (SpillCopies(spills, plan.Role.Action) != 0)
+							throw new InvalidDataException("A spent potion also retains a pending spill.");
+						RequireNoBody(NoitaSpawns.Calls, plan.Role.Action);
+					}
+					else if (field == CanceledField) {
+						RequireNoBody(NoitaSpawns.Calls, plan.Role.Action);
+						if (SpillCopies(spills, plan.Role.Action) != 0)
+							throw new InvalidDataException("A canceled potion retains a pending spill.");
+					}
+					else if (field == ReturnedField) {
+						RequireNoBody(NoitaSpawns.Calls, plan.Role.Action);
+						if (SpillCopies(spills, plan.Role.Action) != 0)
+							throw new InvalidDataException("The returned potion also retains a pending spill.");
+					}
+					if (active) activeContainers.Add(plan.Role.Container);
+					consumed.Add((plan.Role.Container, plan.Role.Epoch));
+					Held.Add(plan.Role.Action, plan);
+					if (field == PrepareField) Prepared.Add(plan.Role.Action);
+					else if (field == BodyField) Bodies.Add(plan.Role.Action);
+					else if (field == PendingField) Pending.Add(plan.Role.Action);
+					else if (field == SpentField) Spent.Add(plan.Role.Action);
+					else if (field == CanceledField) Canceled.Add(plan.Role.Action);
+					else if (field == ReturnedField) Returned.Add(plan.Role.Action);
 				}
-				else if (field == BodyField) {
-					RequireBody(NoitaSpawns.Calls, plan.Role.Action);
-					Bodies.Add(plan.Role.Action);
-				}
-				else if (field == PendingField) {
-					RequirePending(NoitaSpawns.Calls, spills, plan.Role.Action);
-					Pending.Add(plan.Role.Action);
-				}
-				else if (field == SpentField) {
-					if (SpillCopies(spills, plan.Role.Action) != 0)
-						throw new InvalidDataException("A spent potion also retains a pending spill.");
-					RequireNoBody(NoitaSpawns.Calls, plan.Role.Action);
-					Spent.Add(plan.Role.Action);
-				}
-				else if (field == CanceledField) {
-					RequireNoBody(NoitaSpawns.Calls, plan.Role.Action);
-					if (SpillCopies(spills, plan.Role.Action) != 0)
-						throw new InvalidDataException("A canceled potion retains a pending spill.");
-					Canceled.Add(plan.Role.Action);
-				}
-				else if (field == ReturnedField) {
-					RequireNoBody(NoitaSpawns.Calls, plan.Role.Action);
-					if (SpillCopies(spills, plan.Role.Action) != 0)
-						throw new InvalidDataException("The returned potion also retains a pending spill.");
-					Returned.Add(plan.Role.Action);
+				catch (Exception ex) when (ex is InvalidDataException or IOException or FormatException or ArgumentException or KeyNotFoundException or InvalidOperationException) {
+					quarantined++;
+					AddQuarantined(field, row, ex.Message);
 				}
 			}
 		}
+		if (quarantined > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"PotionThrowWorldEscrow: quarantined {quarantined} unreadable or conflicting saved throw-escrow records.");
 	}
 
 	internal static void ValidateReturnedClaims()
 	{
-		foreach (Guid action in Returned)
-			if (NaturalPotionClaims.Find(action)?.Container != Current(action).Role.Container)
-				throw new InvalidDataException("The returned potion has no unique delivery claim.");
+		int quarantined = 0;
+		foreach (Guid action in Returned.ToArray()) {
+			var plan = Current(action);
+			if (plan == null || NaturalPotionClaims.Find(action)?.Container != plan.Role.Container) {
+				quarantined++;
+				Returned.Remove(action);
+				Held.Remove(action);
+				if (plan != null)
+					AddQuarantined(ReturnedField, plan.Save(), "returned potion has no unique delivery claim");
+				else
+					WorldPotionCustody.PauseSource(action, "returned potion has no unique delivery claim");
+			}
+		}
+		if (quarantined > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"PotionThrowWorldEscrow: quarantined {quarantined} returned throw records lacking a matching delivery claim.");
 	}
 
 	private static int SpillCopies(IEnumerable<TagCompound> spills, Guid action) =>
@@ -532,7 +645,10 @@ internal static class PotionThrowWorldEscrow
 		if (NaturalPotionDiskReader.ReadNativeWorld(native) != expected.Role.World) return new(null, null, false);
 		var tag = NaturalPotionDiskReader.ReadSpawns(NaturalPotionDiskReader.ReadCompleteSidecar(mod));
 		string field = canceled ? CanceledField : prepared ? PrepareField : Field;
-		var held = tag.GetList<TagCompound>(field).Select(Plan.Read).Where(row => row.Role.Action == expected.Role.Action).ToArray();
+		var held = new List<Plan>();
+		foreach (var candidate in tag.GetList<TagCompound>(field))
+			if (TryReadPlan(candidate, out var parsed) && parsed.Role.Action == expected.Role.Action)
+				held.Add(parsed);
 		byte[] ids = tag.GetByteArray("identities");
 		if (ids.Length % 16 != 0 || Enumerable.Range(0, ids.Length / 16)
 			.Any(index => new Guid(ids.AsSpan(index * 16, 16)) == expected.Role.Action) ||

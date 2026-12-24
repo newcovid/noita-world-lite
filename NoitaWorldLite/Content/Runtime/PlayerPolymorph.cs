@@ -289,8 +289,14 @@ public sealed class PlayerShape : ModPlayer
 		Reset();
 		_savedLife = tag.ContainsKey("polymorphLife") ? Math.Clamp(tag.GetInt("polymorphLife"), 1, PolymorphRecord.MaxLife) : -1;
 		if (tag.ContainsKey("polymorph")) {
-			_pending = PolymorphRecord.Load(tag.GetByteArray("polymorph"));
-			_savedLife = _pending.OriginalLife;
+			try {
+				_pending = PolymorphRecord.Load(tag.GetByteArray("polymorph"));
+				_savedLife = _pending.OriginalLife;
+			}
+			catch (Exception ex) when (ex is System.IO.InvalidDataException or System.IO.EndOfStreamException or System.IO.IOException or ArgumentException) {
+				_pending = null;
+				NoitaWorldMod.Instance?.Logger.Warn("PlayerPolymorph: discarded unreadable saved polymorph record.", ex);
+			}
 		}
 	}
 

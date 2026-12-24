@@ -25,7 +25,11 @@ public sealed class PerkArtifact : ModSystem
 	internal readonly record struct ThrowPlan(Guid Identity, Vector2 Origin, Vector2 Direction);
 
 	public override void ClearWorld() => Activated.Clear();
-	public override void SaveWorldData(TagCompound tag) => tag["activated"] = Activated.Select(id => id.ToString("N")).ToList();
+	public override void SaveWorldData(TagCompound tag)
+	{
+		if (Runtime.NativeGoldSaving.CopySnapshot<PerkArtifact>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => tag["activated"] = Activated.Select(id => id.ToString("N")).ToList());
+	}
 	public override void LoadWorldData(TagCompound tag)
 	{
 		Activated.Clear();

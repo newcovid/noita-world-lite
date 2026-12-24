@@ -76,7 +76,10 @@ public sealed class LiteBossChecklist : ModSystem
 	public override void ClearWorld() => _downed.Clear();
 	public override void SaveWorldData(TagCompound tag)
 	{
-		if (_downed.Count > 0) tag["downed"] = _downed.Order(StringComparer.Ordinal).ToList();
+		if (Runtime.NativeGoldSaving.CopySnapshot<LiteBossChecklist>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => {
+			if (_downed.Count > 0) tag["downed"] = _downed.Order(StringComparer.Ordinal).ToList();
+		});
 	}
 	public override void LoadWorldData(TagCompound tag) => _downed.UnionWith(tag.GetList<string>("downed"));
 

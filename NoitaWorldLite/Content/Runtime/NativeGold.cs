@@ -213,12 +213,22 @@ public sealed class NativeGold : ModSystem
 	}
 	private static TagCompound Capture(NoitaEntity entity, State state)
 	{
+		if (!IsGoldFile(entity.FilePath) || !float.IsFinite(entity.X) || !float.IsFinite(entity.Y))
+			return null;
+		Guid id = entity.PersistentId != Guid.Empty ? entity.PersistentId : Guid.NewGuid();
 		var life = entity.First("LifetimeComponent");
+		long gold = Math.Clamp(Face(entity), 0L, int.MaxValue);
+		float hp = Health(entity);
+		if (!float.IsFinite(hp)) hp = 0f;
+		long remaining = life == null || life.I("lifetime", -1) < 0
+			? -1L
+			: Math.Clamp((long)life.D("kill_frame") - entity.World.Frame, 0L, int.MaxValue);
+		int factor = state.Factor == 2 ? 2 : 1;
 		return new TagCompound {
-			["file"] = entity.FilePath, ["id"] = entity.PersistentId.ToString("N"), ["x"] = entity.X, ["y"] = entity.Y,
-			["gold"] = Face(entity), ["hp"] = Health(entity), ["owner"] = state.Source.ToString("N"), ["factor"] = state.Factor,
+			["file"] = entity.FilePath, ["id"] = id.ToString("N"), ["x"] = entity.X, ["y"] = entity.Y,
+			["gold"] = gold, ["hp"] = hp, ["owner"] = state.Source.ToString("N"), ["factor"] = factor,
 			["trick"] = state.Trick, ["persistent"] = state.Persistent, ["explosive"] = state.Explosive, ["exploded"] = state.Exploded,
-			["remaining"] = life == null || life.I("lifetime", -1) < 0 ? -1L : Math.Max(0, (long)life.D("kill_frame") - entity.World.Frame),
+			["remaining"] = remaining,
 			["body"] = BodyKeep.Capture(entity, complete: true) ?? new TagCompound(),
 		};
 	}
@@ -226,20 +236,33 @@ public sealed class NativeGold : ModSystem
 	{
 		if (NativeGoldSaving.CopySnapshot<NativeGold>(tag)) return;
 		NativeGoldSaving.Capture(() => {
-			tag["gold"] = Stored.Concat(Live.Where(pair => pair.Key.Alive && !pair.Value.Consumed).Select(pair => Capture(pair.Key, pair.Value))).ToList();
+			tag["gold"] = Stored.Concat(Live.Where(pair => pair.Key.Alive && !pair.Value.Consumed)
+				.Select(pair => Capture(pair.Key, pair.Value))
+				.Where(captured => captured != null)).ToList();
 		});
 	}
 	public override void LoadWorldData(TagCompound tag)
 	{
 		Live.Clear(); Stored.Clear();
+		int discarded = 0;
 		foreach (var saved in tag.GetList<TagCompound>("gold")) {
-			if (!IsGoldFile(saved.GetString("file")) || saved.GetLong("gold") is < 0 or > int.MaxValue ||
-				!float.IsFinite(saved.GetFloat("x")) || !float.IsFinite(saved.GetFloat("y")) || saved.GetLong("remaining") is < -1 or > int.MaxValue ||
-				saved.GetInt("factor") is not (1 or 2) || !Guid.TryParse(saved.GetString("owner"), out _) ||
-				!Guid.TryParse(saved.GetString("id"), out Guid identity) || identity == Guid.Empty)
-				throw new System.IO.InvalidDataException("native gold save");
-			Stored.Add(saved);
+			try {
+				if (saved == null || !IsGoldFile(saved.GetString("file")) || saved.GetLong("gold") is < 0 or > int.MaxValue ||
+					!float.IsFinite(saved.GetFloat("x")) || !float.IsFinite(saved.GetFloat("y")) || !float.IsFinite(saved.GetFloat("hp")) ||
+					saved.GetLong("remaining") is < -1 or > int.MaxValue ||
+					saved.GetInt("factor") is not (1 or 2) || !Guid.TryParse(saved.GetString("owner"), out _) ||
+					!Guid.TryParse(saved.GetString("id"), out Guid identity) || identity == Guid.Empty) {
+					discarded++;
+					continue;
+				}
+				Stored.Add(saved);
+			}
+			catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or FormatException or ArgumentException) {
+				discarded++;
+			}
 		}
+		if (discarded > 0)
+			(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn($"NativeGold: discarded {discarded} invalid saved gold nugget entries.");
 	}
 	private static void RestoreNear(TWorld world)
 	{

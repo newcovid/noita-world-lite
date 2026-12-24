@@ -492,7 +492,11 @@ public sealed class NoitaLore : ModSystem
 		Picker = null;
 	}
 
-	public override void SaveWorldData(TagCompound tag) => tag["runOrbs"] = OrbsHere.Save();
+	public override void SaveWorldData(TagCompound tag)
+	{
+		if (NativeGoldSaving.CopySnapshot<NoitaLore>(tag)) return;
+		NativeGoldSaving.Capture(() => tag["runOrbs"] = OrbsHere.Save());
+	}
 
 	public override void LoadWorldData(TagCompound tag)
 	{

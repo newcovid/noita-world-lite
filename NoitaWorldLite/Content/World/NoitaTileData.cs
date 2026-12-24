@@ -354,13 +354,27 @@ public sealed class NoitaTileData : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
+		if (Runtime.NativeGoldSaving.CopySnapshot<NoitaTileData>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => WriteWorldData(tag));
+	}
+
+	private static void WriteWorldData(TagCompound tag)
+	{
 		tag["noitaPixelsPerTile"] = WorldScale.NoitaPixelsPerTile;
-		if (Chunks.Count == 0 || MatterSystem.Rules is not { } rules)
+		Chunk[] chunks;
+		List<string> biomes;
+		List<SceneBackdrop> backdrops;
+		lock (Gate) {
+			chunks = Chunks.Values.ToArray();
+			biomes = new List<string>(Biomes);
+			backdrops = new List<SceneBackdrop>(SceneBackdrops);
+		}
+		if (chunks.Length == 0 || MatterSystem.Rules is not { } rules)
 			return;
 		var names = new List<string> { "" };
 		var index = new Dictionary<ushort, ushort> { [0] = 0 };
-		var list = new List<TagCompound>();
-		foreach (Chunk c in Chunks.Values) {
+		var list = new List<TagCompound>(chunks.Length);
+		foreach (Chunk c in chunks) {
 			var arrays = c.ReadForSave();
 			var mats = new ushort[Area];
 			for (int k = 0; k < Area; k++) {
@@ -376,36 +390,56 @@ public sealed class NoitaTileData : ModSystem
 				["m"] = Pack(mats), ["p"] = Pack(arrays.Px), ["b"] = Pack(arrays.Biome),
 			};
 			if (arrays.Visual is { Count: > 0 } v) {
-				var keys = new int[v.Count];
-				var px = new uint[v.Count * WorldScale.TileArea];
-				int n = 0;
-				foreach (var (k, colors) in v) {
-					keys[n] = k;
-					Array.Copy(colors, 0, px, n * WorldScale.TileArea, WorldScale.TileArea);
-					n++;
+				var entries = v.ToArray();
+				var keys = new int[entries.Length];
+				var px = new uint[entries.Length * WorldScale.TileArea];
+				for (int n = 0; n < entries.Length; n++) {
+					keys[n] = entries[n].Key;
+					Array.Copy(entries[n].Value, 0, px, n * WorldScale.TileArea, WorldScale.TileArea);
 				}
 				t["vk"] = Pack(keys);
 				t["vp"] = Pack(px);
 			}
 			if (c.Made is { Count: > 0 } made) {
-				t["ok"] = Pack(made.Keys.ToArray());
-				t["op"] = Pack(made.Values.ToArray());
+				var entries = made.ToArray();
+				var keys = new int[entries.Length];
+				var vals = new ulong[entries.Length];
+				for (int n = 0; n < entries.Length; n++) {
+					keys[n] = entries[n].Key;
+					vals[n] = entries[n].Value;
+				}
+				t["ok"] = Pack(keys);
+				t["op"] = Pack(vals);
 			}
 			if (c.Stain is { Count: > 0 } stains) {
-				t["sk"] = Pack(stains.Keys.ToArray());
-				t["sp"] = Pack(stains.Values.SelectMany(p => p).ToArray());
+				var entries = stains.ToArray();
+				var keys = new int[entries.Length];
+				var px = new uint[entries.Length * WorldScale.TileArea];
+				for (int n = 0; n < entries.Length; n++) {
+					keys[n] = entries[n].Key;
+					Array.Copy(entries[n].Value, 0, px, n * WorldScale.TileArea, WorldScale.TileArea);
+				}
+				t["sk"] = Pack(keys);
+				t["sp"] = Pack(px);
 			}
 			if (c.Fragments is { Count: > 0 } fragments) {
-				t["fk"] = Pack(fragments.Keys.ToArray());
-				t["fp"] = Pack(fragments.Values.SelectMany(p => p).ToArray());
+				var entries = fragments.ToArray();
+				var keys = new int[entries.Length];
+				var frags = new TileFragmentLook[entries.Length * WorldScale.TileArea];
+				for (int n = 0; n < entries.Length; n++) {
+					keys[n] = entries[n].Key;
+					Array.Copy(entries[n].Value, 0, frags, n * WorldScale.TileArea, WorldScale.TileArea);
+				}
+				t["fk"] = Pack(keys);
+				t["fp"] = Pack(frags);
 			}
 			list.Add(t);
 		}
 		tag["names"] = names;
-		tag["biomes"] = new List<string>(Biomes);
+		tag["biomes"] = biomes;
 		tag["chunks"] = list;
-		if (SceneBackdrops.Count > 0)
-			tag["sceneBackdrops"] = SceneBackdrops.Select(b => new TagCompound {
+		if (backdrops.Count > 0)
+			tag["sceneBackdrops"] = backdrops.Select(b => new TagCompound {
 				["f"] = b.File, ["x"] = b.X, ["y"] = b.Y, ["clip"] = new[] { b.ClipX0, b.ClipY0, b.ClipX1, b.ClipY1 },
 			}).ToList();
 	}
@@ -426,46 +460,114 @@ public sealed class NoitaTileData : ModSystem
 		if (Biomes.Count == 0)
 			Biomes.Add("");
 		bool coldTerrain = Main.dedServ && GenerationHeap.Constrained;
+		int damagedChunks = 0, damagedLayers = 0;
 		foreach (TagCompound t in tag.GetList<TagCompound>("chunks")) {
-			var c = new Chunk(t.GetInt("x"), t.GetInt("y"));
-			ushort[] mats = Unpack<ushort>(t.GetByteArray("m"), Area);
-			for (int k = 0; k < Area; k++)
-				c.Mat[k] = mats[k] < ids.Length ? ids[mats[k]] : (ushort)0;
-			Array.Copy(Unpack<ulong>(t.GetByteArray("p"), Area), c.Px, Area);
-			Array.Copy(Unpack<byte>(t.GetByteArray("b"), Area), c.Biome, Area);
+			Chunk c;
+			try {
+				c = new Chunk(t.GetInt("x"), t.GetInt("y"));
+				ushort[] mats = Unpack<ushort>(t.GetByteArray("m"), Area);
+				for (int k = 0; k < Area; k++)
+					c.Mat[k] = mats[k] < ids.Length ? ids[mats[k]] : (ushort)0;
+				Array.Copy(Unpack<ulong>(t.GetByteArray("p"), Area), c.Px, Area);
+				Array.Copy(Unpack<byte>(t.GetByteArray("b"), Area), c.Biome, Area);
+				for (int k = 0; k < Area; k++) {
+					if (c.Biome[k] >= Biomes.Count) {
+						c.Biome[k] = 0;
+						damagedLayers++;
+					}
+				}
+			}
+			catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or IOException or ArgumentException or IndexOutOfRangeException) {
+				damagedChunks++;
+				continue;
+			}
 			if (t.ContainsKey("vk")) {
-				int[] keys = Unpack<int>(t.GetByteArray("vk"), -1);
-				uint[] px = Unpack<uint>(t.GetByteArray("vp"), keys.Length * WorldScale.TileArea);
-				c.Visual = new Dictionary<int, uint[]>();
-				for (int n = 0; n < keys.Length; n++)
-					c.Visual[keys[n]] = px.AsSpan(n * WorldScale.TileArea, WorldScale.TileArea).ToArray();
+				try {
+					int[] keys = Unpack<int>(t.GetByteArray("vk"), -1);
+					uint[] px = Unpack<uint>(t.GetByteArray("vp"), -1);
+					int count = Math.Min(keys.Length, px.Length / WorldScale.TileArea);
+					if (count != keys.Length || px.Length != keys.Length * WorldScale.TileArea) damagedLayers++;
+					if (count > 0) {
+						c.Visual = new Dictionary<int, uint[]>(count);
+						for (int n = 0; n < count; n++) {
+							if ((uint)keys[n] >= (uint)Area) { damagedLayers++; continue; }
+							c.Visual[keys[n]] = px.AsSpan(n * WorldScale.TileArea, WorldScale.TileArea).ToArray();
+						}
+						if (c.Visual.Count == 0) c.Visual = null;
+					}
+				}
+				catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or IOException or ArgumentException or IndexOutOfRangeException) {
+					c.Visual = null;
+					damagedLayers++;
+				}
 			}
 			if (t.ContainsKey("fk")) {
-				int[] keys = Unpack<int>(t.GetByteArray("fk"), -1);
-				var fragments = Unpack<TileFragmentLook>(t.GetByteArray("fp"), keys.Length * WorldScale.TileArea);
-				c.Fragments = new();
-				for (int n = 0; n < keys.Length; n++)
-					c.Fragments[keys[n]] = fragments.AsSpan(n * WorldScale.TileArea, WorldScale.TileArea).ToArray();
+				try {
+					int[] keys = Unpack<int>(t.GetByteArray("fk"), -1);
+					var fragments = Unpack<TileFragmentLook>(t.GetByteArray("fp"), -1);
+					int count = Math.Min(keys.Length, fragments.Length / WorldScale.TileArea);
+					if (count != keys.Length || fragments.Length != keys.Length * WorldScale.TileArea) damagedLayers++;
+					if (count > 0) {
+						c.Fragments = new Dictionary<int, TileFragmentLook[]>(count);
+						for (int n = 0; n < count; n++) {
+							if ((uint)keys[n] >= (uint)Area) { damagedLayers++; continue; }
+							c.Fragments[keys[n]] = fragments.AsSpan(n * WorldScale.TileArea, WorldScale.TileArea).ToArray();
+						}
+						if (c.Fragments.Count == 0) c.Fragments = null;
+					}
+				}
+				catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or IOException or ArgumentException or IndexOutOfRangeException) {
+					c.Fragments = null;
+					damagedLayers++;
+				}
 			}
 			if (t.ContainsKey("ok")) {
-				int[] keys = Unpack<int>(t.GetByteArray("ok"), -1);
-				ulong[] px = Unpack<ulong>(t.GetByteArray("op"), keys.Length);
-				c.Made = new Dictionary<int, ulong>();
-				for (int n = 0; n < keys.Length; n++)
-					c.Made[keys[n]] = px[n];
+				try {
+					int[] keys = Unpack<int>(t.GetByteArray("ok"), -1);
+					ulong[] px = Unpack<ulong>(t.GetByteArray("op"), -1);
+					int count = Math.Min(keys.Length, px.Length);
+					if (count != keys.Length || px.Length != keys.Length) damagedLayers++;
+					if (count > 0) {
+						c.Made = new Dictionary<int, ulong>(count);
+						for (int n = 0; n < count; n++) {
+							if ((uint)keys[n] >= (uint)Area) { damagedLayers++; continue; }
+							c.Made[keys[n]] = px[n];
+						}
+						if (c.Made.Count == 0) c.Made = null;
+					}
+				}
+				catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or IOException or ArgumentException or IndexOutOfRangeException) {
+					c.Made = null;
+					damagedLayers++;
+				}
 			}
 			if (t.ContainsKey("sk")) {
-				int[] keys = Unpack<int>(t.GetByteArray("sk"), -1);
-				uint[] px = Unpack<uint>(t.GetByteArray("sp"), keys.Length * WorldScale.TileArea);
-				c.Stain = new Dictionary<int, uint[]>();
-				for (int n = 0; n < keys.Length; n++)
-					c.Stain[keys[n]] = px.AsSpan(n * WorldScale.TileArea, WorldScale.TileArea).ToArray();
+				try {
+					int[] keys = Unpack<int>(t.GetByteArray("sk"), -1);
+					uint[] px = Unpack<uint>(t.GetByteArray("sp"), -1);
+					int count = Math.Min(keys.Length, px.Length / WorldScale.TileArea);
+					if (count != keys.Length || px.Length != keys.Length * WorldScale.TileArea) damagedLayers++;
+					if (count > 0) {
+						c.Stain = new Dictionary<int, uint[]>(count);
+						for (int n = 0; n < count; n++) {
+							if ((uint)keys[n] >= (uint)Area) { damagedLayers++; continue; }
+							c.Stain[keys[n]] = px.AsSpan(n * WorldScale.TileArea, WorldScale.TileArea).ToArray();
+						}
+						if (c.Stain.Count == 0) c.Stain = null;
+					}
+				}
+				catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or IOException or ArgumentException or IndexOutOfRangeException) {
+					c.Stain = null;
+					damagedLayers++;
+				}
 			}
 			// No simulator or renderer can hold these newly loaded arrays yet. Colours stay independently cold
 			// when subsequent server biome/material scans restore the terrain arrays.
 			if (coldTerrain) c.Compact();
 			Chunks[Key(c.CX, c.CY)] = c;
 		}
+		if (damagedChunks > 0 || damagedLayers > 0)
+			(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn($"NoitaTileData: skipped {damagedChunks} damaged chunks and repaired/discarded {damagedLayers} damaged auxiliary tile layers.");
 		foreach (TagCompound t in tag.GetList<TagCompound>("sceneBackdrops")) {
 			int[] clip = t.GetIntArray("clip");
 			if (clip.Length == 4 && t.GetString("f") is { Length: > 0 } f)
@@ -528,6 +630,10 @@ public sealed class NoitaTileData : ModSystem
 	/// <summary>Inflates an array packed by <see cref="Pack{T}"/>; <paramref name="count"/> &lt; 0: whatever length it has.</summary>
 	private static T[] Unpack<T>(byte[] packed, int count) where T : unmanaged
 	{
+		if (packed == null || packed.Length == 0) {
+			if (count > 0) throw new InvalidDataException("Missing packed NoitaTileData array.");
+			return Array.Empty<T>();
+		}
 		int size = System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
 		using var input = new MemoryStream(packed, writable: false);
 		using var z = new DeflateStream(input, CompressionMode.Decompress);
@@ -537,6 +643,8 @@ public sealed class NoitaTileData : ModSystem
 			int offset = 0, read;
 			while (offset < dest.Length && (read = z.Read(dest[offset..])) > 0)
 				offset += read;
+			if (offset != dest.Length)
+				throw new InvalidDataException($"Truncated NoitaTileData array ({offset}/{dest.Length} bytes).");
 			return result;
 		}
 		var ms = t_packStream ??= new MemoryStream(16384);

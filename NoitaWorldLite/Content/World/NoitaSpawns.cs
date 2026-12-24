@@ -208,9 +208,11 @@ public sealed class NoitaSpawns : ModSystem
 	{
 		if (Runtime.NativeGoldSaving.CopySnapshot<NoitaSpawns>(tag)) return;
 		// The dedicated server saves its new world on the loading worker, before any game update can run.
-		if (Main.netMode == Terraria.ID.NetmodeID.Server && !Program.IsMainThread && !WorldGen.generatingWorld && TWorld.Instance != null) {
-			LiteWorldState.CaptureForSave(() => SaveWorldData(tag)); return;
-		}
+		Runtime.NativeGoldSaving.Capture(() => WriteWorldData(tag));
+	}
+
+	private static void WriteWorldData(TagCompound tag)
+	{
 		if (Main.ActiveWorldFileData is { } world)
 			ElectricBoxSites.CommitFirstCapture(world.UniqueId);
 		// spent stash calls are dropped; what is live near the players goes in as stash calls (it comes back on load)
@@ -271,14 +273,19 @@ public sealed class NoitaSpawns : ModSystem
 			Intern(s);
 		int[] data = tag.GetIntArray("calls");
 		byte[] identities = tag.GetByteArray("identities");
-		if (identities.Length != data.Length / 7 * 16) throw new System.IO.InvalidDataException("spawn identities length");
-		for (int i = 0; i + 6 < data.Length; i += 7)
+		int callCount = data.Length / 7;
+		if (data.Length % 7 != 0 || identities.Length != callCount * 16)
+			(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn($"NoitaSpawns: saved calls/identities length mismatch (callsInts={data.Length}, identityBytes={identities.Length}); recovering {callCount} spawn rows.");
+		for (int i = 0; i + 6 < data.Length; i += 7) {
+			int idOffset = i / 7 * 16;
+			Guid identity = idOffset + 16 <= identities.Length ? new Guid(identities.AsSpan(idOffset, 16)) : Guid.NewGuid();
 			Calls.Add(new Stored {
-				Identity = new Guid(identities.AsSpan(i / 7 * 16, 16)),
+				Identity = identity,
 				Biome = (ushort)(data[i] & 0xFFFF), Function = (ushort)((uint)data[i] >> 16),
 				X = data[i + 1], Y = data[i + 2], Dx = data[i + 3], Dy = data[i + 4],
 				Open = (data[i + 5] & 1) != 0, Done = (data[i + 5] & 2) != 0, Size = data[i + 6],
 			});
+		}
 		foreach (TagCompound b in tag.GetList<TagCompound>("bodies"))
 			if (b.GetInt("call") is int k && k >= 0 && k < Calls.Count)
 				Calls[k] = Calls[k] with {

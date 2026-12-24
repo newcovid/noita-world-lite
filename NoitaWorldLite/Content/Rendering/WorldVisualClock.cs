@@ -20,7 +20,11 @@ public sealed class WorldVisualClock : ModSystem
 		if (!Main.gameMenu && !Main.gamePaused) Clock.Tick();
 	}
 
-	public override void SaveWorldData(TagCompound tag) => tag["seconds"] = Seconds;
+	public override void SaveWorldData(TagCompound tag)
+	{
+		if (Runtime.NativeGoldSaving.CopySnapshot<WorldVisualClock>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => tag["seconds"] = Seconds);
+	}
 
 	public override void LoadWorldData(TagCompound tag)
 	{

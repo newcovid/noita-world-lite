@@ -118,11 +118,37 @@ public sealed class NativeGoldSaving : ModSystem
 		var matter = Cells.MatterSystem.CaptureSaveData();
 		Guid walletGen = NativeGoldWallet.BeginWorldSaveGeneration(cloud);
 		var snapshot = new Dictionary<Type, TagCompound>();
-		foreach (ModSystem system in new ModSystem[] { ModContent.GetInstance<NoitaSpawns>(),
-			ModContent.GetInstance<NativeGold>(), ModContent.GetInstance<NativeGoldWallet>(), ModContent.GetInstance<LiteWorldState>(),
-			ModContent.GetInstance<PotionStorageChest>(), ModContent.GetInstance<Content.Items.PotionMagicStorageCustody>(),
-			ModContent.GetInstance<Content.Items.MagicStorageCoreInsertion>() }) {
-			var tag = new TagCompound(); system.SaveWorldData(tag); snapshot.Add(system.GetType(), tag);
+		foreach (ModSystem system in new ModSystem[] {
+			ModContent.GetInstance<NoitaSpawns>(),
+			ModContent.GetInstance<NativeGold>(),
+			ModContent.GetInstance<NativeGoldWallet>(),
+			ModContent.GetInstance<LiteWorldState>(),
+			ModContent.GetInstance<PotionStorageChest>(),
+			ModContent.GetInstance<Content.Items.PotionMagicStorageCustody>(),
+			ModContent.GetInstance<Content.Items.MagicStorageCoreInsertion>(),
+			ModContent.GetInstance<NoitaTileData>(),
+			ModContent.GetInstance<Cells.GroundBites>(),
+			ModContent.GetInstance<Cells.PhysicsSystem>(),
+			ModContent.GetInstance<Cells.MaterialBodyConversions>(),
+			ModContent.GetInstance<NoitaBiomeModifiers>(),
+			ModContent.GetInstance<NativeMaterialConversions>(),
+			ModContent.GetInstance<NoitaLore>(),
+			ModContent.GetInstance<Content.Creatures.LiteBossChecklist>(),
+			ModContent.GetInstance<Perks.LitePerkCompanionRegions>(),
+			ModContent.GetInstance<Perks.PerkDietControls>(),
+			ModContent.GetInstance<Perks.LiteMovementKeys>(),
+			ModContent.GetInstance<Perks.LitePerkVitalitySystem>(),
+			ModContent.GetInstance<Perks.PerkWandHistory>(),
+			ModContent.GetInstance<Perks.PerkArtifact>(),
+			ModContent.GetInstance<Perks.PerkCoinSystem>(),
+			ModContent.GetInstance<Multiplayer.NetworkSession>(),
+			ModContent.GetInstance<Rendering.WorldVisualClock>(),
+			ModContent.GetInstance<CessationWorldState>(),
+		}) {
+			if (system == null) continue;
+			var tag = new TagCompound();
+			system.SaveWorldData(tag);
+			snapshot.Add(system.GetType(), tag);
 		}
 		LastCaptureFrame = Main.GameUpdateCount;
 		LastCaptureMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;

@@ -33,12 +33,14 @@ public sealed class PotionStorageRole : ModPlayer
 	private static readonly LeafTaskTracker Leaves = new();
 	[ThreadStatic] private static Projection _writing;
 	private Held _held;
+	private TagCompound _unreadable;
 	private PotionStorageLedger _pendingStart;
 	private TagCompound _escrowedCarrier;
 	private bool _pendingLocalRollback;
 	private bool _inFlight;
 
-	internal bool Waiting => _held != null || _pendingStart != null || _inFlight;
+	internal bool Waiting => _held != null || _unreadable != null || _pendingStart != null || _inFlight;
+	internal bool HasUnreadableData => _unreadable != null;
 	internal bool InFlight => _inFlight;
 	internal PotionStorageLedger Pending => _pendingLocalRollback ? null : _held?.Transfer ?? _pendingStart;
 
@@ -93,6 +95,10 @@ public sealed class PotionStorageRole : ModPlayer
 
 	public override void SaveData(TagCompound tag)
 	{
+		if (_unreadable != null) {
+			foreach (var pair in _unreadable) tag[pair.Key] = pair.Value;
+			return;
+		}
 		if (_held is not { } held) return;
 		tag["pending"] = held.Transfer.Save();
 		tag["nativeBefore"] = held.NativeBefore;
@@ -102,13 +108,23 @@ public sealed class PotionStorageRole : ModPlayer
 
 	public override void LoadData(TagCompound tag)
 	{
-		_held = Decode(tag);
+		_held = null;
+		_unreadable = null;
+		if (tag.Count > 0) {
+			try {
+				_held = Decode(tag);
+			}
+			catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or IOException or System.Collections.Generic.KeyNotFoundException or InvalidOperationException) {
+				_unreadable = tag;
+				NoitaWorldMod.Instance?.Logger.Warn("PotionStorageRole: quarantined unreadable saved storage custody record.", ex);
+			}
+		}
 		ResetTransientState();
 	}
 
 	internal void PrepareAsync(PotionStorageLedger transfer, Action<Receipt> onComplete)
 	{
-		if (!TryBinding(transfer, out var file, out var binding) || _inFlight || _pendingStart != null) {
+		if (!TryBinding(transfer, out var file, out var binding) || _inFlight || _pendingStart != null || _unreadable != null) {
 			onComplete(null);
 			return;
 		}

@@ -317,7 +317,10 @@ public sealed class LiteMovementKeys : ModSystem
 	public override void ClearWorld() => _serverDiscoveries.Clear();
 	public override void SaveWorldData(TagCompound tag)
 	{
-		if (_serverDiscoveries.Count > 0) tag["perkExploration"] = _serverDiscoveries.Order(StringComparer.Ordinal).ToList();
+		if (Runtime.NativeGoldSaving.CopySnapshot<LiteMovementKeys>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => {
+			if (_serverDiscoveries.Count > 0) tag["perkExploration"] = _serverDiscoveries.Order(StringComparer.Ordinal).ToList();
+		});
 	}
 
 	public override void LoadWorldData(TagCompound tag)

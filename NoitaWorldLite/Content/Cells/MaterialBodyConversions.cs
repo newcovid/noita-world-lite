@@ -272,10 +272,13 @@ public sealed class MaterialBodyConversions : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
+		if (Runtime.NativeGoldSaving.CopySnapshot<MaterialBodyConversions>(tag)) return;
 		if (!Authority.IsOwner) return;
-		tag["materialBodyConversions"] = Queue.Select(p => new TagCompound {
-			["x"] = p.X, ["y"] = p.Y, ["source"] = p.Source, ["target"] = p.Target, ["origin"] = p.Origin, ["connected"] = p.Connected,
-		}).ToList();
+		Runtime.NativeGoldSaving.Capture(() => {
+			tag["materialBodyConversions"] = Queue.Select(p => new TagCompound {
+				["x"] = p.X, ["y"] = p.Y, ["source"] = p.Source, ["target"] = p.Target, ["origin"] = p.Origin, ["connected"] = p.Connected,
+			}).ToList();
+		});
 	}
 	public override void LoadWorldData(TagCompound tag)
 	{

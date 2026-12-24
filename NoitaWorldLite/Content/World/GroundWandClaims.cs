@@ -24,6 +24,14 @@ internal static class GroundWandClaims
 	private const long MaxCheckpointRetryFrames = 1800;
 	internal const int MaxPayload = 20_000;
 	private static readonly Dictionary<Guid, Claim> Pending = new();
+	private static readonly List<TagCompound> Quarantined = new();
+	private static readonly HashSet<Guid> QuarantinedWands = new();
+	private static readonly HashSet<Guid> QuarantinedOwners = new();
+	private static bool _hasUnattributedQuarantine;
+	internal static int QuarantinedCount => Quarantined.Count;
+	internal static bool IsQuarantined(Guid owner, Guid wand) => _hasUnattributedQuarantine ||
+		(owner != Guid.Empty && QuarantinedOwners.Contains(owner)) ||
+		(wand != Guid.Empty && QuarantinedWands.Contains(wand));
 	private static Task<(SaveRow[] Saved, string Error)> _save;
 	private static long _saveAfter;
 	private static int _checkpointFailures;
@@ -39,7 +47,7 @@ internal static class GroundWandClaims
 	}
 	private sealed record SaveRow(Claim Claim, GroundWandReceipt Receipt, TagCompound Tag);
 
-	internal static bool Owns(Guid wand) => Pending.Values.Any(c => c.Key.Wand == wand);
+	internal static bool Owns(Guid wand) => _hasUnattributedQuarantine || Pending.Values.Any(c => c.Key.Wand == wand) || QuarantinedWands.Contains(wand);
 
 	internal static bool Begin(NetworkPeer peer, GroundWandKey key)
 	{
@@ -47,6 +55,7 @@ internal static class GroundWandClaims
 		Player player = Main.player[peer.Guard.Sender];
 		if (owner == Guid.Empty || Main.ActiveWorldFileData is not { } file || !WorldReplication.InteractionReady(peer) ||
 			!player.active || player.dead || player.ghost || Pending.Count >= Main.maxItems ||
+			IsQuarantined(owner, key.Wand) ||
 			Pending.Values.Any(c => c.Owner == owner || c.Key.Wand == key.Wand) || !GroundWandSlots.Locate(key, out Item item) ||
 			item.shimmerTime != 0 || item.noGrabDelay != 0 || !((NoitaWand)item.ModItem).CanPickup(player) ||
 			!player.CanAcceptItemIntoInventory(item)) return false;
@@ -69,7 +78,7 @@ internal static class GroundWandClaims
 
 	internal static void ReceiveReceipt(NetworkPeer peer, GroundWandKey key, GroundWandReceipt receipt)
 	{
-		if (peer.PerkCharacter == Guid.Empty) return;
+		if (peer.PerkCharacter == Guid.Empty || IsQuarantined(peer.PerkCharacter, key.Wand)) return;
 		if (!Pending.TryGetValue(key.Drop, out var claim)) {
 			// A settlement can be lost during disconnect after the world committed it.
 			if (!GroundWandSlots.Locate(key, out _)) NetworkGroundWands.Settle(peer, key, receipt);
@@ -109,6 +118,7 @@ internal static class GroundWandClaims
 		}
 		if (Pending.Count == 0) return;
 		foreach (Claim claim in Pending.Values.ToArray()) {
+			if (IsQuarantined(claim.Owner, claim.Key.Wand)) continue;
 			if (claim.Durable != claim.Receipt) continue;
 			var peer = NetworkSession.Peers.Values.FirstOrDefault(p => p.PerkCharacter == claim.Owner && p.Projection.InitialReady);
 			if (claim.Receipt.Complete) Finish(claim, peer);
@@ -175,36 +185,85 @@ internal static class GroundWandClaims
 
 	internal static void Save(TagCompound tag)
 	{
-		if (Pending.Count != 0) tag[Field] = Pending.Values.Select(Write).ToList();
+		if (Pending.Count == 0 && Quarantined.Count == 0) return;
+		var rows = Pending.Values.Select(Write).Concat(Quarantined).ToList();
+		if (rows.Count > 0) tag[Field] = rows;
 	}
 
 	internal static void Load(TagCompound tag, Guid world)
 	{
+		Quarantined.Clear();
+		QuarantinedWands.Clear();
+		QuarantinedOwners.Clear();
+		_hasUnattributedQuarantine = false;
 		var owners = new HashSet<Guid>();
 		var wands = new HashSet<Guid>();
+		int quarantined = 0;
 		foreach (TagCompound saved in tag.GetList<TagCompound>(Field)) {
-			Guid owner = Guid.ParseExact(saved.GetString("owner"), "N"), wand = Guid.ParseExact(saved.GetString("wand"), "N"),
-				drop = Guid.ParseExact(saved.GetString("drop"), "N"), restore = Guid.ParseExact(saved.GetString("restore"), "N");
-			int slot = saved.GetInt("slot"), result = saved.GetInt("receipt");
-			byte[] payload = saved.GetByteArray("item");
-			if (Guid.ParseExact(saved.GetString("world"), "N") != world || world == Guid.Empty || owner == Guid.Empty || wand == Guid.Empty ||
-				drop == Guid.Empty || (uint)slot >= Main.maxItems || result < GroundWandReceipt.AwaitingRole ||
-				result >= 0 && !GroundWandRole.ValidSlot(result) || payload.Length is <= 0 or > MaxPayload ||
-				(result == GroundWandReceipt.Declined) != (restore != Guid.Empty) || restore == drop ||
-				!owners.Add(owner) || !wands.Add(wand)) throw new InvalidDataException("ground wand world receipt");
-			var key = new GroundWandKey((ushort)slot, wand, drop);
-			DecodeItem(payload, key);
-			var receipt = new GroundWandReceipt(result);
-			Pending.Add(drop, new(world, owner, key, payload, new(saved.GetFloat("x"), saved.GetFloat("y")),
-				new(saved.GetFloat("vx"), saved.GetFloat("vy")), saved.GetBool("first")) {
-				Receipt = receipt, Durable = receipt, RestoreDrop = restore, LoadedCompletion = receipt.Complete,
-			});
+			Guid owner = Guid.Empty, wand = Guid.Empty;
+			bool hasOwner = false, hasWand = false;
+			if (saved != null) {
+				try { hasOwner = Guid.TryParseExact(saved.GetString("owner"), "N", out owner); }
+				catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+				try { hasWand = Guid.TryParseExact(saved.GetString("wand"), "N", out wand); }
+				catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+			}
+			try {
+				if (saved == null) throw new InvalidDataException("null ground wand claim");
+				bool hasDrop = Guid.TryParseExact(saved.GetString("drop"), "N", out Guid drop);
+				bool hasRestore = Guid.TryParseExact(saved.GetString("restore"), "N", out Guid restore);
+				bool hasWorld = Guid.TryParseExact(saved.GetString("world"), "N", out Guid savedWorld);
+				int slot = saved.GetInt("slot"), result = saved.GetInt("receipt");
+				byte[] payload = saved.GetByteArray("item");
+				float x = saved.GetFloat("x"), y = saved.GetFloat("y"), vx = saved.GetFloat("vx"), vy = saved.GetFloat("vy");
+				if (!hasWorld || !hasOwner || !hasWand || !hasDrop || !hasRestore ||
+					savedWorld != world || world == Guid.Empty || owner == Guid.Empty || wand == Guid.Empty ||
+					drop == Guid.Empty || (uint)slot >= Main.maxItems || result < GroundWandReceipt.AwaitingRole ||
+					(result >= 0 && !GroundWandRole.ValidSlot(result)) || payload == null || payload.Length is <= 0 or > MaxPayload ||
+					(result == GroundWandReceipt.Declined) != (restore != Guid.Empty) || restore == drop ||
+					!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(vx) || !float.IsFinite(vy) ||
+					owners.Contains(owner) || wands.Contains(wand) || Pending.ContainsKey(drop)) {
+					quarantined++;
+					Quarantined.Add(saved);
+					if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+					if (hasWand && wand != Guid.Empty) QuarantinedWands.Add(wand);
+					if (hasDrop && drop != Guid.Empty && Pending.TryGetValue(drop, out var dupClaim)) {
+						QuarantinedOwners.Add(dupClaim.Owner);
+						QuarantinedWands.Add(dupClaim.Key.Wand);
+					}
+					if ((!hasOwner || owner == Guid.Empty) && (!hasWand || wand == Guid.Empty))
+						_hasUnattributedQuarantine = true;
+					continue;
+				}
+				var key = new GroundWandKey((ushort)slot, wand, drop);
+				DecodeItem(payload, key);
+				owners.Add(owner);
+				wands.Add(wand);
+				var receipt = new GroundWandReceipt(result);
+				Pending[drop] = new(world, owner, key, payload, new(x, y), new(vx, vy), saved.GetBool("first")) {
+					Receipt = receipt, Durable = receipt, RestoreDrop = restore, LoadedCompletion = receipt.Complete,
+				};
+			}
+			catch (Exception ex) when (ex is InvalidDataException or IOException or FormatException or ArgumentException or InvalidOperationException) {
+				quarantined++;
+				Quarantined.Add(saved);
+				if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+				if (hasWand && wand != Guid.Empty) QuarantinedWands.Add(wand);
+				if ((!hasOwner || owner == Guid.Empty) && (!hasWand || wand == Guid.Empty))
+					_hasUnattributedQuarantine = true;
+			}
 		}
+		if (quarantined > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"GroundWandClaims: quarantined {quarantined} unreadable or conflicting saved ground-wand receipts.");
 	}
 
 	internal static void Clear()
 	{
 		Pending.Clear();
+		Quarantined.Clear();
+		QuarantinedWands.Clear();
+		QuarantinedOwners.Clear();
+		_hasUnattributedQuarantine = false;
 		_save = null;
 		_saveAfter = 0;
 		_checkpointFailures = 0;

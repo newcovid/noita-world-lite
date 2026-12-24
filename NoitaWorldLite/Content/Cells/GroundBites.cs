@@ -593,17 +593,25 @@ public sealed class GroundBites : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
-		if (Bites.Count == 0 && Credit.Count == 0)
+		if (Runtime.NativeGoldSaving.CopySnapshot<GroundBites>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => WriteWorldData(tag));
+	}
+
+	private static void WriteWorldData(TagCompound tag)
+	{
+		var bites = new List<KeyValuePair<int, ulong>>(Bites);
+		var credit = new List<KeyValuePair<long, int>>(Credit);
+		if (bites.Count == 0 && credit.Count == 0)
 			return;
 		using var ms = new MemoryStream();
 		using (var bw = new BinaryWriter(ms)) {
-			bw.Write(Bites.Count);
-			foreach (var (k, m) in Bites) {
+			bw.Write(bites.Count);
+			foreach (var (k, m) in bites) {
 				bw.Write(k);
 				bw.Write(m);
 			}
-			bw.Write(Credit.Count);
-			foreach (var (k, c) in Credit) {
+			bw.Write(credit.Count);
+			foreach (var (k, c) in credit) {
 				bw.Write(k);
 				bw.Write(c);
 			}
@@ -618,9 +626,45 @@ public sealed class GroundBites : ModSystem
 		if (!Authority.IsOwner) return;
 		if (!tag.ContainsKey("bites"))
 			return;
-		using var br = new BinaryReader(new MemoryStream(tag.GetByteArray("bites")));
-		int n = br.ReadInt32();
-		for (int k = 0; k < n; k++) {
+		byte[] raw = tag.GetByteArray("bites");
+		if (raw == null || raw.Length < sizeof(int)) {
+			(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn("GroundBites: discarded truncated saved bites header.");
+			return;
+		}
+		try {
+			using var ms = new MemoryStream(raw, writable: false);
+			using var br = new BinaryReader(ms);
+			int n = br.ReadInt32();
+			long remainingBitesBytes = ms.Length - ms.Position;
+			if (n < 0 || (long)n * (sizeof(int) + sizeof(ulong)) > remainingBitesBytes) {
+				int safeCount = n < 0 ? 0 : (int)(remainingBitesBytes / (sizeof(int) + sizeof(ulong)));
+				(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn($"GroundBites: saved bite count {n} exceeds buffer; recovering {safeCount} complete entries.");
+				ReadBiteEntries(br, safeCount);
+				return;
+			}
+			ReadBiteEntries(br, n);
+			if (ms.Position + sizeof(int) > ms.Length) {
+				(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn("GroundBites: saved credit section missing; retained restored tile bites.");
+				return;
+			}
+			int creditCount = br.ReadInt32();
+			long remainingCreditBytes = ms.Length - ms.Position;
+			if (creditCount < 0 || (long)creditCount * (sizeof(long) + sizeof(int)) > remainingCreditBytes) {
+				int safeCredits = creditCount < 0 ? 0 : (int)(remainingCreditBytes / (sizeof(long) + sizeof(int)));
+				(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn($"GroundBites: saved credit count {creditCount} exceeds buffer; recovering {safeCredits} complete entries.");
+				creditCount = safeCredits;
+			}
+			for (int k = 0; k < creditCount; k++)
+				Credit[br.ReadInt64()] = br.ReadInt32();
+		}
+		catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or IOException or ArgumentException) {
+			(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn("GroundBites: stopped reading damaged saved bites payload; retained valid entries loaded so far.", ex);
+		}
+	}
+
+	private static void ReadBiteEntries(BinaryReader br, int count)
+	{
+		for (int k = 0; k < count; k++) {
 			int key = br.ReadInt32();
 			ulong mask = br.ReadUInt64();
 			int x = key >> 16, y = key & 0xFFFF;
@@ -641,9 +685,6 @@ public sealed class GroundBites : ModSystem
 			SetBite(x, y, mask);
 			ApplyPartialShape(tile, PixelMasks.Fit(mask));
 		}
-		n = br.ReadInt32();
-		for (int k = 0; k < n; k++)
-			Credit[br.ReadInt64()] = br.ReadInt32();
 	}
 
 	internal static void ForgetReplica(int x, int y) => RemoveBite(x, y);

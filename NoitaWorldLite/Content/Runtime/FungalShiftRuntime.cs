@@ -261,26 +261,54 @@ internal static class FungalShiftRuntime
 
 	internal static void Restore(CellWorld world, TagCompound saved, long frame)
 	{
-		var names = saved.GetList<string>("pairs");
-		var recipients = saved.GetList<string>("recipients");
-		int iteration = saved.GetInt("iteration"), remaining = saved.GetInt("remaining");
-		if (names.Count < 2 || names.Count > FungalProfileJournal.MaxPairs * 2 || (names.Count & 1) != 0 || iteration < 1 || iteration > MaxShifts ||
-			iteration > names.Count / 2 || remaining < 0 || remaining > Cooldown || recipients.Count > iteration)
-			throw new InvalidDataException("Invalid Noita fungal shift record.");
-		var baseline = MatterSystem.BaseRules;
-		var profiles = new FungalMaterialProfiles(baseline.Table.Count);
-		var pairs = new FungalMaterialPair[names.Count / 2];
-		for (int i = 0; i < pairs.Length; i++) pairs[i] = new(baseline.Id(names[i * 2]), baseline.Id(names[i * 2 + 1]));
-		profiles.Apply(pairs);
-		world.InstallFungalCellProfiles(baseline.WithFungalProfiles(profiles));
-		_profiles = profiles;
-		Journal = FungalProfileJournal.From(profiles);
-		Iteration = iteration;
-		LastFrame = frame + remaining - Cooldown;
-		_icon = new(saved.GetString("name"), saved.GetString("description"), saved.GetString("icon"));
-		Recipients.Clear();
-		foreach (string recipient in recipients)
-			if (Guid.TryParse(recipient, out Guid id) && id != Guid.Empty) Recipients.Add(id);
-		ResetScan();
+		try {
+			var names = saved.GetList<string>("pairs");
+			var recipients = saved.GetList<string>("recipients");
+			int iteration = saved.GetInt("iteration"), remaining = saved.GetInt("remaining");
+			if (names.Count < 2 || names.Count > FungalProfileJournal.MaxPairs * 2 || (names.Count & 1) != 0 || iteration < 1 || iteration > MaxShifts ||
+				iteration > names.Count / 2 || remaining < 0 || remaining > Cooldown || recipients.Count > iteration) {
+				Reset();
+				NoitaWorldMod.Instance?.Logger.Warn("FungalShift: discarded invalid saved fungal shift header.");
+				return;
+			}
+			var baseline = MatterSystem.BaseRules;
+			if (baseline == null) {
+				Reset();
+				return;
+			}
+			var validPairs = new List<FungalMaterialPair>(names.Count / 2);
+			int discarded = 0;
+			for (int i = 0; i < names.Count / 2; i++) {
+				ushort src = baseline.Id(names[i * 2]), dst = baseline.Id(names[i * 2 + 1]);
+				if (src == 0 || dst == 0 || src >= baseline.NativeCount || dst >= baseline.NativeCount || src == dst) {
+					discarded++;
+					continue;
+				}
+				validPairs.Add(new(src, dst));
+			}
+			if (validPairs.Count == 0) {
+				Reset();
+				NoitaWorldMod.Instance?.Logger.Warn($"FungalShift: discarded all {discarded} unknown/invalid saved fungal shift pairs.");
+				return;
+			}
+			var profiles = new FungalMaterialProfiles(baseline.Table.Count);
+			profiles.Apply(validPairs);
+			world.InstallFungalCellProfiles(baseline.WithFungalProfiles(profiles));
+			_profiles = profiles;
+			Journal = FungalProfileJournal.From(profiles);
+			Iteration = Math.Min(iteration, validPairs.Count);
+			LastFrame = frame + remaining - Cooldown;
+			_icon = new(saved.GetString("name"), saved.GetString("description"), saved.GetString("icon"));
+			Recipients.Clear();
+			foreach (string recipient in recipients)
+				if (Guid.TryParse(recipient, out Guid id) && id != Guid.Empty) Recipients.Add(id);
+			ResetScan();
+			if (discarded > 0)
+				NoitaWorldMod.Instance?.Logger.Warn($"FungalShift: skipped {discarded} unknown/invalid saved fungal shift pairs.");
+		}
+		catch (Exception ex) when (ex is ArgumentException or InvalidDataException or InvalidOperationException or IOException or FormatException) {
+			Reset();
+			NoitaWorldMod.Instance?.Logger.Warn("FungalShift: discarded unreadable saved fungal shift state.", ex);
+		}
 	}
 }

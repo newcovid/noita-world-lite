@@ -52,6 +52,14 @@ public sealed class NativeGoldWallet : ModSystem
 	private static readonly Dictionary<Guid, WalletEscrowRecord> SettledRecords = new();
 	private static readonly Dictionary<Guid, long> Spending = new();
 	private static readonly List<CreditLine> Credits = new();
+	private static readonly List<TagCompound> QuarantinedAccounts = new();
+	private static readonly List<TagCompound> QuarantinedSettled = new();
+	private static readonly List<TagCompound> QuarantinedCredits = new();
+	private static readonly List<TagCompound> QuarantinedSpending = new();
+	private static readonly HashSet<Guid> QuarantinedOwners = new();
+	private static bool _hasUnattributedQuarantine;
+	internal static int QuarantinedCount { get { lock (JournalStateGate) return QuarantinedAccounts.Count + QuarantinedSettled.Count + QuarantinedCredits.Count + QuarantinedSpending.Count; } }
+	internal static bool IsOwnerQuarantined(Guid owner) { lock (JournalStateGate) return _hasUnattributedQuarantine || (owner != Guid.Empty && QuarantinedOwners.Contains(owner)); }
 	private static readonly object JournalStateGate = new();
 	private static long _sequence;
 	private static Guid _worldId, _saveGeneration, _previousSaveGeneration;
@@ -102,7 +110,7 @@ public sealed class NativeGoldWallet : ModSystem
 		Player player = shooter.Player;
 		long cost = GoldEconomy.MoneyMagicCost(Copper(player));
 		if (cost == 0) return true;
-		if (NativeGoldSaving.Active) return false;
+		if (NativeGoldSaving.Active || IsOwnerQuarantined(NetworkPerkActions.CharacterId(player))) return false;
 		return Main.netMode == NetmodeID.Server
 			? CanDebitConfirmed(player, cost)
 			: SpellShopWallet.CanDebitSpellWallet(player, cost, out _, out _);
@@ -112,12 +120,13 @@ public sealed class NativeGoldWallet : ModSystem
 	{
 		if (!Authority.Write() || copper <= 0) return;
 		if (NativeGoldSaving.Active) throw new InvalidOperationException("native wallet is taking its world-save snapshot");
+		Guid owner = NetworkPerkActions.CharacterId(player);
+		if (IsOwnerQuarantined(owner)) return;
 		if (_caster == player && _casting != null) {
 			_casting.Balance = checked(_casting.Balance + copper);
 			_casting.Revision++;
 			return;
 		}
-		Guid owner = NetworkPerkActions.CharacterId(player);
 		if (owner == Guid.Empty) throw new InvalidOperationException("native wallet character identity");
 		Credits.Add(new CreditLine { Owner = owner, Copper = copper });
 		PayCredits(player);
@@ -129,6 +138,8 @@ public sealed class NativeGoldWallet : ModSystem
 		if (!Authority.Write() || copper <= 0) return;
 		if (NativeGoldSaving.Active) throw new InvalidOperationException("native wallet is taking its world-save snapshot");
 		Guid owner = NetworkPerkActions.CharacterId(player);
+		if (IsOwnerQuarantined(owner))
+			throw new InvalidOperationException("native wallet owner is quarantined");
 		if (Main.netMode == NetmodeID.Server) {
 			if (!CanDebitConfirmed(player, copper))
 				throw new InvalidOperationException("native wallet debit requires a confirmed copper deposit before Lua effects");
@@ -206,6 +217,7 @@ public sealed class NativeGoldWallet : ModSystem
 		if (Main.netMode != NetmodeID.Server || walletActions == 0) return CastLease.Local();
 		if (NativeGoldSaving.Active) return CastLease.Wait();
 		Guid owner = NetworkPerkActions.CharacterId(player);
+		if (IsOwnerQuarantined(owner)) return CastLease.Wait();
 		long ownedCopper = SpellShopWallet.SpellWalletCopper(player);
 		if (Accounts.TryGetValue(owner, out var account)) {
 			if (account.Paid && account.Confirmed && !account.Refunding && !account.Casting &&
@@ -238,6 +250,7 @@ public sealed class NativeGoldWallet : ModSystem
 		if (NativeGoldSaving.Active) return false;
 
 		Guid owner = NetworkPerkActions.CharacterId(player);
+		if (IsOwnerQuarantined(owner)) return false;
 		long ownedCopper = SpellShopWallet.SpellWalletCopper(player);
 		if (Accounts.TryGetValue(owner, out var existing)) {
 			if (existing.Paid && existing.Confirmed && !existing.Refunding && ReferenceEquals(existing.Peer, peer)) {
@@ -267,7 +280,7 @@ public sealed class NativeGoldWallet : ModSystem
 	{
 		if (NativeGoldSaving.Active) return null;
 		Guid owner = NetworkPerkActions.CharacterId(player);
-		if (owner == Guid.Empty || !NetworkSession.Peers.TryGetValue(player.whoAmI, out var peer) || !WorldReplication.InteractionReady(peer) ||
+		if (owner == Guid.Empty || IsOwnerQuarantined(owner) || !NetworkSession.Peers.TryGetValue(player.whoAmI, out var peer) || !WorldReplication.InteractionReady(peer) ||
 			peer.SpellMovePrepared.HasValue || peer.PerkUsePrepared != null)
 			return null;
 		if (Accounts.TryGetValue(owner, out var current)) {
@@ -359,6 +372,8 @@ public sealed class NativeGoldWallet : ModSystem
 					return;
 				var receipt = player.GetModPlayer<NativeWalletReceipt>();
 				Guid world = ClientWorld;
+				if (receipt.IsWorldQuarantined(world))
+					return;
 				if (receipt.Ledger.IsSettled(world, transaction)) {
 					NetworkSession.Send(peer, PacketKind.NativeWalletAck,
 						new NativeWalletAcknowledgement(sequence, transaction, NativeWalletAckOutcome.RefundSaved).Write);
@@ -401,6 +416,8 @@ public sealed class NativeGoldWallet : ModSystem
 			if (NetworkPerkActions.CharacterId(player) != owner) return;
 			var receipt = player.GetModPlayer<NativeWalletReceipt>();
 			Guid world = ClientWorld;
+			if (receipt.IsWorldQuarantined(world))
+				return;
 			if (receipt.Ledger.IsSettled(world, transaction)) {
 				NetworkSession.Send(peer, PacketKind.NativeWalletAck,
 					new NativeWalletAcknowledgement(sequence, transaction, NativeWalletAckOutcome.Rejected).Write);
@@ -442,7 +459,7 @@ public sealed class NativeGoldWallet : ModSystem
 		Protocol.End(reader);
 		long sequence = acknowledgement.Sequence;
 		NetworkSession.QueuePeerAction(peer, () => {
-			if (NativeGoldSaving.Active) return; // The existing proposal or refund is retried after the snapshot completes.
+			if (NativeGoldSaving.Active || IsOwnerQuarantined(peer.PerkCharacter)) return; // The existing proposal or refund is retried after the snapshot completes.
 
 			if (acknowledgement.IsRefund) {
 				ReceiveRefundAck(peer, acknowledgement);
@@ -522,6 +539,7 @@ public sealed class NativeGoldWallet : ModSystem
 
 	private static void ReceiveRefundAck(NetworkPeer peer, NativeWalletAcknowledgement acknowledgement)
 	{
+		if (IsOwnerQuarantined(peer.PerkCharacter)) return;
 		long sequence = acknowledgement.Sequence;
 		Guid transaction = acknowledgement.Transaction;
 		if (!Accounts.TryGetValue(peer.PerkCharacter, out var account) ||
@@ -661,6 +679,7 @@ public sealed class NativeGoldWallet : ModSystem
 	private static void PayCredits(Player player)
 	{
 		Guid owner = NetworkPerkActions.CharacterId(player);
+		if (owner == Guid.Empty || IsOwnerQuarantined(owner)) return;
 		bool paidAny = false;
 		for (int i = Credits.Count - 1; i >= 0; i--) {
 			var credit = Credits[i];
@@ -681,6 +700,7 @@ public sealed class NativeGoldWallet : ModSystem
 	{
 		if (!Authority.Write() || NativeGoldSaving.Active) return;
 		foreach (var account in Accounts.Values.ToArray()) {
+			if (IsOwnerQuarantined(account.Owner)) continue;
 			Player player = Main.player.FirstOrDefault(p => p.active && NetworkPerkActions.CharacterId(p) == account.Owner);
 			if (player == null || !NetworkSession.Peers.TryGetValue(player.whoAmI, out var peer) || !WorldReplication.InteractionReady(peer))
 				continue;
@@ -729,6 +749,12 @@ public sealed class NativeGoldWallet : ModSystem
 			SettledRecords.Clear();
 			Credits.Clear();
 			Spending.Clear();
+			QuarantinedAccounts.Clear();
+			QuarantinedSettled.Clear();
+			QuarantinedCredits.Clear();
+			QuarantinedSpending.Clear();
+			QuarantinedOwners.Clear();
+			_hasUnattributedQuarantine = false;
 			_sequence = 0;
 			_worldId = Guid.Empty;
 			_saveGeneration = Guid.Empty;
@@ -790,7 +816,7 @@ public sealed class NativeGoldWallet : ModSystem
 				if (world != Guid.Empty) tag["world"] = world.ToString("N");
 				if (_saveGeneration != Guid.Empty) tag["saveGeneration"] = _saveGeneration.ToString("N");
 				tag["sequence"] = _sequence;
-				tag["accounts"] = Accounts.Values.Select(a => new TagCompound {
+				var accounts = Accounts.Values.Select(a => new TagCompound {
 					["owner"] = a.Owner.ToString("N"),
 					["transaction"] = a.Transaction.ToString("N"),
 					["sequence"] = a.Sequence,
@@ -805,8 +831,9 @@ public sealed class NativeGoldWallet : ModSystem
 					["refunding"] = a.Refunding,
 					["recoverProposal"] = a.RecoverProposal,
 					["wand"] = a.Wand.ToString("N"),
-				}).ToList();
-				tag["settled"] = SettledRecords.Values.OrderBy(r => r.Sequence).Select(r => new TagCompound {
+				}).Concat(QuarantinedAccounts).ToList();
+				tag["accounts"] = accounts;
+				var settled = SettledRecords.Values.OrderBy(r => r.Sequence).Select(r => new TagCompound {
 					["owner"] = r.Owner.ToString("N"),
 					["transaction"] = r.Transaction.ToString("N"),
 					["sequence"] = r.Sequence,
@@ -819,9 +846,10 @@ public sealed class NativeGoldWallet : ModSystem
 					["coinHash"] = unchecked((long)r.CoinHash),
 					["wand"] = r.Wand.ToString("N"),
 					["stage"] = (byte)r.Stage,
-				}).ToList();
-				tag["credits"] = Credits.Select(c => new TagCompound { ["owner"] = c.Owner.ToString("N"), ["copper"] = c.Copper }).ToList();
-				tag["spent"] = Spending.Select(p => new TagCompound { ["owner"] = p.Key.ToString("N"), ["gold"] = p.Value }).ToList();
+				}).Concat(QuarantinedSettled).ToList();
+				tag["settled"] = settled;
+				tag["credits"] = Credits.Select(c => new TagCompound { ["owner"] = c.Owner.ToString("N"), ["copper"] = c.Copper }).Concat(QuarantinedCredits).ToList();
+				tag["spent"] = Spending.Select(p => new TagCompound { ["owner"] = p.Key.ToString("N"), ["gold"] = p.Value }).Concat(QuarantinedSpending).ToList();
 			}
 		}
 	}
@@ -833,66 +861,167 @@ public sealed class NativeGoldWallet : ModSystem
 			SettledRecords.Clear();
 			Credits.Clear();
 			Spending.Clear();
+			QuarantinedAccounts.Clear();
+			QuarantinedSettled.Clear();
+			QuarantinedCredits.Clear();
+			QuarantinedSpending.Clear();
+			QuarantinedOwners.Clear();
+			_hasUnattributedQuarantine = false;
 			_worldId = Guid.TryParse(tag.GetString("world"), out var savedWorld) && savedWorld != Guid.Empty
 				? savedWorld
 				: Main.ActiveWorldFileData?.UniqueId ?? Guid.Empty;
 			_saveGeneration = Guid.TryParse(tag.GetString("saveGeneration"), out var savedGen) ? savedGen : Guid.Empty;
 			_previousSaveGeneration = Guid.Empty;
 			_hasPreviousSaveGeneration = false;
-			_sequence = tag.GetLong("sequence");
+			_sequence = Math.Max(0, tag.GetLong("sequence"));
 
+			int quarantined = 0;
+			var seenTransactions = new Dictionary<Guid, Guid>(); // tx -> first owner
 			foreach (var saved in tag.GetList<TagCompound>("accounts")) {
-				long deposit = saved.GetLong("deposit");
-				long carriedDeposit = saved.ContainsKey("carriedDeposit") ? saved.GetLong("carriedDeposit") : deposit;
-				long bankDeposit = saved.ContainsKey("bankDeposit") ? saved.GetLong("bankDeposit") : 0;
-				ulong revision = saved.ContainsKey("revision") ? unchecked((ulong)saved.GetLong("revision")) : 1UL;
-				bool paid = saved.GetBool("paid");
-				bool refunding = saved.GetBool("refunding");
-				var a = new Account {
-					Owner = Guid.Parse(saved.GetString("owner")),
-					Transaction = Guid.Parse(saved.GetString("transaction")),
-					Sequence = saved.GetLong("sequence"),
-					Revision = Math.Max(1UL, revision),
-					Deposit = deposit,
-					CarriedDeposit = carriedDeposit,
-					BankDeposit = bankDeposit,
-					Balance = saved.GetLong("balance"),
-					Hash = unchecked((ulong)saved.GetLong("hash")),
-					CoinHash = unchecked((ulong)saved.GetLong("coinHash")),
-					Paid = paid,
-					Refunding = refunding,
-					RecoverProposal = !paid,
-					Wand = Guid.Parse(saved.GetString("wand")),
-				};
-				if (a.Owner == Guid.Empty || a.Transaction == Guid.Empty || a.Sequence <= 0 || a.Sequence > _sequence ||
-					a.Deposit <= 0 || a.CarriedDeposit < 0 || a.BankDeposit < 0 || checked(a.CarriedDeposit + a.BankDeposit) != a.Deposit ||
-					a.Balance < 0)
-					throw new InvalidDataException("native wallet account");
-				Accounts.Add(a.Owner, a);
+				Guid owner = Guid.Empty;
+				bool hasOwner = false;
+				try {
+					long deposit = saved.GetLong("deposit");
+					long carriedDeposit = saved.ContainsKey("carriedDeposit") ? saved.GetLong("carriedDeposit") : deposit;
+					long bankDeposit = saved.ContainsKey("bankDeposit") ? saved.GetLong("bankDeposit") : 0;
+					ulong revision = saved.ContainsKey("revision") ? unchecked((ulong)saved.GetLong("revision")) : 1UL;
+					bool paid = saved.GetBool("paid");
+					bool refunding = saved.GetBool("refunding");
+					hasOwner = Guid.TryParse(saved.GetString("owner"), out owner);
+					bool hasTx = Guid.TryParse(saved.GetString("transaction"), out Guid tx);
+					bool hasWand = Guid.TryParse(saved.GetString("wand"), out Guid wand);
+					long seq = saved.GetLong("sequence");
+					long balance = saved.GetLong("balance");
+					bool sumOk = carriedDeposit >= 0 && bankDeposit >= 0 && carriedDeposit <= long.MaxValue - bankDeposit && carriedDeposit + bankDeposit == deposit;
+					Guid priorOwner = Guid.Empty;
+					bool dupTx = hasTx && tx != Guid.Empty && seenTransactions.TryGetValue(tx, out priorOwner);
+					if (!hasOwner || !hasTx || !hasWand || owner == Guid.Empty || tx == Guid.Empty || seq <= 0 || seq > _sequence ||
+						deposit <= 0 || !sumOk || balance < 0 || Accounts.ContainsKey(owner) || dupTx) {
+						quarantined++;
+						QuarantinedAccounts.Add(saved);
+						if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+						else _hasUnattributedQuarantine = true;
+						if (dupTx && priorOwner != Guid.Empty)
+							QuarantinedOwners.Add(priorOwner);
+						continue;
+					}
+					var account = new Account {
+						Owner = owner,
+						Transaction = tx,
+						Sequence = seq,
+						Revision = Math.Max(1UL, revision),
+						Deposit = deposit,
+						CarriedDeposit = carriedDeposit,
+						BankDeposit = bankDeposit,
+						Balance = balance,
+						Hash = unchecked((ulong)saved.GetLong("hash")),
+						CoinHash = unchecked((ulong)saved.GetLong("coinHash")),
+						Paid = paid,
+						Refunding = refunding,
+						RecoverProposal = !paid,
+						Wand = wand,
+					};
+					account.ToRecord().Validate(_sequence);
+					Accounts[owner] = account;
+					seenTransactions[tx] = owner;
+				}
+				catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException or FormatException or OverflowException) {
+					quarantined++;
+					QuarantinedAccounts.Add(saved);
+					if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+					else _hasUnattributedQuarantine = true;
+				}
 			}
 
 			foreach (var saved in tag.GetList<TagCompound>("settled")) {
-				var r = new WalletEscrowRecord(
-					Guid.Parse(saved.GetString("transaction")),
-					Guid.Parse(saved.GetString("owner")),
-					saved.GetLong("sequence"),
-					Math.Max(1UL, unchecked((ulong)saved.GetLong("revision"))),
-					saved.GetLong("deposit"),
-					saved.GetLong("carriedDeposit"),
-					saved.GetLong("bankDeposit"),
-					saved.GetLong("balance"),
-					unchecked((ulong)saved.GetLong("hash")),
-					unchecked((ulong)saved.GetLong("coinHash")),
-					Guid.Parse(saved.GetString("wand")),
-					(WalletEscrowStage)saved.GetByte("stage"));
-				r.Validate(_sequence);
-				SettledRecords[r.Transaction] = r;
+				Guid owner = Guid.Empty;
+				bool hasOwner = false;
+				try {
+					hasOwner = Guid.TryParse(saved.GetString("owner"), out owner);
+					bool hasTx = Guid.TryParse(saved.GetString("transaction"), out Guid tx);
+					bool hasWand = Guid.TryParse(saved.GetString("wand"), out Guid wand);
+					if (!hasOwner || !hasTx || !hasWand || owner == Guid.Empty || tx == Guid.Empty) {
+						quarantined++;
+						QuarantinedSettled.Add(saved);
+						if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+						else _hasUnattributedQuarantine = true;
+						continue;
+					}
+					var r = new WalletEscrowRecord(
+						tx,
+						owner,
+						saved.GetLong("sequence"),
+						Math.Max(1UL, unchecked((ulong)saved.GetLong("revision"))),
+						saved.GetLong("deposit"),
+						saved.GetLong("carriedDeposit"),
+						saved.GetLong("bankDeposit"),
+						saved.GetLong("balance"),
+						unchecked((ulong)saved.GetLong("hash")),
+						unchecked((ulong)saved.GetLong("coinHash")),
+						wand,
+						(WalletEscrowStage)saved.GetByte("stage"));
+					r.Validate(_sequence);
+					if (seenTransactions.TryGetValue(r.Transaction, out Guid priorOwner) || !SettledRecords.TryAdd(r.Transaction, r)) {
+						if (priorOwner != Guid.Empty) QuarantinedOwners.Add(priorOwner);
+						throw new InvalidDataException("Duplicate wallet transaction across accounts or settled records.");
+					}
+					seenTransactions[r.Transaction] = r.Owner;
+				}
+				catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException or FormatException or OverflowException) {
+					quarantined++;
+					QuarantinedSettled.Add(saved);
+					if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+					else _hasUnattributedQuarantine = true;
+				}
 			}
 
-			foreach (var saved in tag.GetList<TagCompound>("credits"))
-				Credits.Add(new CreditLine { Owner = Guid.Parse(saved.GetString("owner")), Copper = saved.GetLong("copper") });
-			foreach (var saved in tag.GetList<TagCompound>("spent"))
-				Spending.Add(Guid.Parse(saved.GetString("owner")), saved.GetLong("gold"));
+			foreach (var saved in tag.GetList<TagCompound>("credits")) {
+				Guid owner = Guid.Empty;
+				bool hasOwner = false;
+				try {
+					long copper = saved.GetLong("copper");
+					hasOwner = Guid.TryParse(saved.GetString("owner"), out owner);
+					if (!hasOwner || owner == Guid.Empty || copper <= 0) {
+						quarantined++;
+						QuarantinedCredits.Add(saved);
+						if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+						else _hasUnattributedQuarantine = true;
+						continue;
+					}
+					Credits.Add(new CreditLine { Owner = owner, Copper = copper });
+				}
+				catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException or FormatException or OverflowException) {
+					quarantined++;
+					QuarantinedCredits.Add(saved);
+					if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+					else _hasUnattributedQuarantine = true;
+				}
+			}
+
+			foreach (var saved in tag.GetList<TagCompound>("spent")) {
+				Guid owner = Guid.Empty;
+				bool hasOwner = false;
+				try {
+					long gold = saved.GetLong("gold");
+					hasOwner = Guid.TryParse(saved.GetString("owner"), out owner);
+					if (!hasOwner || owner == Guid.Empty || gold < 0 || !Spending.TryAdd(owner, gold)) {
+						quarantined++;
+						QuarantinedSpending.Add(saved);
+						if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+						else _hasUnattributedQuarantine = true;
+						continue;
+					}
+				}
+				catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException or FormatException or OverflowException) {
+					quarantined++;
+					QuarantinedSpending.Add(saved);
+					if (hasOwner && owner != Guid.Empty) QuarantinedOwners.Add(owner);
+					else _hasUnattributedQuarantine = true;
+				}
+			}
+
+			if (quarantined > 0)
+				(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn($"NativeGoldWallet: quarantined {quarantined} unreadable or conflicting saved wallet records.");
 
 			_reconciledLoad = true;
 			ReconcileWithDiskJournal();
@@ -1022,7 +1151,7 @@ public sealed class NativeGoldWallet : ModSystem
 		try {
 			WalletEscrowJournal.WriteAtomic(path, snapshot);
 		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) {
 			NoitaWorldMod.Instance?.Logger.Warn("Could not persist native gold wallet journal.", ex);
 		}
 	}
@@ -1032,29 +1161,72 @@ public sealed class NativeGoldWallet : ModSystem
 public sealed class NativeWalletReceipt : ModPlayer
 {
 	internal readonly RoleWalletLedger Ledger = new();
+	private readonly List<TagCompound> _quarantined = new();
+	private readonly HashSet<Guid> _quarantinedWorlds = new();
+	private bool _hasUnattributedQuarantine;
+	internal int QuarantinedCount => _quarantined.Count;
+	internal bool IsWorldQuarantined(Guid world) => _hasUnattributedQuarantine || (world != Guid.Empty && _quarantinedWorlds.Contains(world));
 
 	internal IReadOnlyCollection<Guid> ForWorld(Guid world) =>
 		Ledger.Settled(world).Concat(Ledger.Escrowed(world)).ToArray();
 
 	public override void SaveData(TagCompound tag)
 	{
-		tag["paid"] = Ledger.Export().Select(row => new TagCompound {
+		var rows = Ledger.Export().Select(row => new TagCompound {
 			["world"] = row.World.ToString("N"),
 			["escrowed"] = row.Escrowed.Select(id => id.ToString("N")).ToList(),
 			["transactions"] = row.Settled.Select(id => id.ToString("N")).ToList(),
-		}).ToList();
+		}).Concat(_quarantined).ToList();
+		tag["paid"] = rows;
 	}
 
 	public override void LoadData(TagCompound tag)
 	{
 		Ledger.Clear();
+		_quarantined.Clear();
+		_quarantinedWorlds.Clear();
+		_hasUnattributedQuarantine = false;
+		int quarantined = 0;
 		foreach (var row in tag.GetList<TagCompound>("paid")) {
-			Guid world = Guid.Parse(row.GetString("world"));
-			var escrowed = row.ContainsKey("escrowed")
-				? row.GetList<string>("escrowed").Select(Guid.Parse)
-				: Enumerable.Empty<Guid>();
-			var settled = row.GetList<string>("transactions").Select(Guid.Parse);
-			Ledger.Import(world, escrowed, settled);
+			Guid world = Guid.Empty;
+			try {
+				if (!Guid.TryParse(row.GetString("world"), out world) || world == Guid.Empty) {
+					quarantined++;
+					_quarantined.Add(row);
+					_hasUnattributedQuarantine = true;
+					continue;
+				}
+				var escrowed = new List<Guid>();
+				var settled = new List<Guid>();
+				bool ok = true;
+				if (row.ContainsKey("escrowed")) {
+					foreach (string s in row.GetList<string>("escrowed")) {
+						if (!Guid.TryParse(s, out Guid id) || id == Guid.Empty) { ok = false; break; }
+						escrowed.Add(id);
+					}
+				}
+				if (ok) {
+					foreach (string s in row.GetList<string>("transactions")) {
+						if (!Guid.TryParse(s, out Guid id) || id == Guid.Empty) { ok = false; break; }
+						settled.Add(id);
+					}
+				}
+				if (!ok) {
+					quarantined++;
+					_quarantined.Add(row);
+					_quarantinedWorlds.Add(world);
+					continue;
+				}
+				Ledger.Import(world, escrowed, settled);
+			}
+			catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidDataException) {
+				quarantined++;
+				_quarantined.Add(row);
+				if (world != Guid.Empty) _quarantinedWorlds.Add(world);
+				else _hasUnattributedQuarantine = true;
+			}
 		}
+		if (quarantined > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"NativeWalletReceipt: quarantined {quarantined} unreadable saved wallet receipt rows.");
 	}
 }

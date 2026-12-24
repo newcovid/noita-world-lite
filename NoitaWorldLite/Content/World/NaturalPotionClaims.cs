@@ -87,11 +87,17 @@ internal static class NaturalPotionClaims
 {
 	internal const string TagName = "naturalPotionClaims";
 	private static readonly Dictionary<Guid, NaturalPotionClaim> Claims = new();
+	private static readonly List<TagCompound> Quarantined = new();
+	internal static int QuarantinedCount => Quarantined.Count;
 
 	internal static NaturalPotionClaim Find(Guid source) => Claims.GetValueOrDefault(source);
 	internal static IEnumerable<NaturalPotionClaim> Waiting() =>
 		Claims.Values.Where(claim => claim.Stage != NaturalPotionDeliveryStage.Paid);
-	internal static void Clear() => Claims.Clear();
+	internal static void Clear()
+	{
+		Claims.Clear();
+		Quarantined.Clear();
+	}
 
 	internal static bool CanRecover(NaturalPotionClaim claim) =>
 		Claims.TryGetValue(claim.Source, out var native)
@@ -141,24 +147,73 @@ internal static class NaturalPotionClaims
 
 	internal static void Save(TagCompound tag, Guid world, IReadOnlyList<NoitaSpawns.Stored> calls)
 	{
-		if (Claims.Count == 0) return;
-		foreach (var claim in Claims.Values)
-			CheckSource(claim, world, calls);
-		tag[TagName] = Claims.Values.Select(claim => claim.Save()).ToList();
+		if (Claims.Count == 0 && Quarantined.Count == 0) return;
+		var rows = new List<TagCompound>(Claims.Count + Quarantined.Count);
+		int invalid = 0;
+		foreach (var claim in Claims.Values) {
+			try {
+				CheckSource(claim, world, calls);
+				rows.Add(claim.Save());
+			}
+			catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or InvalidOperationException) {
+				invalid++;
+				rows.Add(claim.Save());
+				WorldPotionCustody.PauseSource(claim.Source, "inconsistent natural potion claim during world save");
+				if (claim.Container != Guid.Empty) WorldPotionCustody.PauseContainer(claim.Container);
+			}
+		}
+		foreach (var raw in Quarantined) rows.Add(raw);
+		if (rows.Count > 0) tag[TagName] = rows;
+		if (invalid > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"NaturalPotionClaims: preserved {invalid} inconsistent claim entries in quarantine during world save.");
 	}
 
 	internal static void Load(TagCompound tag, Guid world, IReadOnlyList<NoitaSpawns.Stored> calls)
 	{
+		Quarantined.Clear();
 		var restored = new Dictionary<Guid, NaturalPotionClaim>();
 		var transactions = new HashSet<Guid>();
+		int quarantined = 0;
 		foreach (TagCompound row in tag.GetList<TagCompound>(TagName)) {
-			var claim = NaturalPotionClaim.Read(row);
-			CheckSource(claim, world, calls);
-			if (!transactions.Add(claim.Transaction) || !restored.TryAdd(claim.Source, claim))
-				throw new InvalidDataException("Duplicate natural potion source or transaction");
+			try {
+				var claim = NaturalPotionClaim.Read(row);
+				CheckSource(claim, world, calls);
+				if (!transactions.Add(claim.Transaction) || !restored.TryAdd(claim.Source, claim))
+					throw new InvalidDataException("Duplicate natural potion source or transaction");
+			}
+			catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException or FormatException or KeyNotFoundException or InvalidOperationException) {
+				quarantined++;
+				Quarantined.Add(row);
+				QuarantineRowTargets(row, ex.Message);
+			}
 		}
 		foreach (var pair in restored)
-			Claims.Add(pair.Key, pair.Value);
+			Claims[pair.Key] = pair.Value;
+		if (quarantined > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"NaturalPotionClaims: quarantined {quarantined} unreadable or conflicting saved potion claim entries.");
+	}
+
+	private static void QuarantineRowTargets(TagCompound row, string reason)
+	{
+		bool attributed = false;
+		if (row != null) {
+			try {
+				if (Guid.TryParse(row.GetString("source"), out Guid source) && source != Guid.Empty) {
+					WorldPotionCustody.PauseSource(source, $"quarantined claim: {reason}");
+					attributed = true;
+				}
+			}
+			catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+			try {
+				if (Guid.TryParse(row.GetString("container"), out Guid container) && container != Guid.Empty) {
+					WorldPotionCustody.PauseContainer(container);
+					attributed = true;
+				}
+			}
+			catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+		}
+		if (!attributed)
+			WorldPotionCustody.PauseUnresolved($"claim: {reason}");
 	}
 
 	private static void CheckSource(NaturalPotionClaim claim, Guid world, IReadOnlyList<NoitaSpawns.Stored> calls)

@@ -103,12 +103,15 @@ public sealed class PhysicsSystem : ModSystem
 	// barrier tiles outlive nothing: Noita entities aren't saved, so the ones left in a saved world are removed on load
 	public override void SaveWorldData(TagCompound tag)
 	{
-		if (StaticMatterBody.Barriers.Count == 0)
-			return;
-		var list = new List<Point16Pair>();
-		foreach (Point p in StaticMatterBody.Barriers)
-			list.Add(new Point16Pair(p.X, p.Y));
-		tag["barriers"] = list.ConvertAll(p => p.Packed);
+		if (Runtime.NativeGoldSaving.CopySnapshot<PhysicsSystem>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => {
+			if (StaticMatterBody.Barriers.Count == 0)
+				return;
+			var list = new List<Point16Pair>(StaticMatterBody.Barriers.Count);
+			foreach (Point p in StaticMatterBody.Barriers)
+				list.Add(new Point16Pair(p.X, p.Y));
+			tag["barriers"] = list.ConvertAll(p => p.Packed);
+		});
 	}
 
 	public override void LoadWorldData(TagCompound tag)

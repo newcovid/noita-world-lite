@@ -201,8 +201,11 @@ public sealed class NetworkSession : ModSystem
 	}
 	public override void SaveWorldData(TagCompound tag)
 	{
+		if (Runtime.NativeGoldSaving.CopySnapshot<NetworkSession>(tag)) return;
 		if (Main.netMode == NetmodeID.MultiplayerClient) return;
-		EnsureIdentity(); tag["run"] = _run.ToString(); tag["main"] = _main.ToString();
+		Runtime.NativeGoldSaving.Capture(() => {
+			EnsureIdentity(); tag["run"] = _run.ToString(); tag["main"] = _main.ToString();
+		});
 	}
 	public override void LoadWorldData(TagCompound tag)
 	{

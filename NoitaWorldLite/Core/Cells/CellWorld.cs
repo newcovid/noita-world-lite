@@ -504,17 +504,27 @@ public sealed partial class CellWorld
 		return new(_workerSeeds.State, _idleWorkerSeeds.Select(seed => unchecked((int)seed)).ToArray(), assigned.ToArray());
 	}
 
-	internal void RestoreWorkerSeeds(WorkerSeedSave saved)
+	internal void RestoreWorkerSeeds(WorkerSeedSave saved) => RestoreWorkerSeeds(saved, out _);
+
+	internal void RestoreWorkerSeeds(WorkerSeedSave saved, out int discarded)
 	{
-		if (saved.Assigned.Length % 3 != 0) throw new System.IO.InvalidDataException("saved worker seeds");
+		discarded = 0;
+		int[] idle = saved.Idle ?? Array.Empty<int>();
+		int[] assigned = saved.Assigned ?? Array.Empty<int>();
+		int remainder = assigned.Length % 3;
+		if (remainder != 0) discarded++;
+		int limit = assigned.Length - remainder;
 		_idleWorkerSeeds.Clear();
 		_workerSeedPoolIncomplete = false;
-		for (int i = saved.Idle.Length - 1; i >= 0; i--)
-			_idleWorkerSeeds.Push(unchecked((uint)saved.Idle[i]));
-		for (int i = 0; i < saved.Assigned.Length; i += 3) {
-			CellChunk chunk = GetOrCreateWallChunk(saved.Assigned[i], saved.Assigned[i + 1]);
-			if (chunk == null || chunk.WorkerSeed.HasValue) throw new System.IO.InvalidDataException("saved worker seed coordinates");
-			chunk.WorkerSeed = unchecked((uint)saved.Assigned[i + 2]);
+		for (int i = idle.Length - 1; i >= 0; i--)
+			_idleWorkerSeeds.Push(unchecked((uint)idle[i]));
+		for (int i = 0; i < limit; i += 3) {
+			CellChunk chunk = GetOrCreateWallChunk(assigned[i], assigned[i + 1]);
+			if (chunk == null || chunk.WorkerSeed.HasValue) {
+				discarded++;
+				continue;
+			}
+			chunk.WorkerSeed = unchecked((uint)assigned[i + 2]);
 		}
 		_workerSeeds.State = saved.Next;
 	}
@@ -932,10 +942,12 @@ public sealed partial class CellWorld
 		var motion = LiquidDefinitionMotion(cell.Mat, to, cell.Fall, cell.VerticalSpeedBits);
 		if (cell.GroundSprite is { } sprite)
 			RetireGroundSprite(new GroundSpriteAt(cell.X, cell.Y, sprite));
+		bool carriedLiquid = cell.CarriedLiquid && LiquidContact.PlainLiquid(this, to);
 		return cell with {
 			Mat = to, Born = (uint)Frame, Fall = motion.Fall, VerticalSpeedBits = motion.SpeedBits,
 			Flags = LiquidDefinitionFlags(to, cell.Flags, motion.Fall), Origin = (uint)(ushort)cell.X | (uint)(ushort)cell.Y << 16,
 			Damage = 0, Made = 0, Stain = 0, Fragment = default, GroundSprite = null,
+			CarriedLiquid = carriedLiquid,
 			NaturalBoxHeat = false, TerminalBoxHeat = false,
 			CastSource = CellCastSource.Join(cell.CastSource, CellCastOrigin.Current),
 		};

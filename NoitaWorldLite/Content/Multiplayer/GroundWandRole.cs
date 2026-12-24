@@ -23,6 +23,14 @@ public sealed class GroundWandRole : ModPlayer
 	private const int VaultSlots = 40;
 	private readonly Dictionary<Guid, Delivery> _deliveries = new();
 	private readonly HashSet<Guid> _verified = new();
+	private readonly List<TagCompound> _quarantined = new();
+	private readonly HashSet<Guid> _quarantinedWands = new();
+	private readonly HashSet<Guid> _quarantinedDrops = new();
+	private bool _hasUnattributedQuarantine;
+	internal int QuarantinedCount => _quarantined.Count;
+	internal bool IsQuarantined(Guid wand, Guid drop) => _hasUnattributedQuarantine ||
+		(wand != Guid.Empty && _quarantinedWands.Contains(wand)) ||
+		(drop != Guid.Empty && _quarantinedDrops.Contains(drop));
 	private long _retry;
 	private sealed record Delivery(Guid World, Guid Owner, GroundWandKey Key, GroundWandReceipt Receipt, bool FirstPickup, bool Favorite);
 
@@ -48,7 +56,7 @@ public sealed class GroundWandRole : ModPlayer
 	{
 		Guid world = peer.Guard.World.Key.MainWorld;
 		Guid owner = Player.GetModPlayer<PerkCharacterIdentity>().Id;
-		if (!Available(out PlayerFileData file) || owner == Guid.Empty || world == Guid.Empty) return;
+		if (!Available(out PlayerFileData file) || owner == Guid.Empty || world == Guid.Empty || IsQuarantined(key.Wand, key.Drop)) return;
 		if (!_deliveries.TryGetValue(key.Drop, out Delivery delivery)) {
 			if (Player.dead || Player.ghost || HasWand(key.Wand)) return;
 			Item incoming = GroundWandClaims.DecodeItem(payload, key);
@@ -84,6 +92,7 @@ public sealed class GroundWandRole : ModPlayer
 
 	internal void Settle(NetworkPeer peer, GroundWandKey key, GroundWandReceipt receipt)
 	{
+		if (IsQuarantined(key.Wand, key.Drop)) return;
 		if (!_deliveries.TryGetValue(key.Drop, out Delivery delivery) || delivery.Key != key || delivery.Receipt != receipt ||
 			delivery.World != peer.Guard.World.Key.MainWorld || !_verified.Contains(key.Drop)) return;
 		if (receipt.Accepted) {
@@ -112,6 +121,7 @@ public sealed class GroundWandRole : ModPlayer
 		_retry = NoitaWand.Frame + 120;
 		Guid owner = Player.GetModPlayer<PerkCharacterIdentity>().Id;
 		foreach (Delivery delivery in _deliveries.Values) {
+			if (IsQuarantined(delivery.Key.Wand, delivery.Key.Drop)) continue;
 			if (delivery.World != peer.Guard.World.Key.MainWorld || delivery.Owner != owner) continue;
 			if (!Verify(file, delivery)) TrySave(file);
 			if (Verify(file, delivery)) NetworkGroundWands.Acknowledge(peer, delivery.Key, delivery.Receipt);
@@ -192,31 +202,75 @@ public sealed class GroundWandRole : ModPlayer
 
 	public override void SaveData(TagCompound tag)
 	{
-		if (_deliveries.Count == 0) return;
+		if (_deliveries.Count == 0 && _quarantined.Count == 0) return;
 		tag["receipts"] = _deliveries.Values.Select(d => new TagCompound {
 			["world"] = d.World.ToString("N"), ["owner"] = d.Owner.ToString("N"), ["groundSlot"] = (int)d.Key.Slot,
 			["wand"] = d.Key.Wand.ToString("N"), ["drop"] = d.Key.Drop.ToString("N"), ["roleSlot"] = d.Receipt.Slot,
 			["first"] = d.FirstPickup, ["favorite"] = d.Favorite,
-		}).ToList();
+		}).Concat(_quarantined).ToList();
 	}
 
 	public override void LoadData(TagCompound tag)
 	{
-		_deliveries.Clear(); _verified.Clear(); _retry = 0;
-		foreach (Delivery delivery in Read(tag)) _deliveries.Add(delivery.Key.Drop, delivery);
+		_deliveries.Clear(); _verified.Clear(); _quarantined.Clear(); _quarantinedWands.Clear(); _quarantinedDrops.Clear(); _hasUnattributedQuarantine = false; _retry = 0;
+		if (tag == null) return;
+		int quarantined = 0;
+		foreach (TagCompound row in tag.GetList<TagCompound>("receipts")) {
+			bool parsed = TryReadRow(row, out Delivery delivery, out Guid wand, out Guid drop);
+			if (!parsed) {
+				quarantined++;
+				_quarantined.Add(row);
+				if (wand != Guid.Empty) _quarantinedWands.Add(wand);
+				if (drop != Guid.Empty) _quarantinedDrops.Add(drop);
+				if (wand == Guid.Empty && drop == Guid.Empty) _hasUnattributedQuarantine = true;
+				continue;
+			}
+			if (!_deliveries.TryAdd(delivery.Key.Drop, delivery)) {
+				quarantined++;
+				_quarantined.Add(row);
+				_quarantinedDrops.Add(delivery.Key.Drop);
+				_quarantinedWands.Add(delivery.Key.Wand);
+				if (_deliveries.TryGetValue(delivery.Key.Drop, out Delivery existing))
+					_quarantinedWands.Add(existing.Key.Wand);
+			}
+		}
+		if (quarantined > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"GroundWandRole: quarantined {quarantined} unreadable or duplicate saved ground-wand role receipts.");
+	}
+
+	private static bool TryReadRow(TagCompound row, out Delivery delivery, out Guid wand, out Guid drop)
+	{
+		delivery = null;
+		wand = Guid.Empty;
+		drop = Guid.Empty;
+		if (row == null) return false;
+		bool hasWand = false, hasDrop = false;
+		try { hasWand = Guid.TryParseExact(row.GetString("wand"), "N", out wand); }
+		catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+		try { hasDrop = Guid.TryParseExact(row.GetString("drop"), "N", out drop); }
+		catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) { }
+		try {
+			bool hasWorld = Guid.TryParseExact(row.GetString("world"), "N", out Guid world);
+			bool hasOwner = Guid.TryParseExact(row.GetString("owner"), "N", out Guid owner);
+			int groundSlot = row.GetInt("groundSlot"), roleSlot = row.GetInt("roleSlot");
+			if (!hasWorld || !hasOwner || !hasWand || !hasDrop ||
+				world == Guid.Empty || owner == Guid.Empty || wand == Guid.Empty || drop == Guid.Empty ||
+				(uint)groundSlot >= Main.maxItems || (roleSlot != GroundWandReceipt.Declined && !ValidSlot(roleSlot)))
+				return false;
+			delivery = new(world, owner, new((ushort)groundSlot, wand, drop), new(roleSlot), row.GetBool("first"), row.GetBool("favorite"));
+			return true;
+		}
+		catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or InvalidOperationException) {
+			return false;
+		}
 	}
 
 	private static IEnumerable<Delivery> Read(TagCompound tag)
 	{
 		if (tag == null) yield break;
 		foreach (TagCompound row in tag.GetList<TagCompound>("receipts")) {
-			Guid world = Guid.ParseExact(row.GetString("world"), "N"), owner = Guid.ParseExact(row.GetString("owner"), "N"),
-				wand = Guid.ParseExact(row.GetString("wand"), "N"), drop = Guid.ParseExact(row.GetString("drop"), "N");
-			int groundSlot = row.GetInt("groundSlot"), roleSlot = row.GetInt("roleSlot");
-			if (world == Guid.Empty || owner == Guid.Empty || wand == Guid.Empty || drop == Guid.Empty ||
-				(uint)groundSlot >= Main.maxItems || roleSlot != GroundWandReceipt.Declined && !ValidSlot(roleSlot))
-				throw new InvalidDataException("ground wand role receipt");
-			yield return new(world, owner, new((ushort)groundSlot, wand, drop), new(roleSlot), row.GetBool("first"), row.GetBool("favorite"));
+			if (TryReadRow(row, out Delivery delivery, out _, out _))
+				yield return delivery;
 		}
 	}
 }

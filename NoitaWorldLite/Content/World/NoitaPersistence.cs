@@ -245,16 +245,34 @@ public static class NoitaPersistence
 	public static void LoadPieces(IList<TagCompound> pieces)
 	{
 		Pieces.Clear();
-		foreach (TagCompound t in pieces)
-			Pieces.Add(BodyKeep.Load(t));
+		int discarded = 0;
+		foreach (TagCompound t in pieces) {
+			try {
+				Pieces.Add(BodyKeep.Load(t));
+			}
+			catch (Exception ex) when (ex is System.IO.InvalidDataException or System.IO.EndOfStreamException or System.IO.IOException or OverflowException or FormatException or ArgumentException) {
+				discarded++;
+			}
+		}
+		if (discarded > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"NoitaPersistence: discarded {discarded} unreadable saved rigid-body pieces.");
 		BodyKeep.KeysSeen(Pieces);
 	}
 
 	public static void LoadItems(IList<TagCompound> items)
 	{
 		GroundItems.Clear();
-		foreach (TagCompound t in items)
-			GroundItems.Add((new Vector2(t.GetFloat("x"), t.GetFloat("y")), t.GetCompound("item")));
+		int discarded = 0;
+		foreach (TagCompound t in items) {
+			float x = t.GetFloat("x"), y = t.GetFloat("y");
+			if (!float.IsFinite(x) || !float.IsFinite(y) || !t.ContainsKey("item")) {
+				discarded++;
+				continue;
+			}
+			GroundItems.Add((new Vector2(x, y), t.GetCompound("item")));
+		}
+		if (discarded > 0)
+			NoitaWorldMod.Instance?.Logger.Warn($"NoitaPersistence: discarded {discarded} invalid saved ground items.");
 	}
 }
 

@@ -289,10 +289,12 @@ public sealed class PotionStorageChest : ModSystem
 	public override void SaveWorldData(TagCompound tag)
 	{
 		if (NativeGoldSaving.CopySnapshot<PotionStorageChest>(tag)) return;
-		if (Endpoints.Count != 0) {
-			tag[Generations] = Endpoints.OrderBy(row => row.Key.Y).ThenBy(row => row.Key.X).Select(row =>
-				new TagCompound { ["x"] = row.Key.X, ["y"] = row.Key.Y, ["id"] = row.Value.ToString("N") }).ToList();
-		}
+		NativeGoldSaving.Capture(() => {
+			if (Endpoints.Count != 0) {
+				tag[Generations] = Endpoints.OrderBy(row => row.Key.Y).ThenBy(row => row.Key.X).Select(row =>
+					new TagCompound { ["x"] = row.Key.X, ["y"] = row.Key.Y, ["id"] = row.Value.ToString("N") }).ToList();
+			}
+		});
 	}
 
 	public override void LoadWorldData(TagCompound tag)

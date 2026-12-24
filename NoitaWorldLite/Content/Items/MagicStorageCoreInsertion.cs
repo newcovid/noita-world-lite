@@ -99,13 +99,16 @@ public sealed partial class MagicStorageCoreInsertion : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
-		if (NativeGoldSaving.CopySnapshot<MagicStorageCoreInsertion>(tag) || _generations.Count == 0) return;
-		tag["units"] = _generations.Where(row => _anchors.TryGetValue(row.Key, out var anchor) &&
-			ReferenceEquals(TryUnit(row.Key), anchor)).OrderBy(row => row.Key.X).ThenBy(row => row.Key.Y).Select(row =>
-			new TagCompound { ["x"] = row.Key.X, ["y"] = row.Key.Y, ["id"] = row.Value.ToString("N") }).ToList();
-		var holds = _actions.Values.Where(move => move.State is Phase.Recover or Phase.Applied or Phase.Protected)
-			.Select(move => move.Plan.Save()).ToList();
-		if (holds.Count > 0) tag["holds"] = holds;
+		if (NativeGoldSaving.CopySnapshot<MagicStorageCoreInsertion>(tag)) return;
+		NativeGoldSaving.Capture(() => {
+			if (_generations.Count == 0) return;
+			tag["units"] = _generations.Where(row => _anchors.TryGetValue(row.Key, out var anchor) &&
+				ReferenceEquals(TryUnit(row.Key), anchor)).OrderBy(row => row.Key.X).ThenBy(row => row.Key.Y).Select(row =>
+				new TagCompound { ["x"] = row.Key.X, ["y"] = row.Key.Y, ["id"] = row.Value.ToString("N") }).ToList();
+			var holds = _actions.Values.Where(move => move.State is Phase.Recover or Phase.Applied or Phase.Protected)
+				.Select(move => move.Plan.Save()).ToList();
+			if (holds.Count > 0) tag["holds"] = holds;
+		});
 	}
 
 	public override void LoadWorldData(TagCompound tag)

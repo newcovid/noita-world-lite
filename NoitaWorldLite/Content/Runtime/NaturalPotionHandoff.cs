@@ -37,6 +37,9 @@ internal static class NaturalPotionHandoff
 			return null;
 
 		Guid returned = PotionThrowWorldEscrow.ContainerOf(entity);
+		if (WorldPotionCustody.Paused || WorldPotionCustody.Suppresses(entity.PersistentId) ||
+			(returned != Guid.Empty && WorldPotionCustody.IsContainerPaused(returned)))
+			return null;
 		Guid transaction = Guid.NewGuid();
 		bool itemOk = PrepareItem(entity, returned == Guid.Empty ? entity.PersistentId : returned,
 			NaturalPotionClaim.DeliveryEpoch(transaction), out var item, out string digest);

@@ -249,7 +249,11 @@ public sealed class LitePerkCompanionRegions : ModSystem
 {
 	internal readonly Dictionary<string, ulong> Cooldowns = new(StringComparer.Ordinal);
 	public override void ClearWorld() => Cooldowns.Clear();
-	public override void SaveWorldData(TagCompound tag) => Save(tag, Cooldowns);
+	public override void SaveWorldData(TagCompound tag)
+	{
+		if (Runtime.NativeGoldSaving.CopySnapshot<LitePerkCompanionRegions>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => Save(tag, Cooldowns));
+	}
 	public override void LoadWorldData(TagCompound tag) => Load(tag, Cooldowns, 8192);
 
 	internal static void Save(TagCompound tag, Dictionary<string, ulong> cooldowns)

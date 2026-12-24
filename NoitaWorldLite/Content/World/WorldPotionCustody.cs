@@ -18,6 +18,7 @@ internal static class WorldPotionCustody
 	private static readonly HashSet<Guid> PausedSources = new();
 	private static readonly HashSet<Guid> PausedContainers = new();
 	private static readonly HashSet<Guid> RegisteredSources = new();
+	private static bool _quarantinePaused;
 	internal static readonly object NativeSaveGate = new();
 	internal static bool Required { get; private set; }
 	internal static bool Paused { get; private set; }
@@ -28,14 +29,24 @@ internal static class WorldPotionCustody
 		PausedSources.Clear();
 		PausedContainers.Clear();
 		RegisteredSources.Clear();
+		_quarantinePaused = false;
 		Required = false;
 		Paused = false;
+	}
+
+	internal static void PauseUnresolved(string reason)
+	{
+		bool first = !_quarantinePaused;
+		_quarantinePaused = true;
+		Paused = true;
+		if (first)
+			NoitaWorldMod.Instance?.Logger.Warn($"Potion custody paused world potion actions due to unattributable corrupted custody record ({reason}).");
 	}
 
 	internal static void PauseContainer(Guid container)
 	{
 		if (container != Guid.Empty && PausedContainers.Add(container))
-			NoitaWorldMod.Instance.Logger.Warn($"Potion custody paused a conflicting storage container {container}.");
+			NoitaWorldMod.Instance?.Logger.Warn($"Potion custody paused a conflicting storage container {container}.");
 	}
 
 	internal static bool IsContainerPaused(Guid container) => Paused || container != Guid.Empty && PausedContainers.Contains(container);
@@ -54,10 +65,10 @@ internal static class WorldPotionCustody
 		Required = required;
 		RegisteredSources.UnionWith(NoitaSpawns.Calls.Where(row => NoitaSpawns.IsCavePotion(row)).Select(row => row.Identity));
 		var current = _binding == null ? null : Journal.Read(_binding, bypassCache: true);
-		Paused = (required && current?.State != Journal.ReadState.Valid) ||
+		Paused = _quarantinePaused || (required && current?.State != Journal.ReadState.Valid) ||
 			current?.State is Journal.ReadState.Conflict or Journal.ReadState.Unknown;
 		if (Paused) {
-			NoitaWorldMod.Instance.Logger.Warn("Current world potion custody is unavailable. Managed sources wait for a verified read.");
+			NoitaWorldMod.Instance?.Logger.Warn("Current world potion custody is unavailable. Managed sources wait for a verified read.");
 			return;
 		}
 		if (current?.State == Journal.ReadState.Valid && current.Snapshot.Entries.Count > 0) {
@@ -104,7 +115,7 @@ internal static class WorldPotionCustody
 		}
 		catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException or InvalidOperationException) {
 			Paused = true;
-			NoitaWorldMod.Instance.Logger.Warn("Current world potion custody contains an inconsistent action.", ex);
+			NoitaWorldMod.Instance?.Logger.Warn("Current world potion custody contains an inconsistent action.", ex);
 			return;
 		}
 
@@ -116,25 +127,27 @@ internal static class WorldPotionCustody
 				source = PotionThrowWorldEscrow.FindActionForWorldEpoch(entry.Container, entry.BeforeEpoch);
 			if (source == Guid.Empty) {
 				Paused = true;
-				NoitaWorldMod.Instance.Logger.Warn($"Potion custody could not identify the previous world source for {entry.Action}.");
+				NoitaWorldMod.Instance?.Logger.Warn($"Potion custody could not identify the previous world source for {entry.Action}.");
 				continue;
 			}
 			var claim = reserved ?? new NaturalPotionClaim(entry.World, source, entry.Owner, entry.Action, entry.Payload,
 				NaturalPotionDeliveryStage.Paid, null, null, natural ? Guid.Empty : entry.Container, entry.BeforeEpoch);
-			if (!ReconcileOffer(claim, holds.GetValueOrDefault(source).Plan))
-				PauseSource(source);
+			if (!ReconcileOffer(claim, holds.GetValueOrDefault(source).Plan, out string offerReason))
+				PauseSource(source, offerReason);
 		}
 
 		foreach (var entry in snapshot.Entries.Where(row => row.Stage == Journal.Stage.WorldCanceled)) {
-			if (PotionThrowWorldEscrow.Current(entry.Action) is { } old &&
-				(!Journal.SameTransaction(entry, ThrowEntry(old, entry.Stage, null)) ||
-				!PotionThrowWorldEscrow.RecoverCanceled(entry.Action)))
-				PauseSource(entry.Action);
+			if (PotionThrowWorldEscrow.Current(entry.Action) is { } old) {
+				if (!Journal.SameTransaction(entry, ThrowEntry(old, entry.Stage, null)))
+					PauseSource(entry.Action, "canceled throw journal tuple mismatch");
+				else if (!PotionThrowWorldEscrow.RecoverCanceled(entry.Action))
+					PauseSource(entry.Action, "canceled throw could not retire live escrow state");
+			}
 		}
 
 		foreach (var (entry, plan) in holds.Values) {
 			if (!PotionThrowWorldEscrow.Recover(plan, entry.Stage == Journal.Stage.WorldThrowPrepared))
-				PauseSource(entry.Action);
+				PauseSource(entry.Action, "held throw recovery conflicted with active or consumed escrow state");
 			else if (entry.Stage == Journal.Stage.WorldThrowHeld)
 				PotionThrowWorldEscrow.QueueRecoveredHold(PotionThrowWorldEscrow.Current(entry.Action));
 		}
@@ -143,32 +156,56 @@ internal static class WorldPotionCustody
 	private static TagCompound Active(Journal.Entry entry) =>
 		entry.Active ?? throw new InvalidDataException("An active potion custody record must retain its verified payload.");
 
-	private static bool ReconcileOffer(NaturalPotionClaim claim, PotionThrowWorldEscrow.Plan archivedPlan)
+	private static bool ReconcileOffer(NaturalPotionClaim claim, PotionThrowWorldEscrow.Plan archivedPlan, out string reason)
 	{
-		if (!NaturalPotionClaims.CanRecover(claim) || NoitaSpawns.HasPendingSpill(claim.Source))
+		reason = null;
+		if (!NaturalPotionClaims.CanRecover(claim)) {
+			reason = "conflicting native claim in world save";
 			return false;
+		}
+		if (NoitaSpawns.HasPendingSpill(claim.Source)) {
+			reason = "pending death spill exists for source";
+			return false;
+		}
 		var rows = NoitaSpawns.Calls.Select((row, index) => (row, index)).Where(pair => pair.row.Identity == claim.Source).ToArray();
 		var marker = rows.Where(pair => NoitaSpawns.IsCavePotion(pair.row) &&
 			NoitaSpawns.Name(pair.row.Function) == NaturalCavePotions.Bottle).ToArray();
 		var body = rows.Where(pair => NoitaSpawns.IsStash(pair.row) && !pair.row.Done &&
 			NoitaSpawns.Name(pair.row.Function) == NaturalCavePotions.Bottle && pair.row.Body != null && pair.row.Prop != null).ToArray();
-		if (rows.Length != marker.Length + body.Length || body.Length > 1)
+		if (rows.Length != marker.Length + body.Length) {
+			reason = $"unexpected spawn rows for source (total={rows.Length}, markers={marker.Length}, bodies={body.Length})";
 			return false;
+		}
+		if (body.Length > 1) {
+			reason = $"duplicate stashed bottle bodies ({body.Length})";
+			return false;
+		}
 		if (claim.Container == Guid.Empty) {
-			if (marker is not [var native]) return false;
+			if (marker is not [var native]) {
+				reason = marker.Length == 0 ? "missing native cave potion marker in world save" : $"duplicate native cave potion markers ({marker.Length})";
+				return false;
+			}
 			NoitaSpawns.Calls[native.index] = native.row with { Done = true };
 		}
-		else if (marker.Length != 0 || !PotionThrowWorldEscrow.Archive(claim, archivedPlan, body.Length == 1))
+		else if (marker.Length != 0) {
+			reason = "unexpected native cave marker for thrown bottle claim";
 			return false;
+		}
+		else if (!PotionThrowWorldEscrow.Archive(claim, archivedPlan, body.Length == 1)) {
+			reason = "throw escrow archive state mismatch";
+			return false;
+		}
 		if (body is [var duplicate]) NoitaSpawns.Calls.RemoveAt(duplicate.index);
 		NaturalPotionClaims.Recover(claim);
 		return true;
 	}
 
-	private static void PauseSource(Guid source)
+	internal static void PauseSource(Guid source, string reason = null)
 	{
-		if (PausedSources.Add(source))
-			NoitaWorldMod.Instance.Logger.Warn($"Potion custody preserved an unresolved native source {source}.");
+		if (source != Guid.Empty && PausedSources.Add(source))
+			NoitaWorldMod.Instance?.Logger.Warn(string.IsNullOrEmpty(reason)
+				? $"Potion custody preserved an unresolved native source {source}."
+				: $"Potion custody preserved an unresolved native source {source} ({reason}).");
 	}
 
 	internal static bool Initialize(WorldFileData file)

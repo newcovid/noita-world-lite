@@ -71,6 +71,38 @@ internal static class GroundSpriteCodec
 		return slots;
 	}
 
+	internal static GroundSpriteSlot[] ReadSavedSlots(BinaryReader r, ReadOnlySpan<ushort> materials, Func<ushort, bool> isPlant, out int discarded)
+	{
+		discarded = 0;
+		if (r.BaseStream.Position == r.BaseStream.Length) return null;
+		int count;
+		try { count = r.ReadUInt16(); }
+		catch (EndOfStreamException) { discarded++; return null; }
+		if (count is < 1 or > CellChunk.Area) { discarded++; return null; }
+		var slots = new System.Collections.Generic.List<GroundSpriteSlot>(count);
+		int previous = -1;
+		for (int n = 0; n < count; n++) {
+			int index;
+			CellGroundSprite sprite;
+			try {
+				index = r.ReadUInt16();
+				sprite = Read(r);
+			}
+			catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or IOException or ArgumentException) {
+				discarded += count - n;
+				break;
+			}
+			if (index <= previous || index >= materials.Length || materials[index] == 0 || !isPlant(materials[index])) {
+				discarded++;
+				continue;
+			}
+			slots.Add(new(index, sprite));
+			previous = index;
+		}
+		if (r.BaseStream.Position != r.BaseStream.Length) discarded++;
+		return slots.Count > 0 ? slots.ToArray() : null;
+	}
+
 	internal static byte[] EncodeSlots(ReadOnlySpan<GroundSpriteSlot> slots)
 	{
 		using var bytes = new MemoryStream();

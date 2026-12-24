@@ -1677,7 +1677,7 @@ public sealed partial class MatterSystem : ModSystem
 		var fungal = FungalShiftRuntime.Capture(Main.GameUpdateCount);
 		var rain = Rain.Capture(world.Frame);
 		if (world.Events.Any(e => e.NaturalBoxHeat || e.TerminalBoxHeat) || Reactions.PixelHits.Any(hit => hit.NaturalExpected != 0))
-			throw new InvalidOperationException("uncommitted natural heat at the actual world capture");
+			NoitaWorldMod.Instance?.Logger.Warn("Matter: uncommitted natural heat detected during world capture; proceeding with safe snapshot.");
 		var pending = world.CapturePendingMatter();
 		var liquidChunks = new HashSet<Point>(State.LiquidChunks);
 		foreach (CellChunk c in world.Chunks) {
@@ -1706,6 +1706,31 @@ public sealed partial class MatterSystem : ModSystem
 	}
 	private static byte SavedFall(CellMaterialTable table, ushort material, byte fall) =>
 		table.Kind[material] == CellKind.Liquid && !table.Slime[material] ? (byte)0 : fall;
+
+	private static bool IsSavedBarrelMaterial(NoitaMaterials rules, ushort material) =>
+		material != 0 && (material == rules.Id("water") || material == rules.Id("steam") ||
+			material == rules.Id("ice_static") || material == rules.Id("mud"));
+
+	private static uint SafeUnsigned(long value, ref int repaired)
+	{
+		if (value is >= 0 and <= uint.MaxValue) return (uint)value;
+		repaired++;
+		return 0u;
+	}
+
+	private static ushort SafeUshort(int value, ref int repaired)
+	{
+		if (value is >= 0 and <= ushort.MaxValue) return (ushort)value;
+		repaired++;
+		return (ushort)Math.Clamp(value, 0, ushort.MaxValue);
+	}
+
+	private static sbyte SafeSbyte(int value, ref int repaired)
+	{
+		if (value is >= sbyte.MinValue and <= sbyte.MaxValue) return (sbyte)value;
+		repaired++;
+		return (sbyte)Math.Clamp(value, sbyte.MinValue, sbyte.MaxValue);
+	}
 
 	internal static void EncodeSaveData(TagCompound tag, SaveCapture saved)
 	{
@@ -1752,19 +1777,29 @@ public sealed partial class MatterSystem : ModSystem
 					state &= ~CellChunk.FallPaused;
 				// An extinguished, normally burning material must also override its creation state on load.
 				bool startsBurning = savedRules.OnFireByDefault[material] && kind != CellKind.Fire;
-				if (state != 0 || heat[s] != savedRules.TemperatureOfFire[material] || vx[s] != 0 || rest[s] != 0 || savedFall != 0 || startsBurning) {
+				float cellVx = float.IsFinite(vx[s]) ? vx[s] : 0f;
+				if (state != 0 || heat[s] != savedRules.TemperatureOfFire[material] || cellVx != 0 || rest[s] != 0 || savedFall != 0 || startsBurning) {
 					motionCells.Add(s);
 					motion.Add(state | (byte)heat[s] << 8 | rest[s] << 16 | savedFall << 24);
-					motionVx.Add(BitConverter.SingleToInt32Bits(vx[s]));
+					motionVx.Add(BitConverter.SingleToInt32Bits(cellVx));
 				}
 			}
 			if (c.Damage != null) {
 				var worn = new List<int>();
 				for (int cell = 0; cell < CellChunk.Area; cell++)
-					if (materials[cell] != 0 && c.Damage[cell] != 0) { worn.Add(cell); worn.Add(c.Damage[cell]); }
+					if (materials[cell] != 0 && c.Damage[cell] > 0) { worn.Add(cell); worn.Add(c.Damage[cell]); }
 				if (worn.Count > 0) chunk["cellDamage"] = worn.ToArray();
 			}
-			if (c.BarrelWater.Length != 0) chunk["barrelWater"] = c.BarrelWater;
+			if (c.BarrelWater.Length != 0) {
+				var barrel = new List<int>(c.BarrelWater.Length);
+				int prevBarrel = -1;
+				foreach (int at in c.BarrelWater) {
+					if (at <= prevBarrel || at >= CellChunk.Area || !IsSavedBarrelMaterial(savedRules, materials[at])) continue;
+					barrel.Add(at);
+					prevBarrel = at;
+				}
+				if (barrel.Count > 0) chunk["barrelWater"] = barrel.ToArray();
+			}
 			chunk["motionCells"] = motionCells.ToArray();
 			chunk["motion"] = motion.ToArray();
 			chunk["motionVx"] = motionVx.ToArray();
@@ -1902,29 +1937,52 @@ public sealed partial class MatterSystem : ModSystem
 		LastSaveEncodeMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 	}
 
-	private static CellWorld.PendingNaturalHeat? ReadPendingNaturalHeat(TagCompound entry)
+	private static CellWorld.PendingNaturalHeat? ReadPendingNaturalHeat(TagCompound entry, ref int repaired)
 	{
 		string key = entry.ContainsKey("carriedLiquid") ? "carriedLiquid" : entry.ContainsKey("groundSprite") ? "groundSpriteCell" : "naturalHeat";
 		if (!entry.ContainsKey(key)) return null;
 		var heat = entry.GetCompound(key);
-		return new(checked((ushort)heat.GetInt("life")), checked((uint)heat.GetLong("age")),
-			checked((sbyte)heat.GetInt("temperature")), heat.GetFloat("drift"),
-			heat.GetByte("rest"), heat.GetByte("fall"), checked((uint)heat.GetLong("origin")),
-			checked((uint)heat.GetLong("stain")), checked((uint)heat.GetLong("made")), heat.GetLong("shock"),
-			checked((uint)heat.GetLong("verticalSpeed")));
+		float drift = heat.GetFloat("drift");
+		if (!float.IsFinite(drift)) {
+			drift = 0f;
+			repaired++;
+		}
+		return new(
+			SafeUshort(heat.GetInt("life"), ref repaired),
+			SafeUnsigned(heat.GetLong("age"), ref repaired),
+			SafeSbyte(heat.GetInt("temperature"), ref repaired),
+			drift,
+			heat.GetByte("rest"),
+			heat.GetByte("fall"),
+			SafeUnsigned(heat.GetLong("origin"), ref repaired),
+			SafeUnsigned(heat.GetLong("stain"), ref repaired),
+			SafeUnsigned(heat.GetLong("made"), ref repaired),
+			heat.GetLong("shock"),
+			SafeUnsigned(heat.GetLong("verticalSpeed"), ref repaired));
 	}
 
 	public override void LoadWorldData(TagCompound tag)
 	{
+		var logger = (Mod ?? NoitaWorldMod.Instance)?.Logger;
 		if (World is { } world)
 			Rain.Restore(world.Frame, tag.GetInt("matterRainAccepted"), tag.GetInt("matterRainWait"), tag.GetInt("matterRainStorm"));
 		if (World != null && tag.ContainsKey("matterFungalShift"))
 			FungalShiftRuntime.Restore(World, tag.GetCompound("matterFungalShift"), Main.GameUpdateCount);
 		if (World == null) return;
-		uint factoryRandom = tag.ContainsKey("matterFactoryRandom") ? checked((uint)tag.GetLong("matterFactoryRandom")) : World.FactoryRandom;
+		int repairedPending = 0, discardedBarrel = 0, discardedMotion = 0, discardedVertical = 0,
+			discardedGas = 0, discardedBorn = 0, discardedHeat = 0, discardedColour = 0,
+			discardedDamage = 0, discardedGroundSprites = 0, discardedWorkerSeeds = 0;
+		uint factoryRandom = World.FactoryRandom;
+		if (tag.ContainsKey("matterFactoryRandom")) {
+			long rawFactory = tag.GetLong("matterFactoryRandom");
+			if (rawFactory is >= 0 and <= uint.MaxValue) factoryRandom = (uint)rawFactory;
+			else discardedWorkerSeeds++;
+		}
 		if (!tag.ContainsKey("matterChunks")) {
 			World.FactoryRandom = factoryRandom;
-			RestoreSavedWorkerSeeds(tag);
+			RestoreSavedWorkerSeeds(tag, ref discardedWorkerSeeds);
+			if (discardedWorkerSeeds > 0)
+				logger?.Warn($"Matter: discarded {discardedWorkerSeeds} invalid saved worker-seed or RNG entries.");
 			return;
 		}
 		if (tag.ContainsKey("matterLiquids"))
@@ -1949,23 +2007,38 @@ public sealed partial class MatterSystem : ModSystem
 				int px = pending.GetInt("x"), py = pending.GetInt("y");
 				ushort material = Rules.Id(pending.GetString("m"));
 				bool barrel = pending.GetBool("barrelWater");
-				if (barrel && (!World.InBounds(px, py) || !World.IsBarrelMaterial(material)))
-					throw new InvalidDataException("invalid saved barrel-water pending matter");
+				if (barrel && (!World.InBounds(px, py) || !World.IsBarrelMaterial(material))) {
+					barrel = false;
+					repairedPending++;
+				}
 				CellWorld.PendingEmitterCell? birth = null;
 				if (pending.ContainsKey("emitterCell")) {
 					var e = pending.GetCompound("emitterCell");
-					birth = new(checked((uint)e.GetLong("age")), checked((ushort)e.GetInt("life")),
-						checked((sbyte)e.GetInt("direction")), checked((uint)e.GetLong("colour")), e.GetBool("expires"),
+					birth = new(
+						SafeUnsigned(e.GetLong("age"), ref repairedPending),
+						SafeUshort(e.GetInt("life"), ref repairedPending),
+						SafeSbyte(e.GetInt("direction"), ref repairedPending),
+						SafeUnsigned(e.GetLong("colour"), ref repairedPending),
+						e.GetBool("expires"),
 						e.ContainsKey("wait") ? e.GetInt("wait") : null);
 				}
+				int damage = pending.GetInt("damage");
+				if (damage < 0) {
+					damage = 0;
+					repairedPending++;
+				}
 				World.RestorePendingMatter(new(px, py, material, pending.GetByte("f"),
-					new(unchecked((ulong)pending.GetLong("fragment"))), Heat: ReadPendingNaturalHeat(pending),
+					new(unchecked((ulong)pending.GetLong("fragment"))), Heat: ReadPendingNaturalHeat(pending, ref repairedPending),
 					TerminalBoxHeat: pending.GetBool("terminalBoxHeat"), BarrelWater: barrel, CarriedLiquid: pending.ContainsKey("carriedLiquid"),
-					Damage: pending.GetInt("damage"), DamageStain: checked((uint)pending.GetLong("damageStain")), DamageMade: checked((uint)pending.GetLong("damageMade")), Emitter: birth) {
-					GroundSprite = ReadSavedGroundSprite(pending),
-				});
+					Damage: damage,
+					DamageStain: SafeUnsigned(pending.GetLong("damageStain"), ref repairedPending),
+					DamageMade: SafeUnsigned(pending.GetLong("damageMade"), ref repairedPending),
+					Emitter: birth) {
+					GroundSprite = ReadSavedGroundSprite(pending, ref discardedGroundSprites),
+				}, out int pendingRepairs);
+				repairedPending += pendingRepairs;
 			}
-		int cells = 0, discardedVertical = 0;
+		int cells = 0;
 		foreach (TagCompound ct in tag.GetList<TagCompound>("matterChunks")) {
 			int cx = ct.GetInt("x"), cy = ct.GetInt("y");
 			byte[] d = ct.GetByteArray("d");
@@ -1983,188 +2056,301 @@ public sealed partial class MatterSystem : ModSystem
 						cells++;
 				}
 			}
+			CellChunk chunk = World.GetChunk(cx, cy);
 			if (ct.ContainsKey("barrelWater")) {
 				int[] tagged = ct.GetIntArray("barrelWater");
-				CellChunk target = World.GetChunk(cx,cy) ?? throw new InvalidDataException("missing saved barrel-water chunk");
-				var seen = new HashSet<int>();
-				foreach (int at in tagged) {
-					if (at is < 0 or >= CellChunk.Area || !seen.Add(at) || !World.IsBarrelMaterial(target.ReadMaterial(at)))
-						throw new InvalidDataException("invalid saved barrel-water cell");
-					target.SetBarrelWater(at,true);
+				if (chunk == null) {
+					discardedBarrel += tagged.Length;
+				}
+				else {
+					var seen = new HashSet<int>();
+					foreach (int at in tagged) {
+						if (at is < 0 or >= CellChunk.Area || !seen.Add(at) || !World.IsBarrelMaterial(chunk.ReadMaterial(at))) {
+							discardedBarrel++;
+							continue;
+						}
+						chunk.SetBarrelWater(at, true);
+					}
 				}
 			}
 			int[] motionCells = ct.GetIntArray("motionCells"), motion = ct.GetIntArray("motion");
 			int[] motionVx = ct.GetIntArray("motionVx");
-			if (motionCells.Length != motion.Length || motionVx.Length != motion.Length) throw new InvalidDataException("saved matter motion count");
-			if (motionCells.Length > 0) {
-				CellChunk motionChunk = World.GetChunk(cx, cy) ?? throw new InvalidDataException("saved matter motion chunk");
-				for (int s = 0; s < motionCells.Length; s++) {
-					int at = motionCells[s], state = motion[s];
-					float vx = BitConverter.Int32BitsToSingle(motionVx[s]);
-					if (at is < 0 or >= CellChunk.Area || motionChunk.Mat[at] == 0 || (state & 0xFF & ~SavedMotionFlags) != 0 || !float.IsFinite(vx) ||
-						((state & CellChunk.FallPaused) != 0 && !Rules.Table.KeepsPausedFall(motionChunk.Mat[at])))
-						throw new InvalidDataException("saved matter motion cell");
-					byte restoredFall = (byte)(state >> 24);
-					byte restoredFlags = (byte)(state & SavedMotionFlags);
-					if (restoredFall == 0) restoredFlags &= unchecked((byte)~CellChunk.FallPaused);
-					motionChunk.Flags[at] = (byte)((motionChunk.Flags[at] & ~SavedMotionFlags) | restoredFlags);
-					motionChunk.Heat[at] = unchecked((sbyte)(state >> 8));
-					motionChunk.Vx[at] = vx;
-					motionChunk.Rest[at] = (byte)(state >> 16);
-					motionChunk.Fall[at] = restoredFall;
+			int motionCount = Math.Min(motionCells.Length, Math.Min(motion.Length, motionVx.Length));
+			int motionMax = Math.Max(motionCells.Length, Math.Max(motion.Length, motionVx.Length));
+			if (motionMax != motionCount) discardedMotion += motionMax - motionCount;
+			if (motionCount > 0) {
+				if (chunk == null) {
+					discardedMotion += motionCount;
+				}
+				else {
+					for (int s = 0; s < motionCount; s++) {
+						int at = motionCells[s], state = motion[s];
+						float vx = BitConverter.Int32BitsToSingle(motionVx[s]);
+						if (at is < 0 or >= CellChunk.Area || chunk.Mat[at] == 0) {
+							discardedMotion++;
+							continue;
+						}
+						if ((state & 0xFF & ~SavedMotionFlags) != 0) discardedMotion++;
+						if (!float.IsFinite(vx)) {
+							vx = 0f;
+							discardedMotion++;
+						}
+						byte restoredFall = (byte)(state >> 24);
+						byte restoredFlags = (byte)(state & SavedMotionFlags);
+						if ((restoredFlags & CellChunk.FallPaused) != 0 &&
+							(restoredFall == 0 || !Rules.Table.KeepsPausedFall(chunk.Mat[at]))) {
+							restoredFlags &= unchecked((byte)~CellChunk.FallPaused);
+							discardedMotion++;
+						}
+						chunk.Flags[at] = (byte)((chunk.Flags[at] & ~SavedMotionFlags) | restoredFlags);
+						chunk.Heat[at] = unchecked((sbyte)(state >> 8));
+						chunk.Vx[at] = vx;
+						chunk.Rest[at] = (byte)(state >> 16);
+						chunk.Fall[at] = restoredFall;
+					}
 				}
 			}
 			int[] vertical = ct.GetIntArray("motionVy");
 			if (vertical.Length > 0) {
-				CellChunk target = World.GetChunk(cx, cy) ?? throw new InvalidDataException("saved matter vertical motion chunk");
-				if (vertical.Length % 2 != 0) throw new InvalidDataException("saved matter vertical motion count");
-				int previous = -1;
-				for (int s = 0; s < vertical.Length; s += 2) {
-					int at = vertical[s];
-					uint bits = unchecked((uint)vertical[s + 1]);
-					if (at <= previous || at >= CellChunk.Area || !Rules.Table.KeepsPausedFall(target.Mat[at]) ||
-						!CellChunk.ValidExplicitVerticalSpeed(bits)) throw new InvalidDataException("saved matter vertical motion cell");
-					previous = at;
-					// Prior saves could retain an explicit vertical speed after UpdateStuck reset Fall to zero.
-					if (target.Fall[at] == 0) {
-						discardedVertical++;
-						continue;
+				if (chunk == null) {
+					discardedVertical += (vertical.Length + 1) / 2;
+				}
+				else {
+					if (vertical.Length % 2 != 0) discardedVertical++;
+					int limit = vertical.Length - (vertical.Length % 2);
+					int previous = -1;
+					for (int s = 0; s < limit; s += 2) {
+						int at = vertical[s];
+						uint bits = unchecked((uint)vertical[s + 1]);
+						if (at <= previous || at >= CellChunk.Area) {
+							discardedVertical++;
+							continue;
+						}
+						previous = at;
+						// Prior saves (e.g. v0.7.0) could retain stale/invalid explicit vertical speed on resting,
+						// non-paused-fall, or unknown-material cells; strip and preserve the cell itself.
+						if (chunk.Mat[at] == 0 || !Rules.Table.KeepsPausedFall(chunk.Mat[at]) ||
+							chunk.Fall[at] == 0 || !CellChunk.ValidExplicitVerticalSpeed(bits)) {
+							discardedVertical++;
+							continue;
+						}
+						chunk.SetVerticalSpeedBits(at, bits);
 					}
-					target.SetVerticalSpeedBits(at, bits);
 				}
 			}
-			if (!ct.ContainsKey("gasCells") || !ct.ContainsKey("gasMoves")) throw new InvalidDataException("saved gas counters");
-			int[] gasCells = ct.GetIntArray("gasCells"), gasMoves = ct.GetIntArray("gasMoves");
-			CellChunk gasChunk = World.GetChunk(cx, cy);
-			int finiteGas = gasChunk?.Mat.Count(m => m != 0 && Rules.Table.Kind[m] == CellKind.Gas && Rules.Table.Lifetime[m] > 0) ?? 0;
-			if (gasCells.Length != gasMoves.Length) throw new InvalidDataException("saved gas move count");
-			if (gasCells.Length > 0) {
-				int previous = -1;
-				for (int at = 0; at < gasCells.Length; at++) {
-					int index = gasCells[at], moves = gasMoves[at];
-					if (index <= previous || index >= CellChunk.Area || moves is < 0 or > ushort.MaxValue ||
-						gasChunk == null || Rules.Table.Kind[gasChunk.Mat[index]] != CellKind.Gas)
-						throw new InvalidDataException("saved gas move cell");
-					if (Rules.Table.Lifetime[gasChunk.Mat[index]] > 0) finiteGas--;
-					gasChunk.Life[index] = (ushort)moves; previous = index;
+			if (ct.ContainsKey("gasCells") || ct.ContainsKey("gasMoves")) {
+				int[] gasCells = ct.GetIntArray("gasCells"), gasMoves = ct.GetIntArray("gasMoves");
+				int gasCount = Math.Min(gasCells.Length, gasMoves.Length);
+				int gasMax = Math.Max(gasCells.Length, gasMoves.Length);
+				if (gasMax != gasCount) discardedGas += gasMax - gasCount;
+				if (gasCount > 0) {
+					if (chunk == null) {
+						discardedGas += gasCount;
+					}
+					else {
+						int previous = -1;
+						for (int at = 0; at < gasCount; at++) {
+							int index = gasCells[at], moves = gasMoves[at];
+							if (index <= previous || index >= CellChunk.Area) {
+								discardedGas++;
+								continue;
+							}
+							previous = index;
+							if (moves is < 0 or > ushort.MaxValue || Rules.Table.Kind[chunk.Mat[index]] != CellKind.Gas) {
+								discardedGas++;
+								continue;
+							}
+							chunk.Life[index] = (ushort)moves;
+						}
+					}
 				}
 			}
-			if (finiteGas != 0) throw new InvalidDataException("saved finite gas counter missing");
-			if (ct.ContainsKey("enemy") && World.GetChunk(cx, cy) is { } enemyChunk)
+			if (ct.ContainsKey("enemy") && chunk != null)
 				foreach (int s in ct.GetIntArray("enemy"))
-					if (s is >= 0 and < CellChunk.Area && enemyChunk.Mat[s] != 0) enemyChunk.Flags[s] |= CellChunk.EnemyMatter;
-			if (ct.ContainsKey("bornCells") && World.GetChunk(cx, cy) is { } bornChunk) {
+					if (s is >= 0 and < CellChunk.Area && chunk.Mat[s] != 0) chunk.Flags[s] |= CellChunk.EnemyMatter;
+			if (ct.ContainsKey("bornCells") || ct.ContainsKey("cellAges")) {
 				int[] at = ct.GetIntArray("bornCells"), ages = ct.GetIntArray("cellAges");
-				if (at.Length != ages.Length) throw new InvalidDataException("saved material age count");
-				for (int s = 0; s < at.Length; s++) {
-					int index = at[s];
-					if (index is < 0 or >= CellChunk.Area || Rules.Table.Kind[bornChunk.Mat[index]] != CellKind.Fire && !Rules.Table.UsesBirthFrame[bornChunk.Mat[index]])
-						throw new InvalidDataException("saved material age index");
-					bornChunk.Born[index] = unchecked((uint)World.Frame - (uint)ages[s]);
+				int bornCount = Math.Min(at.Length, ages.Length);
+				int bornMax = Math.Max(at.Length, ages.Length);
+				if (bornMax != bornCount) discardedBorn += bornMax - bornCount;
+				if (bornCount > 0) {
+					if (chunk == null) {
+						discardedBorn += bornCount;
+					}
+					else {
+						for (int s = 0; s < bornCount; s++) {
+							int index = at[s];
+							if (index is < 0 or >= CellChunk.Area ||
+								(Rules.Table.Kind[chunk.Mat[index]] != CellKind.Fire && !Rules.Table.UsesBirthFrame[chunk.Mat[index]])) {
+								discardedBorn++;
+								continue;
+							}
+							chunk.Born[index] = unchecked((uint)World.Frame - (uint)ages[s]);
+						}
+					}
 				}
 			}
 			if (ct.ContainsKey("naturalBoxHeat")) {
 				int[] indices = ct.GetIntArray("naturalBoxHeat");
-				if (indices.Length == 0 || indices.Length > CellChunk.Area || World.GetChunk(cx, cy) is not { } heated)
-					throw new InvalidDataException("saved electrical heat chunk");
-				int previous = -1;
-				foreach (int at in indices) {
-					if (at <= previous || at >= CellChunk.Area)
-						throw new InvalidDataException("saved electrical heat index");
-					ushort material = heated.Mat[at];
-					if (material == 0 || Rules.Table.Kind[material] != CellKind.Fire &&
-						(material != Rules.Id("wood_static") || (heated.Flags[at] & CellChunk.Burning) == 0))
-						throw new InvalidDataException("saved electrical heat cell");
-					heated.SetNaturalBoxHeat(at, true);
-					previous = at;
+				if (indices.Length == 0 || indices.Length > CellChunk.Area || chunk == null) {
+					discardedHeat += Math.Max(1, indices.Length);
+				}
+				else {
+					int previous = -1;
+					foreach (int at in indices) {
+						if (at <= previous || at >= CellChunk.Area) {
+							discardedHeat++;
+							continue;
+						}
+						previous = at;
+						ushort material = chunk.Mat[at];
+						if (material == 0 || (Rules.Table.Kind[material] != CellKind.Fire &&
+							(material != Rules.Id("wood_static") || (chunk.Flags[at] & CellChunk.Burning) == 0))) {
+							discardedHeat++;
+							continue;
+						}
+						chunk.SetNaturalBoxHeat(at, true);
+					}
 				}
 			}
 			if (ct.ContainsKey("terminalBoxHeat")) {
 				int[] indices = ct.GetIntArray("terminalBoxHeat");
-				if (indices.Length == 0 || indices.Length > CellChunk.Area || World.GetChunk(cx, cy) is not { } heated)
-					throw new InvalidDataException("saved terminal electrical heat chunk");
-				int previous = -1;
-				foreach (int at in indices) {
-					if (at <= previous || at >= CellChunk.Area)
-						throw new InvalidDataException("saved terminal electrical heat index");
-					ushort m = heated.Mat[at];
-					if (m == 0 || Rules.Table.Kind[m] != CellKind.Fire &&
-						(!Rules.Burnable[m] || (heated.Flags[at] & CellChunk.Burning) == 0))
-						throw new InvalidDataException("saved terminal electrical heat cell");
-					heated.SetTerminalBoxHeat(at, true);
-					previous = at;
+				if (indices.Length == 0 || indices.Length > CellChunk.Area || chunk == null) {
+					discardedHeat += Math.Max(1, indices.Length);
+				}
+				else {
+					int previous = -1;
+					foreach (int at in indices) {
+						if (at <= previous || at >= CellChunk.Area) {
+							discardedHeat++;
+							continue;
+						}
+						previous = at;
+						ushort m = chunk.Mat[at];
+						if (m == 0 || (Rules.Table.Kind[m] != CellKind.Fire &&
+							(!Rules.Burnable[m] || (chunk.Flags[at] & CellChunk.Burning) == 0))) {
+							discardedHeat++;
+							continue;
+						}
+						chunk.SetTerminalBoxHeat(at, true);
+					}
 				}
 			}
-			if (ct.ContainsKey("perkPowder") && World.GetChunk(cx, cy) is { } powderChunk)
+			if (ct.ContainsKey("perkPowder") && chunk != null)
 				foreach (int s in ct.GetIntArray("perkPowder"))
-					if (s is >= 0 and < CellChunk.Area && powderChunk.Mat[s] != 0) powderChunk.Flags[s] |= CellChunk.PerkPowder;
-			if (ct.ContainsKey("aw") && World.GetChunk(cx, cy) is { } awakeChunk) {
+					if (s is >= 0 and < CellChunk.Area && chunk.Mat[s] != 0) chunk.Flags[s] |= CellChunk.PerkPowder;
+			if (ct.ContainsKey("aw") && chunk != null) {
 				int[] at = ct.GetIntArray("aw");
 				byte[] ages = ct.GetByteArray("fa");
 				for (int s = 0; s < at.Length && s < ages.Length; s++)
-					if (at[s] is >= 0 and < CellChunk.Area && awakeChunk.Mat[at[s]] != 0) {
-						awakeChunk.Flags[at[s]] |= CellChunk.SeaFlash;
-						awakeChunk.SetFlashStart(at[s], (uint)World.Frame - (uint)Math.Min(21, (int)ages[s]));
+					if (at[s] is >= 0 and < CellChunk.Area && chunk.Mat[at[s]] != 0) {
+						chunk.Flags[at[s]] |= CellChunk.SeaFlash;
+						chunk.SetFlashStart(at[s], (uint)World.Frame - (uint)Math.Min(21, (int)ages[s]));
 					}
 			}
-			if (ct.ContainsKey("colourCells") && World.GetChunk(cx, cy) is { } loaded) {
+			if (ct.ContainsKey("colourCells")) {
 				int[] at = ct.GetIntArray("colourCells"), origins = ct.GetIntArray("colourOrigins");
 				int[] made = ct.GetIntArray("madeColours"), stains = ct.GetIntArray("stains");
-				if (at.Length != origins.Length || at.Length != made.Length || at.Length != stains.Length)
-					throw new InvalidDataException("saved cell colour count");
-				int previous = -1;
-				for (int cell = 0; cell < at.Length; cell++) {
-					int index = at[cell];
-					if (index <= previous || index >= CellChunk.Area || loaded.Mat[index] == 0)
-						throw new InvalidDataException("saved cell colour index");
-					loaded.Origin[index] = unchecked((uint)origins[cell]);
-					loaded.SetMade(index, unchecked((uint)made[cell]));
-					loaded.SetStain(index, unchecked((uint)stains[cell]));
-					previous = index;
+				int colourCount = Math.Min(Math.Min(at.Length, origins.Length), Math.Min(made.Length, stains.Length));
+				int colourMax = Math.Max(Math.Max(at.Length, origins.Length), Math.Max(made.Length, stains.Length));
+				if (colourMax != colourCount) discardedColour += colourMax - colourCount;
+				if (colourCount > 0) {
+					if (chunk == null) {
+						discardedColour += colourCount;
+					}
+					else {
+						int previous = -1;
+						for (int cell = 0; cell < colourCount; cell++) {
+							int index = at[cell];
+							if (index <= previous || index >= CellChunk.Area) {
+								discardedColour++;
+								continue;
+							}
+							previous = index;
+							if (chunk.Mat[index] == 0) {
+								discardedColour++;
+								continue;
+							}
+							chunk.Origin[index] = unchecked((uint)origins[cell]);
+							chunk.SetMade(index, unchecked((uint)made[cell]));
+							chunk.SetStain(index, unchecked((uint)stains[cell]));
+						}
+					}
 				}
 			}
 			if (ct.ContainsKey("cellDamage")) {
 				var worn = ct.GetIntArray("cellDamage");
-				if (worn.Length % 2 != 0 || World.GetChunk(cx, cy) is not { } damaged)
-					throw new InvalidDataException("saved damaged cell chunk");
-				int previous = -1;
-				for (int n = 0; n < worn.Length; n += 2) {
-					int cell = worn[n], amount = worn[n + 1];
-					if (cell <= previous || cell >= CellChunk.Area || damaged.Mat[cell] == 0 || amount <= 0)
-						throw new InvalidDataException("saved damaged cell");
-					damaged.SetDamage(cell, amount); previous = cell;
+				if (chunk == null) {
+					discardedDamage += (worn.Length + 1) / 2;
+				}
+				else {
+					if (worn.Length % 2 != 0) discardedDamage++;
+					int limit = worn.Length - (worn.Length % 2);
+					int previous = -1;
+					for (int n = 0; n < limit; n += 2) {
+						int cell = worn[n], amount = worn[n + 1];
+						if (cell <= previous || cell >= CellChunk.Area) {
+							discardedDamage++;
+							continue;
+						}
+						previous = cell;
+						if (chunk.Mat[cell] == 0 || amount <= 0) {
+							discardedDamage++;
+							continue;
+						}
+						chunk.SetDamage(cell, amount);
+					}
 				}
 			}
-			if (ct.ContainsKey("fragmentSources") && World.GetChunk(cx, cy) is { } fragmentChunk) {
+			if (ct.ContainsKey("fragmentSources") && chunk != null) {
 				int[] sources = ct.GetIntArray("fragmentSources");
 				for (int j = 0; j + 2 < sources.Length; j += 3) {
 					int cell = sources[j];
 					var fragment = new TileFragmentLook((uint)sources[j + 1] | (ulong)(uint)sources[j + 2] << 32);
-					if ((uint)cell < CellChunk.Area && fragmentChunk.Mat[cell] != 0 && fragment.IsValid)
-						fragmentChunk.SetFragment(cell, fragment);
+					if ((uint)cell < CellChunk.Area && chunk.Mat[cell] != 0 && fragment.IsValid)
+						chunk.SetFragment(cell, fragment);
 				}
 			}
-			if (ct.ContainsKey("groundSprites")) RestoreGroundSprites(World, cx, cy, ct.GetByteArray("groundSprites"));
+			if (ct.ContainsKey("groundSprites")) RestoreGroundSprites(World, cx, cy, ct.GetByteArray("groundSprites"), ref discardedGroundSprites);
 			// Distant saved matter keeps its exact state without retaining all ten simulation arrays. Array access
 			// restores it, including when the first solid refresh has to move cells out of a newly loaded tile.
-			if (Main.dedServ) World.GetChunk(cx, cy)?.CompactCells();
+			if (Main.dedServ) chunk?.CompactCells();
 		}
 		World.FactoryRandom = factoryRandom;
-		RestoreSavedWorkerSeeds(tag);
+		RestoreSavedWorkerSeeds(tag, ref discardedWorkerSeeds);
 		SaveRestored?.Invoke(World);
-		if (discardedVertical > 0)
-			Mod.Logger.Warn($"Matter: discarded {discardedVertical} stale vertical speed entries on resting cells.");
-		Mod.Logger.Info($"Matter: loaded {cells} cells in {World.ChunkCount} chunks; " +
+		int totalRepairs = repairedPending + discardedBarrel + discardedMotion + discardedVertical + discardedGas +
+			discardedBorn + discardedHeat + discardedColour + discardedDamage + discardedGroundSprites + discardedWorkerSeeds;
+		if (totalRepairs > 0) {
+			var parts = new List<string>(11);
+			if (repairedPending > 0) parts.Add($"pending={repairedPending}");
+			if (discardedBarrel > 0) parts.Add($"barrel={discardedBarrel}");
+			if (discardedMotion > 0) parts.Add($"motion={discardedMotion}");
+			if (discardedVertical > 0) parts.Add($"motionVy={discardedVertical}");
+			if (discardedGas > 0) parts.Add($"gas={discardedGas}");
+			if (discardedBorn > 0) parts.Add($"born={discardedBorn}");
+			if (discardedHeat > 0) parts.Add($"heat={discardedHeat}");
+			if (discardedColour > 0) parts.Add($"colour={discardedColour}");
+			if (discardedDamage > 0) parts.Add($"damage={discardedDamage}");
+			if (discardedGroundSprites > 0) parts.Add($"groundSprites={discardedGroundSprites}");
+			if (discardedWorkerSeeds > 0) parts.Add($"workerSeeds={discardedWorkerSeeds}");
+			logger?.Warn($"Matter: repaired/discarded {totalRepairs} invalid saved auxiliary entries ({string.Join(", ", parts)}).");
+		}
+		logger?.Info($"Matter: loaded {cells} cells in {World.ChunkCount} chunks; " +
 			$"{World.Chunks.Count(c => c.IsCompacted)} compacted, {World.Chunks.Sum(c => (long)c.CompactedBytes)} compressed cell bytes");
 		State.SolidsStale = true;
 	}
 
 
-	private static void RestoreSavedWorkerSeeds(TagCompound tag)
+	private static void RestoreSavedWorkerSeeds(TagCompound tag, ref int discarded)
 	{
-		if (tag.ContainsKey("matterWorkerSeedNext"))
-			World.RestoreWorkerSeeds(new(checked((uint)tag.GetLong("matterWorkerSeedNext")),
-				tag.GetIntArray("matterWorkerSeedIdle"), tag.GetIntArray("matterWorkerSeedAssigned")));
+		if (!tag.ContainsKey("matterWorkerSeedNext")) return;
+		long rawNext = tag.GetLong("matterWorkerSeedNext");
+		uint next = rawNext is >= 0 and <= uint.MaxValue ? (uint)rawNext : 1u;
+		if (rawNext is < 0 or > uint.MaxValue) discarded++;
+		World.RestoreWorkerSeeds(new(next,
+			tag.GetIntArray("matterWorkerSeedIdle"), tag.GetIntArray("matterWorkerSeedAssigned")), out int seedDiscarded);
+		discarded += seedDiscarded;
 	}
 
 	/// <summary>Tests: a 6-cell-thick layer of oil between two world points (left to right, at their height).</summary>

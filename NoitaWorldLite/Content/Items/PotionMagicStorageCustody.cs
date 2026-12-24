@@ -187,9 +187,12 @@ public sealed partial class PotionMagicStorageCustody : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
-		if (NativeGoldSaving.CopySnapshot<PotionMagicStorageCustody>(tag) || _generations.Count == 0) return;
-		tag[Generations] = _generations.OrderBy(row => row.Key.Y).ThenBy(row => row.Key.X).Select(row =>
-			new TagCompound { ["x"] = (int)row.Key.X, ["y"] = (int)row.Key.Y, ["id"] = row.Value.ToString("N") }).ToList();
+		if (NativeGoldSaving.CopySnapshot<PotionMagicStorageCustody>(tag)) return;
+		NativeGoldSaving.Capture(() => {
+			if (_generations.Count == 0) return;
+			tag[Generations] = _generations.OrderBy(row => row.Key.Y).ThenBy(row => row.Key.X).Select(row =>
+				new TagCompound { ["x"] = (int)row.Key.X, ["y"] = (int)row.Key.Y, ["id"] = row.Value.ToString("N") }).ToList();
+		});
 	}
 
 	public override void LoadWorldData(TagCompound tag)

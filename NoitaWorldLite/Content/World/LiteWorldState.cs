@@ -112,10 +112,11 @@ public sealed class LiteWorldState : ModSystem
 	public override void SaveWorldData(TagCompound tag)
 	{
 		if (NativeGoldSaving.CopySnapshot<LiteWorldState>(tag)) return;
-		if (!Program.IsMainThread && !WorldGen.generatingWorld && Runtime.TWorld.Instance != null) {
-			if (Main.netMode == NetmodeID.Server) { CaptureForSave(() => SaveWorldData(tag)); return; }
-			if (!Main.gameMenu) { Main.RunOnMainThread(() => SaveWorldData(tag)).GetAwaiter().GetResult(); return; }
-		}
+		NativeGoldSaving.Capture(() => WriteWorldData(tag));
+	}
+
+	private static void WriteWorldData(TagCompound tag)
+	{
 		tag["kills"] = SubworldRun.EnemiesKilled;
 		var stats = new TagCompound();
 		foreach (var (key, value) in SubworldRun.Stats) stats[key] = value;

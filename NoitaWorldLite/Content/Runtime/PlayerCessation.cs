@@ -231,6 +231,7 @@ public sealed class CessationWorldState : ModSystem
 	public override void ClearWorld() => Balances.Clear();
 	public override void SaveWorldData(TagCompound tag)
 	{
+		if (NativeGoldSaving.CopySnapshot<CessationWorldState>(tag)) return;
 		if (Main.netMode == NetmodeID.MultiplayerClient) return;
 		// Player updates publish their remaining balances; save threads only snapshot the locked core table.
 		if (Balances.Count > 0) tag["cessationGrants"] = Balances.Save();
@@ -242,7 +243,7 @@ public sealed class CessationWorldState : ModSystem
 		try { Balances.Load(tag.GetByteArray("cessationGrants")); }
 		catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException) {
 			Balances.Clear();
-			NoitaWorldMod.Instance.Logger.Warn("Discarded invalid cessation recovery balances: " + ex.Message);
+			NoitaWorldMod.Instance?.Logger.Warn("Discarded invalid cessation recovery balances: " + ex.Message);
 		}
 	}
 	public override void OnWorldUnload()

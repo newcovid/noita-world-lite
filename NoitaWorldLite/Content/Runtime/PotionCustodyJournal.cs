@@ -541,6 +541,10 @@ internal static class PotionCustodyJournal
 
 	private static FileStream OpenForRead(string path, out Result failure)
 	{
+		if (string.IsNullOrEmpty(path) || !File.Exists(path)) {
+			failure = new(ReadState.Missing, Detail: "The bound custody file does not exist.");
+			return null;
+		}
 		try {
 			failure = null;
 			return File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);

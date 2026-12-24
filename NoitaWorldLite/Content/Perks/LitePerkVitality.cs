@@ -418,14 +418,17 @@ public sealed class LitePerkVitalitySystem : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
-		var rows = new List<TagCompound>();
-		foreach (var (player, state) in Players) {
-			var spent = new List<string>();
-			foreach (Guid id in state.Consumed) spent.Add(id.ToString("N"));
-			rows.Add(new() { ["character"] = player.ToString("N"), ["bonus"] = state.ExtraHp, ["glassCannonActivated"] = state.GlassCannonActivated,
-				["charge"] = state.Charge.ToString("N"), ["spent"] = spent, ["spentLives"] = (int)state.SpentLives, ["grace"] = state.Grace });
-		}
-		tag["vitality"] = rows;
+		if (Runtime.NativeGoldSaving.CopySnapshot<LitePerkVitalitySystem>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => {
+			var rows = new List<TagCompound>(Players.Count);
+			foreach (var (player, state) in Players) {
+				var spent = new List<string>(state.Consumed.Count);
+				foreach (Guid id in state.Consumed) spent.Add(id.ToString("N"));
+				rows.Add(new() { ["character"] = player.ToString("N"), ["bonus"] = state.ExtraHp, ["glassCannonActivated"] = state.GlassCannonActivated,
+					["charge"] = state.Charge.ToString("N"), ["spent"] = spent, ["spentLives"] = (int)state.SpentLives, ["grace"] = state.Grace });
+			}
+			tag["vitality"] = rows;
+		});
 	}
 
 	public override void LoadWorldData(TagCompound tag)

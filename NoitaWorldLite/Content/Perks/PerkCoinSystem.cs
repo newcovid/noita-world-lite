@@ -281,10 +281,14 @@ public sealed class PerkCoinSystem : ModSystem
 			Ledger.Spawn(reason, new EntitySource_Misc(reason), center, item);
 	}
 
-	public override void SaveWorldData(TagCompound tag) => tag["coins"] = Rewards.Where(r => r.Persistent).Select(r => new TagCompound {
-		["owner"] = r.Source.ToString("N"), ["copper"] = r.Copper, ["base"] = r.BaseCopper, ["at"] = r.At,
-		["heal"] = r.Heal, ["explosive"] = r.Explosive, ["exploded"] = r.Exploded,
-	}).ToList();
+	public override void SaveWorldData(TagCompound tag)
+	{
+		if (Runtime.NativeGoldSaving.CopySnapshot<PerkCoinSystem>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => tag["coins"] = Rewards.Where(r => r.Persistent).Select(r => new TagCompound {
+			["owner"] = r.Source.ToString("N"), ["copper"] = r.Copper, ["base"] = r.BaseCopper, ["at"] = r.At,
+			["heal"] = r.Heal, ["explosive"] = r.Explosive, ["exploded"] = r.Exploded,
+		}).ToList());
+	}
 
 	public override void LoadWorldData(TagCompound tag)
 	{

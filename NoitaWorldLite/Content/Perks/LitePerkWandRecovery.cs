@@ -111,10 +111,13 @@ public sealed class PerkWandHistory : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
-		var rows = new List<TagCompound>();
-		foreach (var ((character, wand), count) in Casts)
-			rows.Add(new() { ["character"] = character.ToString("N"), ["wand"] = wand.ToString("N"), ["count"] = count });
-		tag["wandTrials"] = rows;
+		if (Runtime.NativeGoldSaving.CopySnapshot<PerkWandHistory>(tag)) return;
+		Runtime.NativeGoldSaving.Capture(() => {
+			var rows = new List<TagCompound>(Casts.Count);
+			foreach (var ((character, wand), count) in Casts)
+				rows.Add(new() { ["character"] = character.ToString("N"), ["wand"] = wand.ToString("N"), ["count"] = count });
+			tag["wandTrials"] = rows;
+		});
 	}
 
 	public override void LoadWorldData(TagCompound tag)

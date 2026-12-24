@@ -46,8 +46,14 @@ public sealed class NoitaBiomeModifiers : ModSystem
 
 	public override void LoadWorldData(TagCompound tag)
 	{
-		if (Main.netMode != NetmodeID.MultiplayerClient && tag.ContainsKey(SaveKey))
+		if (Main.netMode == NetmodeID.MultiplayerClient || !tag.ContainsKey(SaveKey)) return;
+		try {
 			Saved = BiomeModifierState.Decode(tag.GetByteArray(SaveKey));
+		}
+		catch (Exception ex) when (ex is System.IO.InvalidDataException or System.IO.EndOfStreamException or System.IO.IOException or ArgumentException) {
+			Saved = null;
+			(Mod ?? NoitaWorldMod.Instance)?.Logger.Warn("NoitaBiomeModifiers: discarded unreadable saved biome modifiers; re-resolving from world seed.", ex);
+		}
 	}
 
 	public override void PostWorldLoad()
@@ -59,9 +65,12 @@ public sealed class NoitaBiomeModifiers : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
+		if (Runtime.NativeGoldSaving.CopySnapshot<NoitaBiomeModifiers>(tag)) return;
 		if (Main.netMode == NetmodeID.MultiplayerClient) return;
-		EnsureSaved();
-		tag[SaveKey] = Saved.Encode();
+		Runtime.NativeGoldSaving.Capture(() => {
+			EnsureSaved();
+			tag[SaveKey] = Saved.Encode();
+		});
 	}
 
 	private void EnsureSaved() => Saved ??= BiomeModifierState.Resolve(NoitaRuntime.Vfs,

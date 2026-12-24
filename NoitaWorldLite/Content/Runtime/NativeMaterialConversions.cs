@@ -165,11 +165,10 @@ public sealed class NativeMaterialConversions : ModSystem
 	public override void ClearWorld() { RestoreRules(Array.Empty<TagCompound>()); ConvertedCells = ConvertedHostUnits = 0; }
 	public override void SaveWorldData(TagCompound tag)
 	{
-		if (!Program.IsMainThread && !WorldGen.generatingWorld && TWorld.Instance != null) {
-			if (Main.netMode == NetmodeID.Server) { World.LiteWorldState.CaptureForSave(() => SaveWorldData(tag)); return; }
-			if (!Main.gameMenu) { Main.RunOnMainThread(() => SaveWorldData(tag)).GetAwaiter().GetResult(); return; }
-		}
-		if (_rules.Count > 0) tag["nativeMaterialConversions"] = CaptureRules();
+		if (NativeGoldSaving.CopySnapshot<NativeMaterialConversions>(tag)) return;
+		NativeGoldSaving.Capture(() => {
+			if (_rules.Count > 0) tag["nativeMaterialConversions"] = CaptureRules();
+		});
 	}
 	public override void LoadWorldData(TagCompound tag) => RestoreRules(tag.GetList<TagCompound>("nativeMaterialConversions"));
 }
