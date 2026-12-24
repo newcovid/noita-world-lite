@@ -243,7 +243,7 @@ public class NoitaWand : ModItem
 	public static WandState CloneState(WandState s) => s.CopyPhysical();
 
 	public override bool CanUseItem(Player player) =>
-		GroundDeliveryId == Guid.Empty && NoitaRuntime.Available && (Authority.IsOwner ? TWorld.Instance != null : NetworkSession.Ready) &&
+		!player.shimmering && GroundDeliveryId == Guid.Empty && NoitaRuntime.Available && (Authority.IsOwner ? TWorld.Instance != null : NetworkSession.Ready) &&
 		(State.Slots.Any(s => s != null) || Main.netMode == NetmodeID.SinglePlayer && State.Stats.AlwaysCasts.Count == 0) &&
 		(Main.netMode == NetmodeID.MultiplayerClient || State.CanCast(Frame));
 
@@ -467,7 +467,7 @@ public static class WandCaster
 	{
 		shotRgb = 0;
 		TWorld w = TWorld.Instance;
-		if (!Authority.Write() || w == null || NoitaRuntime.Engine == null || PlayerCessation.IsAbsent(player) || ControlSuppressionPlayer.IsBlocked(player))
+		if (!Authority.Write() || w == null || NoitaRuntime.Engine == null || player.shimmering || PlayerCessation.IsAbsent(player) || ControlSuppressionPlayer.IsBlocked(player))
 			return false;
 		long frame = NoitaWand.Frame;
 		if (!state.CanCast(frame))

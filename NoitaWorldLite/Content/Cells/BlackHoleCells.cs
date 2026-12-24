@@ -44,6 +44,7 @@ internal sealed class BlackHoleCells
 					if (bite.Taken==0) return;
 				}
 				else {
+					if (w.Rules != null && w.Rules.IsProtectedLiquid(material)) return;
 					colour = MaterialBodyConversions.ColourAt(x, y, material);
 					if (w.Get(x, y) != 0) { if (!w.Set(x, y, 0)) return; }
 					else if (!w.TakeHostCell(x, y)) return;

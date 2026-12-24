@@ -46,6 +46,8 @@ public static class MaterialSea
 				int cy = waveOffsets[col] + rowTop;
 				if (s.NoiseThreshold > Simplex.Noise(cx * s.NoiseScale, cy * s.NoiseScale, 0) * 0.5 + 0.5)
 					continue;
+				if (!w.InBounds(cx, cy))
+					continue;
 				int chunkX = cx >> CellChunk.Bits, chunkY = cy >> CellChunk.Bits;
 				if (chunkX != lastChunkX || chunkY != lastChunkY) {
 					lastChunkX = chunkX;
@@ -53,8 +55,10 @@ public static class MaterialSea
 					lastChunk = w.GetChunk(chunkX, chunkY);
 				}
 				int lx = cx & CellChunk.Mask, ly = cy & CellChunk.Mask, idx = ly << CellChunk.Bits | lx;
-				if ((lastChunk == null || (lastChunk.ReadMaterial(idx) == 0 && !lastChunk.IsSolidAt(lx, ly))) &&
-					(bodyOccupied == null || !w.InBounds(cx, cy) || !bodyOccupied(cx, cy)) && w.Set(cx, cy, material)) {
+				bool empty = lastChunk != null
+					? lastChunk.ReadMaterial(idx) == 0 && !lastChunk.IsSolidAt(lx, ly) && lastChunk.HostAt(lx, ly) == 0
+					: w.MaterialAt(cx, cy, out bool occupied) == 0 && !occupied;
+				if (empty && (bodyOccupied == null || !bodyOccupied(cx, cy)) && w.Set(cx, cy, material)) {
 					CellChunk c = lastChunk ?? (lastChunk = w.GetChunk(chunkX, chunkY));
 					c.Flags[idx] |= CellChunk.SeaFlash;
 					c.SetFlashStart(idx, flashFrame);

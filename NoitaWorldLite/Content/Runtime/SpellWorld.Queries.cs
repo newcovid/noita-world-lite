@@ -56,13 +56,16 @@ public abstract partial class SpellWorld
 		if (tile.Active && (Main.tileSolidTop[tile.Type] ? mode is 2 or 3 : tile.Solid) &&
 			Core.Cells.PixelMasks.Has(tile.Pixels, cx & WorldScale.TileMask, cy & WorldScale.TileMask))
 			return true;
-		var cells = Cells.MatterSystem.World;
-		if (mode == 1 && cells is { Liquids: not null, Rules: not null }) {
-			if (cells.LiveHostLiquidAt(cx, cy) != 0)
+		var cells = Multiplayer.TerrainPrediction.Simulating ? Multiplayer.TerrainPrediction.SimulationMatter : Cells.MatterSystem.World;
+		if (mode is 1 or 3) {
+			if (cells is { Liquids: not null, Rules: not null }) {
+				if (cells.LiveHostLiquidAt(cx, cy) != 0)
+					return true;
+			}
+			else if (SpellTerrain.Liquids.LiquidAt(tx, ty, out byte amount) != 0 && amount > 0 &&
+				(Core.Cells.HostLiquid.Occupied(tile.Active ? tile.Pixels : 0UL, amount) >> ((cy & WorldScale.TileMask) << WorldScale.TileBits | cx & WorldScale.TileMask) & 1UL) != 0)
 				return true;
 		}
-		else if (mode is 1 or 3 && SpellTerrain.Liquids.LiquidAt(tx, ty, out byte amount) != 0 && amount > 64)
-			return true;
 		if (cells == null)
 			return false;
 		if (bodies) {

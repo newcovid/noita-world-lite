@@ -24,7 +24,7 @@ public sealed class PerkMaterializedBombs : ModPlayer
 	internal readonly record struct ThrowCard(int Uses, int Stack, Vector2 Aim);
 	private long _nextThrow;
 
-	internal static bool CanThrow(Player player) => player.selectedItem is >= 0 and < 10 &&
+	internal static bool CanThrow(Player player) => !player.shimmering && player.selectedItem is >= 0 and < 10 &&
 		player.HeldItem.ModItem is SpellItem { UsesRemaining: > 0 } card && card.CardId != Guid.Empty &&
 		player.GetModPlayer<LitePerkPlayer>().Has(Id) && PerkThrowControls.Projectiles.ContainsKey(card.Action.Id);
 
@@ -33,7 +33,7 @@ public sealed class PerkMaterializedBombs : ModPlayer
 		changes = null;
 		if (player.GetModPlayer<PerkMaterializedBombs>()._nextThrow > NoitaWand.Frame ||
 			!player.GetModPlayer<LitePerkPlayer>().Has(Id) || PlayerCessation.IsAbsent(player) ||
-			ControlSuppressionPlayer.IsBlocked(player) || player.noItems || slot >= 10 || player.selectedItem != slot ||
+			ControlSuppressionPlayer.IsBlocked(player) || player.noItems || player.shimmering || slot >= 10 || player.selectedItem != slot ||
 			player.inventory[slot].ModItem is not SpellItem spell || spell.UsesRemaining <= 0 ||
 			spell.UsesRemaining != request.Uses || spell.Item.stack != request.Stack ||
 			!PerkThrowControls.Projectiles.ContainsKey(spell.Action.Id) || TWorld.Instance == null)

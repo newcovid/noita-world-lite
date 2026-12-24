@@ -134,8 +134,10 @@ public static class FusionMap
 		// Terraria's honey flows as Noita's; not among the materials transmutation and alchemy pick from
 		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Honey, CellKind.Powder, 10, 0xFF5ABDE8, Parent: "honey",
 			DropTags: new[] { "[chaotic_transmutation]", "[alchemy]" }));
-		// Terraria's shimmer: pale violet, lighter than water
-		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Shimmer, CellKind.Liquid, 3, 0xC8F0B4DC));
+		// Terraria's shimmer: pale violet, lighter than water, non-conductive, gently luminous in pixel state, and protected
+		// against spell conversion or blast destruction (only explicit Terraria liquid merges turn it into aetherium).
+		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Shimmer, CellKind.Liquid, 3, 0xC8F0B4DC,
+			Conductive: false, Glow: 80, ProtectedLiquid: true));
 		// Terraria's result wins where the two worlds meet: its liquid merges (Liquid.GetLiquidMergeTypes). Lava and water
 		// make obsidian (plus Noita's steam); honey with water a honey block, with lava a crispy honey block; shimmer with
 		// any of them aetherium. Both liquids' cells become the block, as both tiles' liquid goes into Terraria's
@@ -145,7 +147,7 @@ public static class FusionMap
 		spec.Overrides.Add(new FusionSpec.Override("water", Honey, HoneyBlock, HoneyBlock));
 		spec.Overrides.Add(new FusionSpec.Override("water_fading", Honey, HoneyBlock, HoneyBlock));
 		spec.Overrides.Add(new FusionSpec.Override("[lava]", Honey, CrispyHoney, CrispyHoney));
-		foreach (string other in new[] { "water", "water_fading", "[lava]", Honey })
+		foreach (string other in new[] { "water", "water_ice", "water_fading", "water_salt", "water_swamp", "[lava]", Honey, "honey" })
 			spec.Overrides.Add(new FusionSpec.Override(Shimmer, other, Aether, Aether));
 		spec.TileBound.UnionWith(CrystalTile.Keys);
 		foreach (var (name, kind) in TerrariaLiquid)

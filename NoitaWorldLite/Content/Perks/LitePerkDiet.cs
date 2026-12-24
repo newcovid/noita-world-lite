@@ -659,7 +659,7 @@ public sealed class LitePerkDiet : ModPlayer
 	}
 
 	internal bool CanDrinkBottle(int slot, NoitaThing bottle) =>
-		Player.active && !Player.dead && !Player.ghost && !Player.noItems && Player.itemAnimation <= 0 &&
+		Player.active && !Player.dead && !Player.ghost && !Player.noItems && !Player.shimmering && Player.itemAnimation <= 0 &&
 		!PlayerCessation.IsAbsent(Player) && PlayerPolymorph.ShapeOf(Player) < 0 && slot is >= 0 and < PotionStorageCarrier.InventorySlots &&
 		Player.inventory[slot].stack == 1 && ReferenceEquals(Player.inventory[slot].ModItem, bottle) &&
 		bottle is { IsPotion: true, Info.Drinkable: true };

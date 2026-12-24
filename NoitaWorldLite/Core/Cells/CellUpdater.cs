@@ -658,9 +658,25 @@ internal struct CellUpdater
 		CellKind ok = _m.Kind[o];
 		if (ok == CellKind.Gas)
 			return true; // A real gas cell occupies the pixel even if host liquid projects over it.
-		if (_w.Liquids != null && t.HostHolds(i & CellChunk.Mask, i >> CellChunk.Bits, m))
-			return false;
-		if (o == 0 || ok == CellKind.Fire)
+		if (o == 0) {
+			if (_w.Liquids != null) {
+				int lx = i & CellChunk.Mask, ly = i >> CellChunk.Bits;
+				ushort hm = t.HostAt(lx, ly);
+				if (hm != 0) {
+					if (hm == m || (_r != null && _r.LiquidKind[m] != 0 && _r.LiquidKind[m] == _r.LiquidKind[hm]))
+						return false;
+					bool displacesHost = R101() >= 75;
+					if (!LiquidClass(hm) || _m.Sand[m] && _m.Sand[hm] || _m.Density[m] <= _m.Density[hm])
+						return false;
+					if (displacesHost && (!_w.DisplayOnly || _w.DisplayLiquid))
+						t.RequestHostLift(lx, ly);
+					_rolled = true;
+					return false;
+				}
+			}
+			return true;
+		}
+		if (ok == CellKind.Fire)
 			return true;
 		// The native pass draws before testing class, sand and density, even against the same material.
 		bool displaces = R101() >= 75;
@@ -971,7 +987,7 @@ internal struct CellUpdater
 	private bool HasDownwardSpeed(CellChunk chunk, int i, ushort material) =>
 		chunk.VerticalSpeedBits(i) != 0 || _m.Gravity[material] > 0 && chunk.Fall[i] > (_m.KeepsPausedFall(material) ? 1 : 0);
 
-	/// <summary>No cell, no tile, and not where the host's liquid of material m sits.</summary>
+	/// <summary>No cell, no tile, and no host liquid at (x, y).</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private bool IsEmptyFor(int x, int y, ushort m)
 	{
@@ -979,7 +995,7 @@ internal struct CellUpdater
 		if (t == null || SolidAt(t, x, y))
 			return false;
 		int i = Index(x, y);
-		return t.Mat[i] == 0 && (_w.Liquids == null || !t.HostHolds(i & CellChunk.Mask, i >> CellChunk.Bits, m));
+		return t.Mat[i] == 0 && (_w.Liquids == null || t.HostAt(i & CellChunk.Mask, i >> CellChunk.Bits) == 0);
 	}
 
 	private bool MoveLiquid(ref int x, ref int y, ushort m)
@@ -1451,7 +1467,7 @@ internal struct CellUpdater
 		if (_r != null && _w.Liquids != null && (!_w.DisplayOnly || _w.DisplayLiquid) &&
 			ChunkOf(x, y - 1) is { } above && !SolidAt(above, x, y - 1)) {
 			int lx = x & CellChunk.Mask, ly = (y - 1) & CellChunk.Mask;
-			if (above.Mat[Index(x, y - 1)] == 0 && _r.LiquidKind[above.HostAt(lx, ly)] is 1 or 2)
+			if (above.Mat[Index(x, y - 1)] == 0 && _r.LiquidKind[above.HostAt(lx, ly)] > 0)
 				above.RequestGasContact(lx, ly);
 		}
 		bool still = _m.Static[m];
@@ -2156,7 +2172,11 @@ internal struct CellUpdater
 			{
 				_w.Events.Enqueue(new CellEvent(CellEventKind.HostWaterEvaporate, WorldX(nx), WorldY(ny), n, B: out2)
 					{ NaturalBoxHeat = natural });
+				return;
 			}
+			// Lift the adjacent host liquid block so cross-tile reactions meet as real cells on the next step.
+			if (!_w.DisplayOnly || _w.DisplayLiquid)
+				t.RequestHostLift(nx & CellChunk.Mask, ny & CellChunk.Mask);
 			return;
 		}
 		int cx3 = 0, cy3 = 0;

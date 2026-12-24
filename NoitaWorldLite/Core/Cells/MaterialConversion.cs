@@ -45,6 +45,8 @@ public static class MaterialConversion
 		bool any = component.B("from_any_material");
 		for (ushort m = 1; m < map.Length; m++) {
 			map[m] = m;
+			if (rules.IsProtectedLiquid(m))
+				continue;
 			string name = rules.Table.Name(m);
 			ushort to;
 			if (any || name == scalarSource || tag.Length > 0 && rules.HasTag(m, tag)) {

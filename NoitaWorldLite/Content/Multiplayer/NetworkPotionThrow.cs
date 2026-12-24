@@ -71,7 +71,7 @@ public sealed class NetworkPotionThrow : ModSystem
 
 	internal static bool CanBegin(Player player) =>
 		Main.netMode == NetmodeID.MultiplayerClient && player == Main.LocalPlayer &&
-		NetworkSession.Ready && LocalFile(player) != null && player.active && !player.dead && !player.ghost &&
+		NetworkSession.Ready && LocalFile(player) != null && player.active && !player.dead && !player.ghost && !player.shimmering &&
 		!Main.playerInventory && player.chest < 0 && player.selectedItem is >= 0 and < 10 &&
 		!Busy && !NetworkPerkActions.Busy && !NetworkSpellMoves.Busy;
 
@@ -207,7 +207,7 @@ public sealed class NetworkPotionThrow : ModSystem
 				continue;
 			if (TWorld.Instance == null || PhysicsSystem.World == null || MatterSystem.World == null ||
 				player != state.Owner || !ReferenceEquals(player.GetModPlayer<MatterContactPlayer>().Life, state.Life) ||
-				!player.active || player.dead || player.ghost ||
+				!player.active || player.dead || player.ghost || player.shimmering ||
 				!WorldReplication.InteractionReady(peer) ||
 				player.selectedItem != request.Slot || !Matches(player.inventory[request.Slot], request) ||
 				NetworkPerkActions.Locked(player.whoAmI, request.Slot) ||

@@ -65,7 +65,7 @@ public sealed class NetworkManagedPotionThrow : ModSystem
 
 	internal static void Begin(Player player, NoitaThing bottle, Vector2 aim)
 	{
-		if (!NetworkSession.Ready || _intent != null || player.GetModPlayer<PotionThrowRoleEscrow>().Current != null ||
+		if (!NetworkSession.Ready || _intent != null || player.shimmering || player.GetModPlayer<PotionThrowRoleEscrow>().Current != null ||
 			!PotionOutboundRole.OwnsCurrent(player, bottle) || !float.IsFinite(aim.X) || !float.IsFinite(aim.Y) ||
 			NaturalPotionHandoff.PayloadDigest(bottle.Item) is not { } payload)
 			return;
@@ -118,7 +118,7 @@ public sealed class NetworkManagedPotionThrow : ModSystem
 	private static void Prepare(NetworkPeer peer, Key request, Vector2 aim)
 	{
 		var player = CurrentServer(peer, request);
-		if (player == null || player.selectedItem != request.Slot || !Matches(player.inventory[request.Slot], request))
+		if (player == null || player.shimmering || player.selectedItem != request.Slot || !Matches(player.inventory[request.Slot], request))
 			return;
 		if (!WorldPotionCustody.Readable && !WorldPotionCustody.Initialize(Main.ActiveWorldFileData))
 			return;

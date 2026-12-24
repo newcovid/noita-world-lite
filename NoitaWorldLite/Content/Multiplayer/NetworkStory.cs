@@ -523,7 +523,7 @@ public sealed class NetworkStory : ModSystem
 
 	private static void ThrowFromSlot(NetworkPeer peer, Player p, int slot, Vector2 aim)
 	{
-		if (slot >= 58 || !p.active || p.dead || !WorldReplication.InteractionReady(peer) ||
+		if (slot >= 58 || !p.active || p.dead || p.shimmering || !WorldReplication.InteractionReady(peer) ||
 			p.inventory[slot].ModItem is not NoitaThing { IsContainer: false, IsTablet: false } thing || !ThrowReady(p, thing)) {
 			NoteThrowRefused();
 			return;

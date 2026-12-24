@@ -211,14 +211,14 @@ public sealed class TerrainCut : ILaserTarget
 		if (cell != 0) {
 			var chunk = _w.GetChunk(x >> CellChunk.Bits, y >> CellChunk.Bits);
 			int index = (y & CellChunk.Mask) << CellChunk.Bits | (x & CellChunk.Mask);
-			if (_r.Durability[cell] > maxDurability || _w.DamageCell(chunk, index, damage) > 0)
+			if (_r.IsProtectedLiquid(cell) || _r.Durability[cell] > maxDurability || _w.DamageCell(chunk, index, damage) > 0)
 				return false;
 			_w.Set(x, y, Melts(cell));
 			Cells.Matter.CellsTouched++;
 			return true;
 		}
 		ushort m = _w.MaterialAt(x, y, out _);
-		if (m == 0 || _r.Durability[m] > maxDurability || !_wear.Hit(x, y, m, _r.Hp[m], damage) || !_w.TakeHostCell(x, y))
+		if (m == 0 || _r.IsProtectedLiquid(m) || _r.Durability[m] > maxDurability || !_wear.Hit(x, y, m, _r.Hp[m], damage) || !_w.TakeHostCell(x, y))
 			return false;
 		if (Melts(m) is var into and not 0)
 			_w.Set(x, y, into);
@@ -334,7 +334,16 @@ public sealed class TerrainCut : ILaserTarget
 			if (into != 0) (_melted ??= new()).Add((x, y, into));
 			return true;
 		}
-		if (!SpellTerrain.ConsumeBody(x, y, out _) && _w.Get(x, y) == 0 && !_w.TakeHostCell(x, y)) return false;
+		if (!SpellTerrain.ConsumeBody(x, y, out _)) {
+			ushort existing = _w.Get(x, y);
+			if (existing != 0) {
+				if (_r.IsProtectedLiquid(existing)) return false;
+			}
+			else {
+				ushort hostMat = _w.MaterialAt(x, y, out _);
+				if (_r.IsProtectedLiquid(hostMat) || !_w.TakeHostCell(x, y)) return false;
+			}
+		}
 		_w.Set(x, y, into); Cells.Matter.CellsTouched++;
 		return true;
 	}

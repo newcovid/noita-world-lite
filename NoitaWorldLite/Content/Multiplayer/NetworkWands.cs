@@ -93,7 +93,7 @@ public static class NetworkWands
 		Player player = Main.player[peer.Guard.Sender]; Reconcile(player);
 		wand = player.inventory[intent.Slot].ModItem as NoitaWand;
 		CastStatus status = wand == null ? CastStatus.Wand : CastRules.Validate(intent, peer.Guard.ActorSession, (byte)player.selectedItem,
-			wand.NetworkId, wand.NetworkRevision, wand.State, player.active && !player.dead, WorldReplication.CastReady(peer), NoitaWand.Frame, NoitaRuntime.Catalog, player.GetModPlayer<LitePerkPlayer>().Unlimited);
+			wand.NetworkId, wand.NetworkRevision, wand.State, player.active && !player.dead && !player.shimmering, WorldReplication.CastReady(peer), NoitaWand.Frame, NoitaRuntime.Catalog, player.GetModPlayer<LitePerkPlayer>().Unlimited);
 		int copies = status == CastStatus.Accepted ? Main.player.Where(p => p.active).SelectMany(p => p.inventory).Count(i => i.ModItem is NoitaWand w && w.NetworkId == intent.Wand) : 0;
 		if (status == CastStatus.Accepted && copies != 1) status = CastStatus.Invalid;
 		if (status == CastStatus.Accepted && (peer.SpellMovePrepared?.Move.Wand == wand.NetworkId ||

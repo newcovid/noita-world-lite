@@ -676,8 +676,13 @@ public sealed partial class CellWorld
 						if (hm != 0) {
 							if (!inside || !reached || Rules != null && Rules.Durability[hm] > b.MaxDurability || HpOf(hm) - strength > 0 || DisplayOnly)
 								continue;
+							bool protectedLiquid = Rules != null && Rules.IsProtectedLiquid(hm);
+							if (protectedLiquid && holeDestroyLiquid)
+								continue;
 							var (vx, vy) = ShardVelocity(b, PixelForce(b, dx, dy), !holeDestroyLiquid);
-							byte what = holeDestroyLiquid ? HostTake.Break : create && b.Rand() % 101 < createPercent ? HostTake.Make : HostTake.Throw;
+							byte what = holeDestroyLiquid ? HostTake.Break
+								: !protectedLiquid && create && b.Rand() % 101 < createPercent ? HostTake.Make
+								: HostTake.Throw;
 							if (what == HostTake.Throw && !Particles.InLocalView(x, y))
 								continue;
 							CellBirth birth = default;
@@ -719,8 +724,11 @@ public sealed partial class CellWorld
 						DamageCell(c, i, strength);
 						continue;
 					}
+					bool protectedCell = Rules != null && Rules.IsProtectedLiquid(m);
+					if (protectedCell && holeDestroyLiquid)
+						continue;
 					if (!holeDestroyLiquid && PlainLiquid(m)) {
-						if (create && b.Rand() % 101 < createPercent) {
+						if (!protectedCell && create && b.Rand() % 101 < createPercent) {
 							if (MakeBlastCell(b, x, y, createMaterial))
 								changed++;
 							continue;
@@ -876,7 +884,17 @@ public sealed partial class CellWorld
 				if (allowHostLiquid != null && !allowHostLiquid(tx, ty))
 					continue;
 				byte kind = Liquids.LiquidAt(tx, ty, out byte amount);
-				int n = Math.Min(list.Count, amount / WorldScale.LiquidPerPixel);
+				bool protectedKind = Rules.IsProtectedHostLiquidKind(kind);
+				int takeCount = 0;
+				if (protectedKind) {
+					for (int k = 0; k < list.Count; k++)
+						if (list[k].What == HostTake.Throw)
+							list[takeCount++] = list[k];
+				}
+				else {
+					takeCount = list.Count;
+				}
+				int n = Math.Min(takeCount, amount / WorldScale.LiquidPerPixel);
 				if (kind == 0 || n <= 0)
 					continue;
 				SetHostLiquid(tx, ty, amount - n * WorldScale.LiquidPerPixel > 0 ? kind : (byte)0, (byte)(amount - n * WorldScale.LiquidPerPixel));

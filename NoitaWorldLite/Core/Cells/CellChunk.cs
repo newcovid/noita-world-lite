@@ -360,6 +360,8 @@ public sealed partial class CellChunk
 	public readonly long[] ChangedMask = new long[(TileCount + 63) / 64];
 	// Workers mark wet blocks above gas. The host consumes these after all workers finish.
 	internal readonly long[] GasContactMask = new long[(TileCount + 63) / 64];
+	// Workers mark wet blocks contacted by denser displacing cells or cross-tile reactions that consume host liquid.
+	internal readonly long[] HostWakeMask = new long[(TileCount + 63) / 64];
 	private int _hostChanges;
 	private int _blockChangedQueued;
 	internal bool HasHostChanges => Volatile.Read(ref _hostChanges) != 0;
@@ -386,6 +388,13 @@ public sealed partial class CellChunk
 	{
 		int b = BlockOf(lx, ly);
 		Interlocked.Or(ref GasContactMask[b >> 6], 1L << (b & 63));
+		RequestHostExchange(b);
+	}
+
+	internal void RequestHostLift(int lx, int ly)
+	{
+		int b = BlockOf(lx, ly);
+		Interlocked.Or(ref HostWakeMask[b >> 6], 1L << (b & 63));
 		RequestHostExchange(b);
 	}
 
@@ -536,6 +545,19 @@ public sealed partial class CellChunk
 		material = _poolMaterial[block];
 		count = _poolCount[block];
 		return count != 255;
+	}
+
+	internal bool TryPeekPoolSummary(int block, out ushort material, out int count)
+	{
+		if ((_poolClock != null && _poolEpoch != _poolClock.Epoch) ||
+			(_poolValid[block >> 6] & 1UL << (block & 63)) == 0) {
+			material = 0;
+			count = 0;
+			return false;
+		}
+		material = _poolMaterial[block];
+		count = _poolCount[block];
+		return true;
 	}
 
 	internal bool BlockHoldsOnly(int block, ushort own, out int count) =>

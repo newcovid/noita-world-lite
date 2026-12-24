@@ -130,7 +130,9 @@ public static class MaterialMap
 			return false;
 		var tile = new SpellTerrain.Foreground(i, j);
 		var liquids = SpellTerrain.Liquids;
-		liquids.LiquidAt(i, j, out byte amount);
+		byte liquidKind = liquids.LiquidAt(i, j, out byte amount);
+		if (to == TKind.Shimmer)
+			return false;
 		if (tile.Solid) {
 			if (tile.Durability > maxDurability || Main.tileContainer[tile.Type] || !WorldGen.CanKillTile(i, j))
 				return false;
@@ -153,6 +155,8 @@ public static class MaterialMap
 			}
 		}
 		else if (amount > 0) {
+			if (liquidKind == LiquidID.Shimmer + 1)
+				return false;
 			if (IsLiquid(to))
 				SetLiquid(i, j, to);
 			else if (to != TKind.None) {
@@ -338,7 +342,7 @@ public sealed partial class MagicConvertMaterialBehaviour() : NoitaComponent("Ma
 
 	private bool Matches(TKind at)
 	{
-		if (at == TKind.None)
+		if (at is TKind.None or TKind.Shimmer)
 			return false;
 		if (B("from_any_material"))
 			return true;
@@ -431,7 +435,7 @@ public sealed partial class MagicConvertMaterialBehaviour() : NoitaComponent("Ma
 				}
 				else if (SpellTerrain.Liquids.LiquidAt(i, j, out byte amount) != 0 && amount > 0) {
 					ushort lm = Cells.MatterSystem.LiquidMaterial(i, j);
-					if (lm == 0 || map[lm] == lm || map[lm] == 0)
+					if (lm == 0 || _mapRules.IsProtectedLiquid(lm) || map[lm] == lm || map[lm] == 0)
 						continue;
 					if (freezing) {
 						(hostPatches ??= new()).Add((i, j));

@@ -1791,7 +1791,7 @@ public sealed partial class CellWorld
 
 	private bool TryPlaceEvicted(int tx, int ty, in LiftedCell lifted)
 	{
-		if (!InBounds(tx, ty) || IsExternalSolid(tx, ty) || Get(tx, ty) != 0)
+		if (!InBounds(tx, ty) || IsExternalSolid(tx, ty) || Get(tx, ty) != 0 || HostLiquidAt(tx, ty))
 			return false;
 		if (!Set(tx, ty, lifted.Mat, overwriteSolids: false, marks: false, wake: true, inPlace: false, allowTextureHoles: true))
 			return false;
@@ -2479,7 +2479,12 @@ public sealed partial class CellWorld
 						_homeless.RemoveAt(_homeless.Count - 1);
 						HomelessDeleted++;
 					}
-					else if (Place(in waiting, _homeless, ref rng, ref cache)) {
+					else if (Place(in waiting, _homeless, ref rng, ref cache, out var deferred)) {
+						any = true;
+						_homeless[i] = _homeless[^1];
+						_homeless.RemoveAt(_homeless.Count - 1);
+					}
+					else if (deferred.Kind != 0 && _host.TryAbsorbSameKindHostCells(deferred.Tx, deferred.Ty, deferred.Kind, 1) > 0) {
 						any = true;
 						_homeless[i] = _homeless[^1];
 						_homeless.RemoveAt(_homeless.Count - 1);
@@ -2511,17 +2516,73 @@ public sealed partial class CellWorld
 			for (int k = 0; k < freshSpan.Length; k++) {
 				ref readonly LiftedCell cell = ref freshSpan[k];
 				// a display copy keeps no waiting cells: the server places its own when it can and its snapshot brings them
-				if (!Place(in cell, _displaced, ref rng, ref cache) && !DisplayOnly) {
-					// The native pass starts the thrown emitter cell's 60-frame grace period at handoff.
-					_homeless.Add(cell.PlacementDeadline == long.MinValue ? cell with { PlacementDeadline = Frame + WorldScale.TicksPerSecond } : cell);
-					_homelessTries = 500;
+				if (!Place(in cell, _displaced, ref rng, ref cache, out var deferred)) {
+					if (deferred.Kind != 0) {
+						QueueDeferredSameKindHost(deferred, in cell);
+					}
+					else if (!DisplayOnly) {
+						// The native pass starts the thrown emitter cell's 60-frame grace period at handoff.
+						_homeless.Add(cell.PlacementDeadline == long.MinValue ? cell with { PlacementDeadline = Frame + WorldScale.TicksPerSecond } : cell);
+						_homelessTries = 500;
+					}
 				}
 			}
 			fresh.Clear();
+			FlushDeferredSameKindHost();
 		}
 		finally {
+			ClearDeferredSameKindHost();
 			FlushRehomeForcedChunks();
 		}
+	}
+
+	private readonly record struct DeferredHostKey(int Tx, int Ty, byte Kind);
+	private readonly List<(DeferredHostKey Key, LiftedCell Cell)> _rehomeDeferredHost = new();
+	private readonly List<DeferredHostKey> _rehomeDeferredHostKeys = new();
+	private readonly Dictionary<DeferredHostKey, int> _rehomeDeferredHostCounts = new();
+
+	private void QueueDeferredSameKindHost(DeferredHostKey key, in LiftedCell cell)
+	{
+		_rehomeDeferredHost.Add((key, cell));
+		ref int count = ref CollectionsMarshal.GetValueRefOrAddDefault(_rehomeDeferredHostCounts, key, out bool exists);
+		if (!exists)
+			_rehomeDeferredHostKeys.Add(key);
+		count++;
+	}
+
+	private void FlushDeferredSameKindHost()
+	{
+		if (_rehomeDeferredHost.Count == 0)
+			return;
+		bool anyUnabsorbed = false;
+		for (int i = 0; i < _rehomeDeferredHostKeys.Count; i++) {
+			DeferredHostKey key = _rehomeDeferredHostKeys[i];
+			int count = _rehomeDeferredHostCounts[key];
+			int absorbed = _host.TryAbsorbSameKindHostCells(key.Tx, key.Ty, key.Kind, count);
+			_rehomeDeferredHostCounts[key] = absorbed;
+			if (absorbed < count)
+				anyUnabsorbed = true;
+		}
+		if (anyUnabsorbed && !DisplayOnly) {
+			for (int i = 0; i < _rehomeDeferredHost.Count; i++) {
+				var (key, cell) = _rehomeDeferredHost[i];
+				ref int absorbed = ref CollectionsMarshal.GetValueRefOrNullRef(_rehomeDeferredHostCounts, key);
+				if (!Unsafe.IsNullRef(ref absorbed) && absorbed > 0) {
+					absorbed--;
+					continue;
+				}
+				_homeless.Add(cell.PlacementDeadline == long.MinValue ? cell with { PlacementDeadline = Frame + WorldScale.TicksPerSecond } : cell);
+				_homelessTries = 500;
+			}
+		}
+		ClearDeferredSameKindHost();
+	}
+
+	private void ClearDeferredSameKindHost()
+	{
+		_rehomeDeferredHost.Clear();
+		_rehomeDeferredHostKeys.Clear();
+		_rehomeDeferredHostCounts.Clear();
 	}
 
 	private void FlushRehomeForcedChunks()
@@ -2641,6 +2702,7 @@ public sealed partial class CellWorld
 			c.RehomeHasOptional = true;
 		}
 		int b = CellChunk.BlockOf(lx, ly);
+		c.InvalidatePool(b);
 		c.BlockChanged[b] = cache.FrameInt;
 		if (cache.TrackLiquids)
 			c.RequestHostExchange(b);
@@ -2668,8 +2730,10 @@ public sealed partial class CellWorld
 	/// surface from that ground. Loose grains searching from open space stay on their side of a host ceiling. The spot
 	/// is marked as any made cell (<see cref="MarkForced"/>).
 	/// </summary>
-	private bool Place(in LiftedCell cell, List<LiftedCell> pushed, ref uint rng, ref RehomeCache cache)
+	private bool Place(in LiftedCell cell, List<LiftedCell> pushed, ref uint rng, ref RehomeCache cache,
+		out DeferredHostKey deferredSameKind)
 	{
+		deferredSameKind = default;
 		ushort cellMat = cell.Mat;
 		float[] placeDensities = cache.PlaceDensities;
 		bool[] rigids = cache.Rigids;
@@ -2682,6 +2746,8 @@ public sealed partial class CellWorld
 		bool looseStopsAtTile = cellMat != 0 && (cellKind == CellKind.Powder || cellKind == CellKind.Solid) &&
 			!(cache.LiquidKind != null && cache.LiquidKind[cellMat] > 0);
 		bool canPassMappedGround = true;
+		bool seenSameKindHost = false;
+		int sameHostX = 0, sameHostY = 0;
 
 		int worldW = cache.WorldW, worldH = cache.WorldH;
 		CellChunk[] chunkGrid = cache.ChunkGrid;
@@ -2744,12 +2810,17 @@ public sealed partial class CellWorld
 						ushort t = Unsafe.Add(ref matRef, i);
 						if (!(Unsafe.Add(ref placeDensRef, t) >= own)) {
 							if (t == 0) {
-								if (!hasHost || !IsHostOccupied(cache.HostCells, cache.HostMat, lx, i >> CellChunk.Bits)) {
-									CommitRehomePlacement(c, in cell, lx, i >> CellChunk.Bits, i, x, y, 0, pushed, ref cache);
+								int curLy = i >> CellChunk.Bits;
+								if (!hasHost || !TryGetHostMaterial(cache.HostCells, cache.HostMat, lx, curLy, out ushort hm)) {
+									CommitRehomePlacement(c, in cell, lx, curLy, i, x, y, 0, pushed, ref cache);
 									return true;
 								}
+								if (TryResolveHostPlacement(c, in cell, lx, curLy, i, x, y, hm, own, pushed, ref cache, out bool sameKind))
+									return true;
+								if (sameKind) { seenSameKindHost = true; sameHostX = x; sameHostY = y; }
 							}
 							else if (Unsafe.Add(ref rigidsRef, t)) {
+								deferredSameKind = MakeDeferredSameKindHost(in cell, seenSameKindHost, sameHostX, sameHostY, ref cache);
 								return false;
 							}
 							else {
@@ -2773,12 +2844,17 @@ public sealed partial class CellWorld
 					ushort t = Unsafe.Add(ref matRef, i);
 					if (!(Unsafe.Add(ref placeDensRef, t) >= own)) {
 						if (t == 0) {
-							if (!hasHost || !IsHostOccupied(cache.HostCells, cache.HostMat, lx, i >> CellChunk.Bits)) {
-								CommitRehomePlacement(c, in cell, lx, i >> CellChunk.Bits, i, x, y, 0, pushed, ref cache);
+							int curLy = i >> CellChunk.Bits;
+							if (!hasHost || !TryGetHostMaterial(cache.HostCells, cache.HostMat, lx, curLy, out ushort hm)) {
+								CommitRehomePlacement(c, in cell, lx, curLy, i, x, y, 0, pushed, ref cache);
 								return true;
 							}
+							if (TryResolveHostPlacement(c, in cell, lx, curLy, i, x, y, hm, own, pushed, ref cache, out bool sameKind))
+								return true;
+							if (sameKind) { seenSameKindHost = true; sameHostX = x; sameHostY = y; }
 						}
 						else if (Unsafe.Add(ref rigidsRef, t)) {
+							deferredSameKind = MakeDeferredSameKindHost(in cell, seenSameKindHost, sameHostX, sameHostY, ref cache);
 							return false;
 						}
 						else {
@@ -2830,22 +2906,32 @@ public sealed partial class CellWorld
 						canPassMappedGround = false;
 				}
 				else {
-					if (!canPassMappedGround || solidMat == null)
+					if (!canPassMappedGround || solidMat == null) {
+						deferredSameKind = MakeDeferredSameKindHost(in cell, seenSameKindHost, sameHostX, sameHostY, ref cache);
 						return false;
+					}
 					ushort sm = solidMat[i];
-					if (sm == 0 || Unsafe.Add(ref rigidsRef, sm))
+					if (sm == 0 || Unsafe.Add(ref rigidsRef, sm)) {
+						deferredSameKind = MakeDeferredSameKindHost(in cell, seenSameKindHost, sameHostX, sameHostY, ref cache);
 						return false;
+					}
 				}
 
 				ushort t = hasCells ? Unsafe.Add(ref genMatRef, i) : (ushort)0;
 				if (!(Unsafe.Add(ref placeDensRef, t) >= own)) {
 					if (t == 0) {
-						if (!tile && (!hasHostGen || !IsHostOccupied(hostCells, hostMat, lx, ly))) {
-							CommitRehomePlacement(c, in cell, lx, ly, i, x, y, 0, pushed, ref cache);
-							return true;
+						if (!tile) {
+							if (!hasHostGen || !TryGetHostMaterialWithSolids(c, hostCells, hostMat, solid, lx, ly, out ushort hm)) {
+								CommitRehomePlacement(c, in cell, lx, ly, i, x, y, 0, pushed, ref cache);
+								return true;
+							}
+							if (TryResolveHostPlacement(c, in cell, lx, ly, i, x, y, hm, own, pushed, ref cache, out bool sameKind))
+								return true;
+							if (sameKind) { seenSameKindHost = true; sameHostX = x; sameHostY = y; }
 						}
 					}
 					else if (Unsafe.Add(ref rigidsRef, t)) {
+						deferredSameKind = MakeDeferredSameKindHost(in cell, seenSameKindHost, sameHostX, sameHostY, ref cache);
 						return false;
 					}
 					else if (!tile) {
@@ -2878,15 +2964,90 @@ public sealed partial class CellWorld
 				i -= CellChunk.Size;
 			}
 		}
+		deferredSameKind = MakeDeferredSameKindHost(in cell, seenSameKindHost, sameHostX, sameHostY, ref cache);
 		return false;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private static bool IsHostOccupied(ulong[] hostCells, ushort[] hostMat, int lx, int ly)
+	private static bool TryGetHostMaterial(ulong[] hostCells, ushort[] hostMat, int lx, int ly, out ushort mat)
 	{
 		int b = ((ly >> WorldScale.TileBits) << CellChunk.TileSideBits) | (lx >> WorldScale.TileBits);
 		ulong hc = hostCells[b];
-		return hc != 0 && ((hc >> (((ly & WorldScale.TileMask) << WorldScale.TileBits) | (lx & WorldScale.TileMask))) & 1UL) != 0 && hostMat[b] != 0;
+		if (hc != 0 && ((hc >> (((ly & WorldScale.TileMask) << WorldScale.TileBits) | (lx & WorldScale.TileMask))) & 1UL) != 0) {
+			mat = hostMat[b];
+			return mat != 0;
+		}
+		mat = 0;
+		return false;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private bool TryGetHostMaterialWithSolids(CellChunk c, ulong[] hostCells, ushort[] hostMat, ulong[] solid, int lx, int ly, out ushort mat)
+	{
+		int b = ((ly >> WorldScale.TileBits) << CellChunk.TileSideBits) | (lx >> WorldScale.TileBits);
+		ulong hc = hostCells[b];
+		if (hc != 0) {
+			int bx = lx & ~WorldScale.TileMask, by = ly & ~WorldScale.TileMask;
+			ulong blockSolid = ((solid[by] >> bx) & WorldScale.TileRowMask)
+				| (((solid[by + 1] >> bx) & WorldScale.TileRowMask) << 4)
+				| (((solid[by + 2] >> bx) & WorldScale.TileRowMask) << 8)
+				| (((solid[by + 3] >> bx) & WorldScale.TileRowMask) << 12);
+			if ((hc & blockSolid) != 0) {
+				_host.RefreshHost((c.CX << CellChunk.TileSideBits) + (lx >> WorldScale.TileBits),
+					(c.CY << CellChunk.TileSideBits) + (ly >> WorldScale.TileBits));
+				hc = hostCells[b];
+			}
+			if (hc != 0 && ((hc >> (((ly & WorldScale.TileMask) << WorldScale.TileBits) | (lx & WorldScale.TileMask))) & 1UL) != 0) {
+				mat = hostMat[b];
+				return mat != 0;
+			}
+		}
+		mat = 0;
+		return false;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private bool TryResolveHostPlacement(CellChunk c, in LiftedCell cell, int lx, int ly, int i, int x, int y,
+		ushort hostMat, float ownDensity, List<LiftedCell> pushed, ref RehomeCache cache, out bool sameKindHost)
+	{
+		sameKindHost = false;
+		if (cache.LiquidKind != null) {
+			byte ck = cache.LiquidKind[cell.Mat];
+			if (ck != 0 && ck == cache.LiquidKind[hostMat]) {
+				sameKindHost = true;
+				return false;
+			}
+		}
+		bool heavierThanHost = ownDensity > cache.Densities[hostMat];
+		using var cast = cache.HasCastTracking && cell.CastSource != null ? CellCastOrigin.EnterCell(cell.CastSource) : default;
+		var outcome = _host.TryPlaceInHostLiquid(x, y, cell.Mat, heavierThanHost, out ushort displacedHostMat, out sameKindHost);
+		switch (outcome) {
+			case CellHostExchange.HostPlaceOutcome.Absorbed:
+				return true;
+			case CellHostExchange.HostPlaceOutcome.Clear:
+				CommitRehomePlacement(c, in cell, lx, ly, i, x, y, 0, pushed, ref cache);
+				_host.RefreshHost(x >> WorldScale.TileBits, y >> WorldScale.TileBits);
+				return true;
+			case CellHostExchange.HostPlaceOutcome.Displaced:
+				CommitRehomePlacement(c, in cell, lx, ly, i, x, y, 0, pushed, ref cache);
+				_host.RefreshHost(x >> WorldScale.TileBits, y >> WorldScale.TileBits);
+				if (displacedHostMat != 0)
+					pushed.Add(CreateDisplacedHostCell(x, y, displacedHostMat));
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private DeferredHostKey MakeDeferredSameKindHost(in LiftedCell cell, bool seenSameKindHost, int hostX, int hostY, ref RehomeCache cache)
+	{
+		if (!seenSameKindHost || cache.LiquidKind == null || cache.HasCastTracking || cell.CastSource != null ||
+			cell.DirectWrite != null || cell.BarrelWater || cell.GroundSprite != null ||
+			(cell.Flags & (CellChunk.Burning | CellChunk.EnemyMatter)) != 0)
+			return default;
+		byte kind = cache.LiquidKind[cell.Mat];
+		return kind != 0 ? new DeferredHostKey(hostX >> WorldScale.TileBits, hostY >> WorldScale.TileBits, kind) : default;
 	}
 
 	private static readonly ParallelOptions SmallPass = new() { MaxDegreeOfParallelism = 4 };
@@ -3424,7 +3585,7 @@ public sealed partial class CellWorld
 		if (Frame % EmptyCleanupPeriod == 0) {
 			List<CoordKey> dead = null;
 			foreach (var (k, c) in _chunks) {
-				if (c.Population <= 0 && !c.HasNext && !c.HasCastRows && ++c.IdleFrames > 2)
+				if (c.Population <= 0 && !c.HasNext && !c.HasCastRows && !SupportsAdjacentMatter(c) && ++c.IdleFrames > 2)
 					(dead ??= new()).Add(k);
 				else if (c.Population > 0 || c.HasNext)
 					c.IdleFrames = 0;
@@ -3440,6 +3601,12 @@ public sealed partial class CellWorld
 		LastElectricityMs = _clock.Elapsed.TotalMilliseconds;
 		if (finishAppearance) FinishAppearance();
 	}
+
+	private bool SupportsAdjacentMatter(CellChunk c) => c.HasHostLiquid() && (
+		(GetChunk(c.CX, c.CY - 1)?.Population ?? 0) > 0 ||
+		(GetChunk(c.CX, c.CY + 1)?.Population ?? 0) > 0 ||
+		(GetChunk(c.CX - 1, c.CY)?.Population ?? 0) > 0 ||
+		(GetChunk(c.CX + 1, c.CY)?.Population ?? 0) > 0);
 
 	/// <summary>Noita's cell drawing clears at age 21 only in the view it draws.</summary>
 	internal void FinishAppearance()

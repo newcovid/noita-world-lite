@@ -384,7 +384,7 @@ internal static class NetworkPerkActions
 				: item.ModItem is LitePerkItem token && token.Identity == request.Token) == 1 &&
 			(request.Wand == Guid.Empty || NetworkSession.Peers.Keys.SelectMany(id => Main.player[id].inventory)
 				.Count(item => item.ModItem is NoitaWand wand && wand.NetworkId == request.Wand) == 1);
-		if (!player.active || player.dead || !WorldReplication.InteractionReady(peer) ||
+		if (!player.active || player.dead || player.shimmering || !WorldReplication.InteractionReady(peer) ||
 			NetworkPotionThrow.Locked(player.whoAmI, request.TokenSlot) ||
 			request.Bottle.HasValue && NetworkManagedPotionThrow.LocksServerSlot(player, request.TokenSlot) ||
 			!Matches(player, request) || !unique ||

@@ -28,7 +28,10 @@ public sealed class FusionSpec
 		int Durability = 0,
 		int Hp = 100,
 		string[] Tags = null,
-		int? PickPower = null);
+		int? PickPower = null,
+		bool? Conductive = null,
+		ushort Glow = 0,
+		bool ProtectedLiquid = false);
 
 	/// <summary>
 	/// For every material pair matching (In1, In2) (names or [tags]), all of Noita's reactions between them are replaced

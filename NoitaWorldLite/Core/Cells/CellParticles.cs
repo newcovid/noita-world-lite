@@ -876,7 +876,13 @@ public sealed class CellParticles
 				}
 				else {
 					hitMat = lastMat != null ? lastMat[ly << CellChunk.Bits | lx] : (ushort)0;
-					blocked = hitMat != 0 && kinds[hitMat] is not (CellKind.Gas or CellKind.Fire);
+					if (hitMat != 0) {
+						blocked = kinds[hitMat] is not (CellKind.Gas or CellKind.Fire);
+					}
+					else {
+						hitMat = lastChunk.HostAt(lx, ly);
+						blocked = hitMat != 0;
+					}
 				}
 				if (blocked) {
 					if (!thrown) {
@@ -887,7 +893,7 @@ public sealed class CellParticles
 					if (passLeft < 0)
 						thrown = false;
 					passLeft--;
-					ushort matAt = hitMat != 0 ? hitMat : hitSolid ? lastChunk.SolidMatAt(ly << CellChunk.Bits | lx) : lastChunk.HostAt(lx, ly);
+					ushort matAt = hitMat != 0 ? hitMat : lastChunk.SolidMatAt(ly << CellChunk.Bits | lx);
 					if (!(p.Density < densities[matAt]))
 						thrown = false;
 				}
@@ -1285,7 +1291,7 @@ public sealed class CellParticles
 					if (p.PassLeft < 0)
 						p.Thrown = false;
 					p.PassLeft--;
-					ushort matAt = hitMat != 0 ? hitMat : hitSolid ? lastChunk.SolidMatAt((cy & CellChunk.Mask) << CellChunk.Bits | (cx & CellChunk.Mask)) : lastChunk.HostAt(cx & CellChunk.Mask, cy & CellChunk.Mask);
+					ushort matAt = hitMat != 0 ? hitMat : lastChunk.SolidMatAt((cy & CellChunk.Mask) << CellChunk.Bits | (cx & CellChunk.Mask));
 					if (!(p.Density < _w.M.Density[matAt]))
 						p.Thrown = false;
 				}
@@ -1347,7 +1353,7 @@ public sealed class CellParticles
 			p.Bounces = false;
 	}
 
-	/// <summary>A wall or matter a particle cannot pass: gas and fire it flies through.</summary>
+	/// <summary>A wall, cell, or host liquid a particle cannot pass: gas and fire it flies through.</summary>
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	private bool BlockedInChunk(CellChunk c, int x, int y, out ushort mat, out bool solid)
 	{
@@ -1358,7 +1364,10 @@ public sealed class CellParticles
 			return true;
 		}
 		mat = c.Population > 0 ? c.ReadMaterial(ly << CellChunk.Bits | lx) : (ushort)0;
-		return mat != 0 && _w.M.Kind[mat] is not (CellKind.Gas or CellKind.Fire);
+		if (mat != 0)
+			return _w.M.Kind[mat] is not (CellKind.Gas or CellKind.Fire);
+		mat = c.HostAt(lx, ly);
+		return mat != 0;
 	}
 
 	internal void Cancel(CastInputKey? input, IReadOnlySet<CastEventKey> events = null,

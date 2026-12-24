@@ -64,7 +64,7 @@ internal struct HeldThingInput
 	}
 
 	internal static bool CanAct(Player player) => player.active && !player.dead && !player.ghost && !player.noItems &&
-		!PlayerCessation.IsAbsent(player) && PlayerPolymorph.ShapeOf(player) < 0 && player.chest < 0;
+		!player.shimmering && !PlayerCessation.IsAbsent(player) && PlayerPolymorph.ShapeOf(player) < 0 && player.chest < 0;
 
 	private static void Throw(Player player, NoitaThing item, Vector2 aim)
 	{
@@ -183,9 +183,9 @@ internal static class PotionSprayWorld
 		direction = angle.ToRotationVector2();
 		Vector2 grip = HeldWandLayer.GripWorld(player, angle);
 		origin = grip + direction * (2 * NoitaScale.Px);
-		if (!Matter.Roomy(origin)) origin = grip;
+		if (!Matter.Sprayable(origin)) origin = grip;
 		var (x, y) = Matter.Cell(origin);
-		return Matter.Roomy(origin) && MatterSystem.World.InBounds(x, y);
+		return Matter.Sprayable(origin) && MatterSystem.World.InBounds(x, y);
 	}
 
 	internal static void Emit(Player player, ThingInfo item, PotionSpray spray, Vector2 origin, Vector2 direction)
@@ -331,7 +331,8 @@ internal static class PotionScoopWorld
 			return;
 		float px = (float)WorldScale.WorldPixelsPerNoitaPixel;
 		foreach (var cell in scoop.TakenCells) {
-			if (!world.InBounds(cell.X, cell.Y) || world.Get(cell.X, cell.Y) != 0 || !world.Set(cell.X, cell.Y, cell.Material))
+			if (!world.InBounds(cell.X, cell.Y) || world.MaterialAt(cell.X, cell.Y, out bool occupied) != 0 || occupied ||
+				!world.Set(cell.X, cell.Y, cell.Material))
 				Matter.EmitOne(new Vector2((cell.X + 0.5f) * px, (cell.Y + 0.5f) * px), Vector2.Zero, cell.Material,
 					useMaterialAlpha: true, bounces: false, drawLong: false);
 		}

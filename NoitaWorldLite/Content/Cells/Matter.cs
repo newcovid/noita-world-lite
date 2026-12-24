@@ -109,7 +109,9 @@ public static class Matter
 		bool replaceable = !body && (!occupied ||
 			overGasAndFire && existing != 0 && grid.M.Kind[existing] is CellKind.Gas or CellKind.Fire && !grid.IsExternalSolid(x, y));
 		if (!replaceable) {
-			if (occlusion == null || existing == material) return true;
+			bool blocksRay = body || grid.IsExternalSolid(x, y) ||
+				(existing != 0 && !Core.Cells.LiquidContact.IsLiquid(grid, existing) && grid.M.Kind[existing] is not (CellKind.Gas or CellKind.Fire));
+			if (occlusion == null || existing == material || !blocksRay) return true;
 			occlusion.Block(bearing, distance);
 			return false;
 		}
@@ -136,6 +138,18 @@ public static class Matter
 		var (x, y) = Cell(world);
 		ushort here = W.MaterialAt(x, y, out bool occupied);
 		return !occupied || here != 0 && !W.IsExternalSolid(x, y) && W.M.Kind[here] is CellKind.Gas or CellKind.Fire;
+	}
+
+	/// <summary>Is the cell open to pouring from a held container (air, gas, fire, or liquid — blocked only by solids/powders)?</summary>
+	public static bool Sprayable(Vector2 world)
+	{
+		if (!Active)
+			return false;
+		var (x, y) = Cell(world);
+		if (!W.InBounds(x, y) || W.IsExternalSolid(x, y))
+			return false;
+		ushort here = W.MaterialAt(x, y, out bool occupied);
+		return !occupied || (here != 0 && (W.M.Kind[here] is CellKind.Gas or CellKind.Fire || Core.Cells.LiquidContact.IsLiquid(W, here)));
 	}
 
 	/// <summary>
@@ -245,7 +259,7 @@ public static class Matter
 				if ((x - cx) * (x - cx) + (y - cy) * (y - cy) >= r2)
 					continue;
 				ushort m = W.Get(x, y);
-				if (m == 0 || !accepts(m) || MatterSystem.Rules.Durability[m] > maxDurability || Runtime.SpellTerrain.Roll(101) >= probability)
+				if (m == 0 || MatterSystem.Rules.IsProtectedLiquid(m) || !accepts(m) || MatterSystem.Rules.Durability[m] > maxDurability || Runtime.SpellTerrain.Roll(101) >= probability)
 					continue;
 				if (W.Set(x, y, 0)) {
 					n++;

@@ -124,13 +124,20 @@ public static class TileRay
 	{
 		int i = (int)MathF.Floor(world.X / WorldScale.TileWorldPixels), j = (int)MathF.Floor(world.Y / WorldScale.TileWorldPixels);
 		if (!WorldGen.InWorld(i, j, 2)) return false;
-		if (Cells.MatterSystem.World is { Liquids: not null, Rules: not null } cells) {
+		Core.Cells.CellWorld cells = TerrainPrediction.Simulating ? TerrainPrediction.SimulationMatter : Cells.MatterSystem.World;
+		if (cells != null) {
 			int px = (int)MathF.Floor(world.X / NoitaScale.Px), py = (int)MathF.Floor(world.Y / NoitaScale.Px);
-			return cells.LiveHostLiquidAt(px, py) != 0;
+			if (Core.Cells.LiquidContact.IsLiquid(cells, cells.MaterialAtWithLiveHost(px, py)))
+				return true;
+			if (cells.Liquids != null && cells.Rules != null)
+				return false;
 		}
-		if (TerrainPrediction.SimulationMatter?.Liquids is { } water)
-			return water.LiquidAt(i, j, out byte amount) != 0 && amount > 64;
-		return Main.tile[i, j].LiquidAmount > 64;
+		byte amount = TerrainPrediction.Simulating && TerrainPrediction.SimulationMatter?.Liquids is { } water
+			? (water.LiquidAt(i, j, out byte a) != 0 ? a : (byte)0)
+			: Main.tile[i, j].LiquidAmount;
+		if (amount == 0)
+			return false;
+		return (Core.Cells.HostLiquid.Occupied(Cells.TileSolids.SolidMask(i, j, out _), amount) >> PixelBit(world) & 1UL) != 0;
 	}
 
 	/// <summary>Read the whole Noita pixel for the two step-up checks.</summary>

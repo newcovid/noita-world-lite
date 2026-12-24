@@ -29,7 +29,7 @@ internal static class NetworkTabletThrow
 	}
 
 	internal static bool CanBegin(Player player) =>
-		!Busy && player != null && !Main.playerInventory && player.chest < 0 && player.selectedItem is >= 0 and < 10;
+		!Busy && player != null && !player.shimmering && !Main.playerInventory && player.chest < 0 && player.selectedItem is >= 0 and < 10;
 
 	internal static void Request(Player player, byte slot, int itemType, Vector2 aim)
 	{
@@ -73,7 +73,7 @@ internal static class NetworkTabletThrow
 		TabletThrowBlock block = TabletThrowBlock.None;
 		// The native equipment receiver takes the same lock when replacing an inventory slot.
 		lock (player) {
-			if (!peer.Guard.Ready || !WorldReplication.InteractionReady(peer) || slot >= 50 || !player.active || player.dead ||
+			if (!peer.Guard.Ready || !WorldReplication.InteractionReady(peer) || slot >= 50 || !player.active || player.dead || player.shimmering ||
 				player.inventory[slot] is not { stack: > 0, ModItem: NoitaThing { IsTablet: true } tablet } item || item.type != itemType) {
 				NetworkStory.NoteThrowRefused();
 			}

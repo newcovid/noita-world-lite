@@ -49,7 +49,7 @@ public sealed class PerkArtifact : ModSystem
 	internal static bool PlanThrow(Player player, int slot, Vector2 aim, out ThrowPlan plan)
 	{
 		plan = default;
-		if (!Authority.Write() || TWorld.Instance is not { } world || !player.active || player.dead || player.ghost || player.noItems ||
+		if (!Authority.Write() || TWorld.Instance is not { } world || !player.active || player.dead || player.ghost || player.noItems || player.shimmering ||
 			slot is < 0 or >= 10 || slot != player.selectedItem ||
 			player.inventory[slot] is not { stack: 1, ModItem: LitePerkItem { Route.Id: Id } token } ||
 			token.Identity == Guid.Empty || AlreadyPlaced(world, token.Identity) ||

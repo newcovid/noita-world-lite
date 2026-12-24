@@ -131,7 +131,7 @@ internal static class NetworkOwnerCasts
 		CastStatus status = CastStatus.Accepted;
 		if (refused) status = CastStatus.Invalid;
 		else if (expired || !WorldReplication.CastReady(peer)) status = CastStatus.NotReady;
-		else if (!player.active || player.dead || player.noItems || player.CCed || player.GetModPlayer<PlayerShape>().Shape != null)
+		else if (!player.active || player.dead || player.noItems || player.CCed || player.shimmering || player.GetModPlayer<PlayerShape>().Shape != null)
 			status = CastStatus.Actor;
 		else if (wand == null || wand.NetworkId != intent.Wand || player.selectedItem != intent.Slot) status = CastStatus.Wand;
 		else if (!state.Queue.AllowsRevision(update, wand.NetworkRevision) || CastLayout.Fingerprint(wand.State) != update.Layout)

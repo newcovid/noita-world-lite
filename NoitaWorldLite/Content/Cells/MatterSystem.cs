@@ -1168,6 +1168,8 @@ public sealed partial class MatterSystem : ModSystem
 			return 0;
 		var liquids = SpellTerrain.Liquids;
 		byte kind = liquids.LiquidAt(tx, ty, out byte amount);
+		if (kind == LiquidID.Shimmer + 1 || Rules?.IsProtectedHostLiquidKind(kind) == true)
+			return 0;
 		int cells = amount / WorldScale.LiquidPerPixel, made = 0;
 		if (cells == 0)
 			return 0;

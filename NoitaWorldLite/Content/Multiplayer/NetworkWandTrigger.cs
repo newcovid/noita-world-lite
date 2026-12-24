@@ -72,7 +72,7 @@ internal static class NetworkWandTrigger
 		if (player.whoAmI != Main.myPlayer) return;
 		if (!player.controlUseItem) _blocked = false;
 		if (!_held) return;
-		if (!player.active || player.dead || !player.controlUseItem || player.mouseInterface || Main.gameMenu || Main.drawingPlayerChat ||
+		if (!player.active || player.dead || player.shimmering || !player.controlUseItem || player.mouseInterface || Main.gameMenu || Main.drawingPlayerChat ||
 			player.noItems || player.CCed || player.GetModPlayer<PlayerShape>().Shape != null || !NetworkSession.Ready ||
 			NetworkSpellMoves.Busy || NetworkPerkActions.Busy || player.selectedItem != _intent.Slot ||
 			player.HeldItem.ModItem is not NoitaWand wand || wand.NetworkId != _intent.Wand) {

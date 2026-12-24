@@ -239,6 +239,14 @@ public sealed class NoitaMaterials
 	public byte[] LiquidKind;
 	/// <summary>Per Terraria liquid kind, the material it lifts into when Noita matter disturbs it (0 = never lifted).</summary>
 	public ushort[] LiquidMaterial;
+	/// <summary>Protected host liquids (e.g. Terraria Shimmer) that converters, eaters, and liquid-destroying blasts cannot convert or destroy.</summary>
+	public bool[] ProtectedLiquid;
+
+	public bool IsProtectedLiquid(ushort material) =>
+		ProtectedLiquid != null && material != 0 && material < ProtectedLiquid.Length && ProtectedLiquid[material];
+
+	public bool IsProtectedHostLiquidKind(byte kind) =>
+		LiquidMaterial != null && kind != 0 && kind < LiquidMaterial.Length && IsProtectedLiquid(LiquidMaterial[kind]);
 
 	/// <summary>A reaction's percent × 100, as Noita parses it (probability="0.3" → 30).</summary>
 	private static int ProbOf(float percent) => percent <= 0 ? 0 : Math.Clamp((int)Math.Round(percent * 100), 1, 10000);
@@ -298,6 +306,7 @@ public sealed class NoitaMaterials
 		nm.NativeCount = nm.Table.Count;
 		var synthetic = new List<MaterialDef>();
 		Dictionary<int, int> explicitPicks = null;
+		HashSet<int> protectedLiquids = null;
 		foreach (FusionSpec.Synthetic s in fusion.SyntheticMaterials) {
 			if (nm.Table.Has(s.Name))
 				continue;
@@ -307,6 +316,12 @@ public sealed class NoitaMaterials
 				foreach (var (k, v) in parent.Attr)
 					d.Attr[k] = v;
 				d.Attr["name"] = s.Name;
+				if (s.Conductive.HasValue) {
+					d.Attr["electrical_conductivity"] = s.Conductive.Value ? "1" : "0";
+					d.Own.Add("electrical_conductivity");
+				}
+				if (s.Glow > 0)
+					d.Attr["gfx_glow"] = s.Glow.ToString(System.Globalization.CultureInfo.InvariantCulture);
 				d.Tags.UnionWith(parent.Tags);
 				if (s.DropTags != null)
 					d.Tags.ExceptWith(s.DropTags);
@@ -318,6 +333,8 @@ public sealed class NoitaMaterials
 				synthetic.Add(d);
 				if (s.PickPower.HasValue)
 					(explicitPicks ??= new())[copyId] = s.PickPower.Value;
+				if (s.ProtectedLiquid)
+					(protectedLiquids ??= new()).Add(copyId);
 				continue;
 			}
 			ushort id = nm.Table.Add(s.Name, s.Kind, s.Density, color: s.Color);
@@ -330,6 +347,12 @@ public sealed class NoitaMaterials
 				plain.Attr["liquid_sand"] = "1";
 			if (s.Kind == CellKind.Solid)
 				plain.Attr["liquid_static"] = "1";
+			if (s.Conductive.HasValue) {
+				plain.Attr["electrical_conductivity"] = s.Conductive.Value ? "1" : "0";
+				plain.Own.Add("electrical_conductivity");
+			}
+			if (s.Glow > 0)
+				plain.Attr["gfx_glow"] = s.Glow.ToString(System.Globalization.CultureInfo.InvariantCulture);
 			if (s.Durability != 0)
 				plain.Attr["durability"] = s.Durability.ToString(System.Globalization.CultureInfo.InvariantCulture);
 			if (s.Hp != 100)
@@ -344,6 +367,8 @@ public sealed class NoitaMaterials
 			nm.Defs.Add(plain);
 			if (s.PickPower.HasValue)
 				(explicitPicks ??= new())[id] = s.PickPower.Value;
+			if (s.ProtectedLiquid)
+				(protectedLiquids ??= new()).Add(id);
 		}
 		int baseCount = nm.Table.Count;
 		nm.AppendFungalProfiles(fungal);
@@ -407,6 +432,10 @@ public sealed class NoitaMaterials
 		if (explicitPicks != null)
 			foreach (var (pickId, power) in explicitPicks)
 				nm.ExplicitPickPower[pickId] = power;
+		nm.ProtectedLiquid = new bool[n];
+		if (protectedLiquids != null)
+			foreach (int protectedId in protectedLiquids)
+				nm.ProtectedLiquid[protectedId] = true;
 		nm.Hp = new int[n];
 		nm.Crackable = new bool[n];
 		nm.LiquidStains = new byte[n];
@@ -499,6 +528,7 @@ public sealed class NoitaMaterials
 			ushort effective = nm.EffectiveOf((ushort)id);
 			nm.WarmthMeltsTo[id] = nm.WarmthMeltsTo[effective];
 			nm.ExplicitPickPower[id] = nm.ExplicitPickPower[effective];
+			nm.ProtectedLiquid[id] = nm.ProtectedLiquid[effective];
 		}
 
 		var compiled = new List<CompiledReaction>();

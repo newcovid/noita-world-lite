@@ -307,7 +307,7 @@ public class NoitaThing : ModItem
 
 	public override bool AltFunctionUse(Player player) => !IsContainer && !IsSunSeed && !IsEvilEye;
 
-	public override bool CanUseItem(Player player) => !IsContainer && !IsSunSeed && !IsEvilEye &&
+	public override bool CanUseItem(Player player) => !player.shimmering && !IsContainer && !IsSunSeed && !IsEvilEye &&
 		(player.altFunctionUse == 2
 			? Info.DescKey.Length > 0
 			: IsTablet
