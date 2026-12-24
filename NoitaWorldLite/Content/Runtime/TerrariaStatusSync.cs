@@ -24,24 +24,17 @@ public static class TerrariaStatusSync
 		bool shouldBeCountedAsBoss = (uint)npc.type < (uint)NPCID.Sets.ShouldBeCountedAsBoss.Length &&
 			NPCID.Sets.ShouldBeCountedAsBoss[npc.type];
 		return NpcControlPolicy.IsSpecialControlExcluded(
-			npc.boss,
+			HostBossClassifier.IsBossOrPart(npc),
 			shouldBeCountedAsBoss,
 			npc.townNPC,
 			npc.friendly,
-			npc.CountsAsACritter,
+			HostBossClassifier.IsCountsAsCritter(npc),
 			npc.immortal,
 			npc.dontTakeDamage,
 			npc.realLife);
 	}
 
-	internal static NPC ResolveAggregateNpc(NPC npc)
-	{
-		if (npc == null)
-			return null;
-		bool realLifeActive = (uint)npc.realLife < (uint)Main.maxNPCs && Main.npc[npc.realLife].active;
-		int index = NpcControlPolicy.ResolveAggregateNpcIndex(npc.whoAmI, npc.realLife, realLifeActive);
-		return (uint)index < (uint)Main.maxNPCs ? Main.npc[index] : npc;
-	}
+	internal static NPC ResolveAggregateNpc(NPC npc) => HostBossClassifier.TryResolveRealLifeRoot(npc);
 
 	internal static bool HasHostOiled(NoitaEntity entity) => entity switch {
 		PlayerProxy player => player.Player.active && player.Player.HasBuff(BuffID.Oiled),

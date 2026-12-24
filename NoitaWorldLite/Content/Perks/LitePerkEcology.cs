@@ -35,8 +35,8 @@ internal static class LitePerkEcology
 	}
 
 	private static bool Eligible(NoitaEntity entity) => entity is NpcProxy { Npc: var npc } &&
-		npc is { active: true, life: > 0, friendly: false, townNPC: false, boss: false, realLife: < 0 } &&
-		!NPCID.Sets.ShouldBeCountedAsBoss[npc.type] && !npc.CountsAsACritter &&
+		npc is { active: true, life: > 0, friendly: false, townNPC: false, realLife: < 0 } &&
+		!HostBossClassifier.IsBossOrPart(npc) && !HostBossClassifier.IsCountsAsCritter(npc) &&
 		npc.ModNPC is NoitaCreature { PuppetOf: < 0 } or PhysicsCreature;
 
 	// Noita shifts a genome relation by 25. Lite scopes the shift to the pair.

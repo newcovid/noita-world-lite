@@ -770,7 +770,8 @@ public sealed class NoitaEffectsNPC : GlobalNPC
 		if (Has(null, "BLOODY"))
 			PutOut(npc.FindBuffIndex, npc.DelBuff);
 		if (Main.netMode != NetmodeID.MultiplayerClient && npc.ModNPC is not (global::NoitaWorld.Content.Creatures.PhysicsCreature or
-				global::NoitaWorld.Content.Creatures.NoitaCreature { PuppetOf: >= 0 }))
+				global::NoitaWorld.Content.Creatures.NoitaCreature { PuppetOf: >= 0 }) &&
+			!HostBossClassifier.IsTeleportBlocked(npc, TWorld.Instance?.NpcEntityIfAny(npc)?.HasTag("teleportable_NOT") == true))
 			EffectTeleports.Tick(_teleports, _teleportRules, e => Has(null, e), (effect, rule) => Teleport(npc, rule));
 	}
 

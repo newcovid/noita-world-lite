@@ -44,6 +44,8 @@ public sealed class TeleportBehaviour() : NoitaComponent("TeleportComponent")
 
 	internal static void SwapPositions(SpellWorld world, NoitaEntity shooter, NoitaEntity target)
 	{
+		if (HostBossClassifier.IsTeleportBlocked(shooter) || HostBossClassifier.IsTeleportBlocked(target))
+			return;
 		if (shooter is PlayerProxy || target is PlayerProxy) {
 			if (world.IsPrivateCast || !Core.Multiplayer.Authority.Write())
 				return;

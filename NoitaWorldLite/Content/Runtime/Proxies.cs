@@ -268,6 +268,9 @@ public enum NpcSpawnOrigin : byte { Unspecified, Natural, BossEncounter, WorldPe
 public class NpcProxy : NoitaEntity
 {
 	public NPC Npc { get; }
+	private readonly bool _hasAuthoredDefinition;
+	private bool _hostTagsInitialized;
+	private NpcBossPolicy.HostProxyTagState _lastHostTagState;
 
 	/// <summary>Replaced while its NPC lives on (a transform, a creature taking over): dies without killing the NPC.</summary>
 	public bool Retired { get; set; }
@@ -278,21 +281,25 @@ public class NpcProxy : NoitaEntity
 	public NpcProxy(NPC npc, bool hasAuthoredDefinition = false)
 	{
 		Npc = npc;
+		_hasAuthoredDefinition = hasAuthoredDefinition;
 		Name = npc.FullName;
 		Tags.Add("mortal");
 		Tags.Add("hittable");
 		Tags.Add("prey");
-		Tags.Add("teleportable");
-		if (!npc.friendly) {
-			Tags.Add("enemy");
-			Tags.Add("homing_target");
-			if (!hasAuthoredDefinition)
-				Tags.Add("glue_NOT");
+		if (!hasAuthoredDefinition) {
+			SyncHostTags();
 		}
-		if (npc.boss)
-			Tags.Add("boss");
-		else if (!npc.friendly)
-			Tags.Add("destruction_target"); // DESTRUCTION and similar scripts
+		else {
+			Tags.Add("teleportable");
+			if (!npc.friendly) {
+				Tags.Add("enemy");
+				Tags.Add("homing_target");
+			}
+			if (npc.boss)
+				Tags.Add("boss");
+			else if (!npc.friendly)
+				Tags.Add("destruction_target"); // DESTRUCTION and similar scripts
+		}
 		Components.Add(new ProxyComponent("DamageModelComponent", f => f switch {
 			"hp" => NativeDamage.Hp(this),
 			"max_hp" => Npc.lifeMax / 25f,
@@ -323,6 +330,22 @@ public class NpcProxy : NoitaEntity
 		}));
 		if (!hasAuthoredDefinition)
 			Components.Add(new NoitaComponent("GenomeDataComponent") { Fields = { ["herd_id"] = npc.friendly ? "player" : "monster" } });
+	}
+
+	/// <summary>
+	/// Allocation-free incremental refresh of Boss, touch-magic, polymorph, destruction, and teleportation immunity tags
+	/// for non-authored Terraria/mod host NPCs (catches dynamic <c>npc.boss</c> transitions and <c>realLife</c> links).
+	/// </summary>
+	internal void SyncHostTags()
+	{
+		if (_hasAuthoredDefinition)
+			return;
+		NpcBossPolicy.HostProxyTagState next = HostBossClassifier.ComputeHostProxyTagState(Npc);
+		if (_hostTagsInitialized && next == _lastHostTagState)
+			return;
+		_lastHostTagState = next;
+		_hostTagsInitialized = true;
+		NpcBossPolicy.ApplyHostProxyTags(next, this);
 	}
 
 	public override float X { get => Npc.Center.X / NoitaScale.Px; set => Npc.Center = new Vector2(value * NoitaScale.Px, Npc.Center.Y); }

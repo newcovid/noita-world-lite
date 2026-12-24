@@ -32,8 +32,9 @@ public static class Necromancy
 		return new Scope(old);
 	}
 
-	public static bool Eligible(NPC n, bool dying = false) => NecromancyRules.Eligible(n.boss, n.townNPC, n.friendly, n.realLife >= 0 ||
-		Terraria.ID.NPCID.Sets.ShouldBeCountedAsBoss[n.type], n.immortal, !dying && n.dontTakeDamage, n.CountsAsACritter,
+	public static bool Eligible(NPC n, bool dying = false) => NecromancyRules.Eligible(
+		HostBossClassifier.IsBossOrPart(n), n.townNPC, n.friendly, n.realLife >= 0,
+		n.immortal, !dying && n.dontTakeDamage, HostBossClassifier.IsCountsAsCritter(n),
 		n.ModNPC is NoitaCreature { PuppetOf: >= 0 });
 
 	/// <summary>HitEffect runs after health loss and before checkDead. Failed hits never reach this marker.</summary>

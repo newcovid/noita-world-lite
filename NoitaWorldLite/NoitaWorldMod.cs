@@ -71,6 +71,12 @@ public class NoitaWorldMod : Mod
 					return Content.Multiplayer.NetworkNotices.PublishModNotice(eventKey, boss: false);
 				case "ShowBossBanner" when args.Length == 2 && args[1] is NPC { active: true, boss: true, friendly: false, ModNPC: { } boss }:
 					return Content.Multiplayer.NetworkNotices.PublishModNotice(boss.DisplayName.Key, boss: true);
+				case "RegisterBossNpc" when args.Length >= 2: {
+					bool registered = false;
+					for (int i = 1; i < args.Length; i++)
+						registered |= Content.Runtime.HostBossClassifier.RegisterExternalBoss(args[i]);
+					return registered;
+				}
 			}
 			Logger.Warn($"Call: unknown or malformed call {command ?? "(no command)"} with {args.Length} arguments");
 		}
@@ -90,6 +96,7 @@ public class NoitaWorldMod : Mod
 		LiteBossSummons.Clear();
 		NoitaRuntime.Unload();
 		LiteRuntimePolicy.Clear();
+		Content.Runtime.HostBossClassifier.ClearExternalRegistrations();
 		Content.UI.HostNoticeBanners.ClearRegisteredEvents();
 		Instance = null;
 	}

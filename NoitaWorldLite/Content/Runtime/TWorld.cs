@@ -485,11 +485,21 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 		}
 		else if (entity.Host is global::NoitaWorld.Content.Creatures.PhysicsCreature physics && entity is NpcProxy { Retired: false })
 			physics.KillFromScript();
-		else if (entity is NpcProxy { Retired: false } np && np.Npc.active && np.Npc.life > 0 && !np.Npc.dontTakeDamage)
+		else if (entity is NpcProxy { Retired: false } np && np.Npc.active && np.Npc.life > 0 &&
+			!HostBossClassifier.IsProtectedFromLuaKill(np.Npc))
 			Damage.HitNpc(np.Npc, np.Npc.life + np.Npc.defense + 1, Main.netMode == Terraria.ID.NetmodeID.Server ? null : Main.LocalPlayer, Vector2.Zero,
 				crit: false, healing: false, knockback: 0);
 		base.OnDying(entity);
 		Content.World.PotionThrowWorldEscrow.MarkSpent(entity);
+	}
+
+	internal override void SetLuaTransform(NoitaEntity entity, float x, float? y, float? rotation, float? scaleX, float? scaleY, bool apply)
+	{
+		// Protect non-authored host Bosses, worm segments, and anchored/friendly/invulnerable NPCs from Lua relocation
+		// (e.g. TELEPORT_PROJECTILE_CLOSER, wizard_swapper_damage, vacuum_entities) while preserving native Noita Boss AI.
+		if (entity is NpcProxy { Host: null } hostNpc && HostBossClassifier.IsTeleportBlocked(hostNpc))
+			return;
+		base.SetLuaTransform(entity, x, y, rotation, scaleX, scaleY, apply);
 	}
 
 	private void SyncProxies()
@@ -501,7 +511,10 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 				var kv = _npcSyncScratch[i];
 				var proxy = kv.Value;
 				NPC n = proxy.Npc;
-				if (n.active && n.whoAmI == kv.Key && ReferenceEquals(Main.npc[kv.Key], n) && proxy.Alive) continue;
+				if (n.active && n.whoAmI == kv.Key && ReferenceEquals(Main.npc[kv.Key], n) && proxy.Alive) {
+					proxy.SyncHostTags();
+					continue;
+				}
 				if ((!proxy.Alive || !proxy.Dying && !proxy.DeathSent) &&
 					proxy.SpawnOrigin is NpcSpawnOrigin.Natural or NpcSpawnOrigin.BossEncounter or NpcSpawnOrigin.ScriptSummon) {
 					if (proxy.SpawnOrigin == NpcSpawnOrigin.BossEncounter) OnBossEncounterMemberLost(proxy);

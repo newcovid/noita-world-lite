@@ -90,14 +90,8 @@ internal static class BodyCharacterContacts
 		return centre;
 	}
 
-	/// <summary>Fast allocation-free Boss check matching <see cref="TryGetBossGroup"/>.</summary>
-	internal static bool IsBossNpc(NPC npc)
-	{
-		if (npc == null || !npc.active) return false;
-		if (MultiPartBossFamily(npc.type) > 0 || npc.boss || NPCID.Sets.ShouldBeCountedAsBoss[npc.type]) return true;
-		return npc.realLife >= 0 && npc.realLife < Main.maxNPCs && Main.npc[npc.realLife] is { active: true } root &&
-			(MultiPartBossFamily(root.type) > 0 || root.boss || NPCID.Sets.ShouldBeCountedAsBoss[root.type]);
-	}
+	/// <summary>Fast allocation-free Boss check matching <see cref="TryGetBossGroup"/> and <see cref="HostBossClassifier"/>.</summary>
+	internal static bool IsBossNpc(NPC npc) => HostBossClassifier.IsBossOrPart(npc);
 
 	/// <summary>
 	/// Resolves logical Boss grouping (shared invincibility frames and adaptive dynamic DR across multi-part and worm Bosses)
@@ -111,21 +105,22 @@ internal static class BodyCharacterContacts
 		NPC npc = npcProxy.Npc;
 		if (!npc.active) return false;
 
-		int family = MultiPartBossFamily(npc.type);
+		int family = HostBossClassifier.MultiPartBossFamily(npc.type);
 		if (family > 0) {
 			groupKey = -family;
 			bossMaxHp = FamilyBossMaxHp(npc, family);
 			return bossMaxHp > 0;
 		}
 
-		if (npc.realLife >= 0 && npc.realLife < Main.maxNPCs && Main.npc[npc.realLife] is { active: true } root) {
-			int rootFamily = MultiPartBossFamily(root.type);
+		NPC root = HostBossClassifier.TryResolveRealLifeRoot(npc);
+		if (root != null && !ReferenceEquals(root, npc) && root.active) {
+			int rootFamily = HostBossClassifier.MultiPartBossFamily(root.type);
 			if (rootFamily > 0) {
 				groupKey = -rootFamily;
 				bossMaxHp = FamilyBossMaxHp(root, rootFamily);
 				return bossMaxHp > 0;
 			}
-			if (root.boss || NPCID.Sets.ShouldBeCountedAsBoss[root.type]) {
+			if (HostBossClassifier.IsBossOrPart(root)) {
 				NoitaEntity rootEntity = (target.World as TWorld)?.NpcEntityIfAny(root);
 				groupKey = rootEntity?.Id ?? target.Id;
 				bossMaxHp = rootEntity != null ? NativeDamage.MaxHp(rootEntity) : root.lifeMax / (double)Balance.NoitaDamageUnit;
@@ -133,28 +128,13 @@ internal static class BodyCharacterContacts
 			}
 		}
 
-		if (npc.boss || NPCID.Sets.ShouldBeCountedAsBoss[npc.type]) {
+		if (HostBossClassifier.IsBossOrPart(npc)) {
 			groupKey = target.Id;
 			bossMaxHp = NativeDamage.MaxHp(target);
 			return bossMaxHp > 0;
 		}
 		return false;
 	}
-
-	private static int MultiPartBossFamily(int type) => type switch {
-		NPCID.EaterofWorldsHead or NPCID.EaterofWorldsBody or NPCID.EaterofWorldsTail => NPCID.EaterofWorldsHead,
-		NPCID.BrainofCthulhu or NPCID.Creeper => NPCID.BrainofCthulhu,
-		NPCID.SkeletronHead or NPCID.SkeletronHand => NPCID.SkeletronHead,
-		NPCID.WallofFlesh or NPCID.WallofFleshEye => NPCID.WallofFlesh,
-		NPCID.TheDestroyer or NPCID.TheDestroyerBody or NPCID.TheDestroyerTail => NPCID.TheDestroyer,
-		NPCID.SkeletronPrime or NPCID.PrimeCannon or NPCID.PrimeSaw or NPCID.PrimeVice or NPCID.PrimeLaser => NPCID.SkeletronPrime,
-		NPCID.Plantera or NPCID.PlanterasHook or NPCID.PlanterasTentacle => NPCID.Plantera,
-		NPCID.Golem or NPCID.GolemHead or NPCID.GolemHeadFree or NPCID.GolemFistLeft or NPCID.GolemFistRight => NPCID.Golem,
-		NPCID.MoonLordCore or NPCID.MoonLordHead or NPCID.MoonLordHand or NPCID.MoonLordFreeEye => NPCID.MoonLordCore,
-		NPCID.MartianSaucer or NPCID.MartianSaucerCore or NPCID.MartianSaucerTurret or NPCID.MartianSaucerCannon => NPCID.MartianSaucerCore,
-		NPCID.PirateShip or NPCID.PirateShipCannon => NPCID.PirateShip,
-		_ => 0,
-	};
 
 	private static double FamilyBossMaxHp(NPC npc, int family)
 	{
@@ -165,7 +145,8 @@ internal static class BodyCharacterContacts
 					total += Math.Max(0, other.lifeMax);
 			return Math.Max(npc.lifeMax, total) / (double)Balance.NoitaDamageUnit;
 		}
-		if (npc.realLife >= 0 && npc.realLife < Main.maxNPCs && Main.npc[npc.realLife] is { active: true } root)
+		NPC root = HostBossClassifier.TryResolveRealLifeRoot(npc);
+		if (root != null && !ReferenceEquals(root, npc) && root.active)
 			return root.lifeMax / (double)Balance.NoitaDamageUnit;
 		if (npc.type is NPCID.Creeper or NPCID.PlanterasHook or NPCID.PlanterasTentacle) {
 			int leaderLife = npc.lifeMax;

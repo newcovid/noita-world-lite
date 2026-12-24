@@ -292,12 +292,14 @@ internal sealed class PurificationBridgeProjectile : GlobalProjectile
 		foreach (NPC npc in Main.ActiveNPCs) {
 			if (npc.life <= 0 || !npc.Hitbox.Intersects(sprayBox))
 				continue;
+			bool shouldBeCountedAsBoss = (uint)npc.type < (uint)NPCID.Sets.ShouldBeCountedAsBoss.Length &&
+				NPCID.Sets.ShouldBeCountedAsBoss[npc.type];
 			if (!WeatherAndPowderPolicy.IsEligiblePurificationTarget(
-					npc.boss,
-					NPCID.Sets.ShouldBeCountedAsBoss[npc.type],
+					HostBossClassifier.IsBossOrPart(npc),
+					shouldBeCountedAsBoss,
 					npc.townNPC,
 					npc.friendly,
-					npc.CountsAsACritter,
+					HostBossClassifier.IsCountsAsCritter(npc),
 					npc.immortal,
 					npc.dontTakeDamage,
 					npc.realLife))

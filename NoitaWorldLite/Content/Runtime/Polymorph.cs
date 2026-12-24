@@ -74,7 +74,7 @@ public sealed class Polymorph : ModSystem
 	{
 		if (RuntimeTestHooks.IsDummy(npc) || TWorld.Instance is not { } world)
 			return false;
-		if (!npc.active || npc.boss || npc.townNPC || NPCID.Sets.ShouldBeCountedAsBoss[npc.type] || npc.realLife >= 0 || npc.immortal || npc.dontTakeDamage)
+		if (!npc.active || HostBossClassifier.IsBossOrPart(npc) || npc.townNPC || npc.realLife >= 0 || npc.immortal || npc.dontTakeDamage)
 			return false;
 		uint until = frames < 0 ? uint.MaxValue : Main.GameUpdateCount + (uint)Math.Max(1, frames);
 		if (Active.TryGetValue(npc.whoAmI, out Morph m) && m.Is(npc)) {

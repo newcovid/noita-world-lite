@@ -98,6 +98,9 @@ public sealed partial class TWorld
 
 	internal override void RequestLuaRemoval(NoitaEntity entity)
 	{
+		if (entity is NpcProxy { Retired: false, Host: null } hostNpc &&
+			HostBossClassifier.IsProtectedFromLuaKill(hostNpc.Npc))
+			return;
 		if (entity is NpcProxy { SpawnOrigin: NpcSpawnOrigin.BossEncounter, Alive: true, Dying: false, DeathSent: false } proxy &&
 			proxy.Host is not PhysicsCreature { HasCombatDeathPending: true }) {
 			RetireNpcProxy(proxy);

@@ -28,6 +28,7 @@ public sealed partial class MagicConvertMaterialBehaviour
 		// The native pass collects a half-open box. The native pass then tests the prior radius and immunity.
 		foreach (NoitaEntity target in world.Entities) {
 			if (!target.Alive || target.Dying || target.Wreck || world.IsMarkedForRemoval(target) || target.HasTag("touchmagic_immunity")) continue;
+			if (target is NpcProxy npcProxy && HostBossClassifier.IsProtectedTouchTarget(npcProxy.Npc)) continue;
 			if (target is PlayerProxy { Player.dead: true }) continue;
 			Vector2 position = target is PlayerProxy player ? InheritTransformBehaviour.NativePlayerPosition(player) : new(target.X, target.Y);
 			Vector2 relative = position - center;
@@ -42,7 +43,8 @@ public sealed partial class MagicConvertMaterialBehaviour
 		string material = S("to_material");
 		var blow = new Damage.Blow(Vector2.Zero, 1f, 0, center);
 		foreach (NoitaEntity target in recipients) {
-			if (!target.Alive || target.Dying || NativeDamage.Hp(target) is not (> 0 and var hp)) continue;
+			if (!target.Alive || target.Dying || target.HasTag("touchmagic_immunity") || NativeDamage.Hp(target) is not (> 0 and var hp)) continue;
+			if (target is NpcProxy deliveryNpc && HostBossClassifier.IsProtectedTouchTarget(deliveryNpc.Npc)) continue;
 			if (owner != null && target is PlayerProxy player && (owner == player.Player ? !NoitaWorldConfig.SelfDamage : !Damage.Rivals(owner, player.Player)))
 				continue;
 			if (!NullDamageRules.AllowsDamage(Entity, world.EngineDraw)) continue;
