@@ -494,8 +494,14 @@ public partial class EntityWorld
 				entity.Children.Clear();
 			}
 		}
-		if (entity.Parent is { HasChildren: true } parent)
-			parent.Children.Remove(entity);
+		NoitaEntity formerParent = entity.Parent;
+		NoitaEntity formerRoot = formerParent?.Root;
+		if (formerParent is { HasChildren: true })
+			formerParent.Children.Remove(entity);
+		if (formerParent is { Alive: true, Dying: false })
+			formerParent.NotifyHitboxDirty();
+		if (formerRoot != null && formerRoot != formerParent && formerRoot is { Alive: true, Dying: false })
+			formerRoot.NotifyHitboxDirty();
 		UnregisterEntity(entity);
 		using (var components = entity.ReadComponents()) {
 			foreach (var component in components)
@@ -523,8 +529,14 @@ public partial class EntityWorld
 		if (entity.HasChildren)
 			foreach (NoitaEntity child in entity.Children.ToArray())
 				Unload(child);
-		if (entity.Parent is { HasChildren: true } parent)
-			parent.Children.Remove(entity);
+		NoitaEntity formerParent = entity.Parent;
+		NoitaEntity formerRoot = formerParent?.Root;
+		if (formerParent is { HasChildren: true })
+			formerParent.Children.Remove(entity);
+		if (formerParent is { Alive: true, Dying: false })
+			formerParent.NotifyHitboxDirty();
+		if (formerRoot != null && formerRoot != formerParent && formerRoot is { Alive: true, Dying: false })
+			formerRoot.NotifyHitboxDirty();
 		UnregisterEntity(entity);
 		using (var components = entity.ReadComponents()) {
 			foreach (var component in components)

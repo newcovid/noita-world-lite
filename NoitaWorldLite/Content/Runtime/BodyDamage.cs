@@ -115,6 +115,8 @@ public static class BodyDamage
 
 	private static NoitaEntity _shot;
 	private static string _tag;
+	private static string _excludedTag;
+	private static bool _collideWithEntities = true;
 	private static bool _fromPlayer;
 	private static readonly Func<Body, bool> StopsShot = Stops;
 
@@ -126,9 +128,11 @@ public static class BodyDamage
 	{
 		if (EntityOf(b) is not { Alive: true } e || e.Root == _shot.Root || e.Host != null)
 			return false;
+		bool canCollideEntities = _collideWithEntities && _tag is not { Length: 0 };
+		bool hasExcluded = !string.IsNullOrEmpty(_excludedTag);
 		if (OwnerBodies.Current is { } owner && owner.TryBody(b, out var rigid)) {
 			if (rigid.Hosted) return false;
-			if (rigid.Mortal && e is CastActor actor) {
+			if (canCollideEntities && rigid.Mortal && e is CastActor actor && !actor.Combat.Has(CastCombatProfile.Traits.Dead)) {
 				// A pending payload uses the authority's entity-hit birth before its terrain-hit birth.
 				bool worldOwnedProp = actor.ProjectilePartsReady && actor.Registration == rigid.Registration &&
 					rigid.PersistentId != Guid.Empty && actor.PersistentId == rigid.PersistentId &&
@@ -136,16 +140,17 @@ public static class BodyDamage
 					!_shot.Components.OfType<ProjectileBehaviour>().Any(static shot => shot.Enabled && shot.HasPendingContactPayload);
 				bool sameTeam = _fromPlayer && (actor.HasTag("projectile_player") || actor.HasTag("summon_player"));
 				bool hasHitbox = actor.First("HitboxComponent") != null || !actor.ProjectilePartsReady && actor.Collider.HasParts;
-				if (!worldOwnedProp && hasHitbox && _tag is not { Length: 0 } &&
-					(!actor.ProjectilePartsReady || actor.HasTag(_tag ?? "hittable")) &&
+				if (!worldOwnedProp && hasHitbox &&
+					(!actor.ProjectilePartsReady || actor.HasTag(_tag ?? "hittable") && (!hasExcluded || !actor.HasTag(_excludedTag))) &&
 					(!sameTeam || actor.First("ExplodeOnDamageComponent", includeDisabled: true) != null)) return false;
 			}
-			if (rigid.Mortal && e is OwnerBodies.Mirror)
+			if (canCollideEntities && rigid.Mortal && e is OwnerBodies.Mirror)
 				throw new PredictionTerrainUnavailableException((int)(rigid.X / 4), (int)(rigid.Y / 4));
 		}
 		// World props and hitboxless rigid bodies (such as TNT boxes and thrown potions) stop projectiles
 		// through the body sweep; only hostless mortals with an enabled HitboxComponent defer to FindEntityHit.
-		if (e.First<MortalBehaviour>() is { } m && m.HittableBy(_shot, _tag, _fromPlayer) &&
+		if (canCollideEntities && (!hasExcluded || !e.HasTag(_excludedTag)) &&
+			e.First<MortalBehaviour>() is { } m && m.HittableBy(_shot, _tag, _fromPlayer) &&
 			e.First("HitboxComponent") != null && !NaturalPropState.IsWorldOwned(e))
 			return false;
 		if (recordRead) OwnerBodies.Current?.ReadBody(b);
@@ -241,6 +246,18 @@ public static class BodyDamage
 		if (owner != null) { owner.Require(from, to); owner.CommitCuts(); }
 		_shot = shot;
 		_tag = collideWithTag;
+		if (shot?.FastProjectileComponent is ProjectileBehaviour pb) {
+			_collideWithEntities = pb.CollideWithEntitiesCached;
+			_excludedTag = pb.ExcludedTagCached;
+		}
+		else if (shot?.FastProjectileComponent is { } projComp) {
+			_collideWithEntities = projComp.B("collide_with_entities", true);
+			_excludedTag = projComp.S("dont_collide_with_tag");
+		}
+		else {
+			_collideWithEntities = true;
+			_excludedTag = null;
+		}
 		_fromPlayer = fromPlayer;
 		try {
 			bool hit = false;
@@ -251,7 +268,11 @@ public static class BodyDamage
 			owner?.ReadSweep(from, at, static m => Stops(m.Body, false));
 			return hit;
 		}
-		finally { _shot = null; }
+		finally {
+			_shot = null;
+			_excludedTag = null;
+			_collideWithEntities = true;
+		}
 	}
 
 	/// <summary>The fixture chose the body. Use its first occupied cell for the force when the same sweep reaches it.</summary>

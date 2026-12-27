@@ -482,7 +482,7 @@ public sealed class GameAreaEffectBehaviour() : NoitaComponent("GameAreaEffectCo
 			return;
 		EnsureCachedFields();
 		if (_collideTag.Length == 0) return;
-		ProjectileBehaviour pb = Entity.Root.First<ProjectileBehaviour>();
+		ProjectileBehaviour pb = Entity.First<ProjectileBehaviour>() ?? Entity.Root.First<ProjectileBehaviour>();
 		if (_files.Length == 0 && pb == null) return;
 		if (w is TWorld formal)
 			formal.EnsureLivingHostActorsRegistered();
@@ -498,10 +498,9 @@ public sealed class GameAreaEffectBehaviour() : NoitaComponent("GameAreaEffectCo
 			foreach (var actor in local.Actors) {
 				if (actor.ProjectilePartsReady && !actor.PendingCollisionStatus) continue;
 				bool spared = Area.SpareOwner(actor, Entity, friendly) && !healingShot;
-				bool hostCandidate = !spared && (_files.Length > 0 || projectileBatchReady && pb.CanHitSample(actor));
-				bool unknownParts = !actor.ProjectilePartsReady && actor.Collider.HasParts &&
-					(_files.Length > 0 || projectileBatchReady);
-				bool unsettled = actor.PendingCollisionStatus && hostCandidate;
+				bool hostCandidate = !spared && !actor.NativeNpc;
+				bool unknownParts = !actor.ProjectilePartsReady && actor.Collider.HasParts;
+				bool unsettled = actor.PendingCollisionStatus;
 				if (!hostCandidate && !unknownParts && !unsettled) continue;
 				OwnerSpellWorld.RequireActorAreaGeometry(actor, min, max, hostCandidate || unsettled);
 			}
@@ -521,7 +520,7 @@ public sealed class GameAreaEffectBehaviour() : NoitaComponent("GameAreaEffectCo
 			}
 		}
 		void CollectOverlap(NoitaEntity target) {
-			if (!target.HasHitbox || target == Entity || target.Dying || w.IsMarkedForRemoval(target)) return;
+			if (!target.HasHitbox || target == Entity || target == pb?.Entity || target.Dying || w.IsMarkedForRemoval(target)) return;
 			if (target is CastSampleNode && target.Root is CastActor { ProjectilePartsReady: false }) return;
 			Vector2 position = new(target.X, target.Y);
 			foreach (var box in target.Components) {

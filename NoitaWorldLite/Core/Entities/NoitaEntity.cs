@@ -786,17 +786,22 @@ public class NoitaEntity
 	{
 		World?.CheckRegistry(child.World);
 		NoitaEntity oldParent = child.Parent;
+		NoitaEntity oldRoot = oldParent?.Root;
 		if (oldParent is { HasChildren: true }) {
 			oldParent.Children.Remove(child);
-			if (oldParent != this && oldParent.HitboxCount > 0)
+			if (oldParent != this) {
 				oldParent.NotifyHitboxDirty();
+				if (oldRoot != null && oldRoot != oldParent)
+					oldRoot.NotifyHitboxDirty();
+			}
 		}
 		child.Parent = this;
 		Children.Add(child);
-		if (child.HitboxCount > 0)
-			child.NotifyHitboxDirty();
-		if (HitboxCount > 0)
-			NotifyHitboxDirty();
+		child.NotifyHitboxDirty();
+		NotifyHitboxDirty();
+		NoitaEntity newRoot = Root;
+		if (newRoot != this)
+			newRoot.NotifyHitboxDirty();
 	}
 
 	public override string ToString() => $"Entity#{Id}({(Name.Length > 0 ? Name : FilePath)})";

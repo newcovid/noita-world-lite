@@ -40,7 +40,19 @@ internal readonly record struct CastActorCollider(ulong Parts, bool HasParts, st
 	{
 		Mix(ref hash,node.Id); Mix(ref hash,node.PersistentId.GetHashCode());
 		Mix(ref hash,node.FilePath?.GetHashCode(StringComparison.Ordinal)??0);
-		foreach (string tag in node.Tags) Mix(ref hash,tag.GetHashCode(StringComparison.Ordinal));
+		ulong nodeTagXor = 0, nodeTagSum = 0;
+		int nodeTagCount = 0;
+		foreach (string tag in node.Tags) {
+			ulong th = NoitaHashing.Fnv1a64Step(NoitaHashing.Fnv64OffsetBasis, (uint)tag.GetHashCode(StringComparison.Ordinal));
+			nodeTagXor ^= th;
+			nodeTagSum = unchecked(nodeTagSum + th);
+			nodeTagCount++;
+		}
+		Mix(ref hash, nodeTagCount);
+		Mix(ref hash, (int)nodeTagXor);
+		Mix(ref hash, (int)(nodeTagXor >> 32));
+		Mix(ref hash, (int)nodeTagSum);
+		Mix(ref hash, (int)(nodeTagSum >> 32));
 		Mix(ref hash,box.Id); Mix(ref hash,box.PersistentId.GetHashCode());
 		var born=HitboxRegistration.Read(box);
 		Mix(ref hash,(int)born.Frame); Mix(ref hash,(int)(born.Frame>>32)); Mix(ref hash,born.Ordinal);

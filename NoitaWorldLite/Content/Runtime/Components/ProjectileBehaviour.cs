@@ -130,6 +130,8 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 	}
 	internal float DamageCached => Hot().Damage;
 	internal bool OnDeathExplodeCached => Hot().OnDeathExplode;
+	internal bool CollideWithEntitiesCached => Hot().CollideWithEntities;
+	internal string ExcludedTagCached => Hot().ExcludedTag;
 
 	private const ushort DirtyInitialSpeed = 1, DirtyShooterFrames = 2, DirtyLastFrameDamaged = 4, DirtyBouncesLeft = 8,
 		DirtyOnDeathExplode = 16, DirtyWhoShot = 32, DirtyShooterHerdId = 64, DirtyEntityThatShot = 128,
@@ -905,8 +907,15 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 			else if (BodyDamage.HasShotForce(v, F("physics_impulse_coeff", 300), ShotMass))
 				forcePoint = BodyDamage.ProjectileForcePoint(struckBody, from, bodySweepEnd, hit, bodySweepClipped);
 			// An impact on a body can also hit its active damage model when collision, tag, and native herd rules allow it.
-			if (CanHitStruckBodyOwner(struckBody, in hot, out NoitaEntity bodyOwner))
-				OnHitEntity(bodyOwner, v, push: false, hitPoint: NoitaScale.FromWorld(hit));
+			if (CanHitStruckBodyOwner(struckBody, in hot, out NoitaEntity bodyOwner)) {
+				Vector2 impactNoita = NoitaScale.FromWorld(hit);
+				if (World is OwnerSpellWorld)
+					OnHitEntity(bodyOwner, v, push: false, payloadOrigin: impactNoita, hitPoint: impactNoita);
+				else {
+					try { OnHitEntity(bodyOwner, v, push: false, payloadOrigin: impactNoita, hitPoint: impactNoita); }
+					catch (Exception ex) { ComponentErrors.Report(this, ex); }
+				}
+			}
 			BodyDamage.PushProjectile(struckBody, forcePoint, v, F("physics_impulse_coeff", 300), ShotMass);
 		}
 
@@ -1684,8 +1693,10 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		float hitboxScale = hitbox?.F("damage_multiplier", 1) ?? 1;
 		HitCount++;
 		// The native pass visits both pending contact and timer shots before damage. The timer stays armed on a piercing hit.
-		if (HasPendingContactPayload)
+		if (HasPendingContactPayload) {
+			if (!B("penetrate_entities")) _triggered = true;
 			SpawnPayload(payloadOrigin ?? new Vector2(Entity.X, Entity.Y), v == Vector2.Zero ? _lastVel : v);
+		}
 		int key = target is NpcProxy np ? np.Npc.whoAmI + 1000 : target is PlayerProxy pp ? pp.Player.whoAmI : target.Id;
 		if (_hitFrames != null) {
 			_hitFrames[key] = World.Frame;
@@ -1788,13 +1799,20 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		NoitaEntity candidate = BodyDamage.OwnerOf(struckBody);
 		if (candidate == null || !candidate.Alive || candidate == Entity || candidate.Root == Entity.Root)
 			return false;
+		if (candidate is OwnerBodies.Mirror mirror) {
+			if (mirror.Mortal || OwnerBodies.Current?.TryBody(struckBody, out var m) == true && m.Mortal)
+				throw new Multiplayer.PredictionTerrainUnavailableException((int)(mirror.X / 4), (int)(mirror.Y / 4));
+			return false;
+		}
 		if (candidate is CastActor actor) {
 			bool bodyIsMortal = actor.Combat?.Has(CastCombatProfile.Traits.NativeMortal) == true ||
 				actor.First("DamageModelComponent") != null ||
 				OwnerBodies.Current?.TryBody(struckBody, out var rigid) == true && rigid.Mortal;
 			if (!bodyIsMortal || actor.Combat?.Has(CastCombatProfile.Traits.Dead) == true)
 				return false;
-			if (!actor.ProjectilePartsReady || actor.PendingCollisionStatus) {
+			if (actor.PendingCollisionStatus)
+				throw OwnerSpellWorld.MissingCollider(actor);
+			if (!actor.ProjectilePartsReady) {
 				if (CanHitNativeBox(actor, in hot))
 					throw OwnerSpellWorld.MissingCollider(actor);
 				return false;
@@ -1826,6 +1844,8 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		if (_dying || !Entity.Alive || target == null || !target.Alive || target.Dying || target == Entity ||
 			hitbox?.F("damage_multiplier", 1) < .0001f)
 			return false;
+		if (target is CastSampleNode && target.Root is CastActor { PendingCollisionStatus: true } unsettled)
+			throw OwnerSpellWorld.MissingCollider(unsettled);
 		ref readonly var hot = ref Hot();
 		bool allowed = target switch {
 			PlayerProxy player => CanHitPlayer(player.Player),
@@ -1835,8 +1855,6 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		if (!allowed) return false;
 		if (target is CastSampleNode && target.Root is CastActor { ProjectilePartsReady: false } unhydrated)
 			throw OwnerSpellWorld.MissingCollider(unhydrated);
-		if (target is CastSampleNode && target.Root is CastActor { PendingCollisionStatus: true } unsettled)
-			throw OwnerSpellWorld.MissingCollider(unsettled);
 		// The native pass feeds area overlaps into, which enforces dont_collide_with_tag.
 		if (hot.ExcludedTag.Length > 0 && target.HasTag(hot.ExcludedTag))
 			return false;

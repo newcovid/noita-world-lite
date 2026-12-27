@@ -229,13 +229,14 @@ public static partial class NoitaApi
 			NoitaEntity e = W().GetForQuery(Id(a, 0));
 			if (e?.Parent != null) {
 				NoitaEntity oldParent = e.Parent;
+				NoitaEntity oldRoot = oldParent.Root;
 				if (oldParent.HasChildren)
 					oldParent.Children.Remove(e);
 				e.Parent = null;
-				if (oldParent.HitboxCount > 0)
-					oldParent.NotifyHitboxDirty();
-				if (e.HitboxCount > 0)
-					e.NotifyHitboxDirty();
+				oldParent.NotifyHitboxDirty();
+				if (oldRoot != oldParent)
+					oldRoot.NotifyHitboxDirty();
+				e.NotifyHitboxDirty();
 			}
 			return DynValue.Nil;
 		});
