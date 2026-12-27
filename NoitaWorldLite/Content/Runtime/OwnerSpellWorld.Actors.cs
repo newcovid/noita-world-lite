@@ -377,6 +377,23 @@ internal sealed partial class OwnerSpellWorld
 		parts.Offset((int)MathF.Round((actor.X-actor.ProvisionalCentre.X)*NoitaScale.Px),(int)MathF.Round((actor.Y-actor.ProvisionalCentre.Y)*NoitaScale.Px));
 		if (Crosses(parts,from,to)) throw MissingCollider(actor);
 	}
+	internal static void RequireActorAreaGeometry(CastActor actor, Vector2 minNoita, Vector2 maxNoita, bool hostCandidate)
+	{
+		if (actor.ProjectilePartsReady && !actor.PendingCollisionStatus) return;
+		Vector2 minWorld = minNoita * NoitaScale.Px, maxWorld = maxNoita * NoitaScale.Px;
+		static bool Overlaps(Rectangle box, Vector2 min, Vector2 max) => !box.IsEmpty &&
+			box.Left <= max.X && box.Top <= max.Y && box.Right >= min.X && box.Bottom >= min.Y;
+		if (hostCandidate && !actor.NativeNpc) {
+			var body = actor.Bounds;
+			body.Inflate(1, 1);
+			if (Overlaps(body, minWorld, maxWorld)) throw MissingCollider(actor);
+		}
+		if (actor.ProjectilePartsReady || !actor.Collider.HasParts) return;
+		var parts = actor.ProvisionalParts;
+		parts.Offset((int)MathF.Round((actor.X - actor.ProvisionalCentre.X) * NoitaScale.Px),
+			(int)MathF.Round((actor.Y - actor.ProvisionalCentre.Y) * NoitaScale.Px));
+		if (Overlaps(parts, minWorld, maxWorld)) throw MissingCollider(actor);
+	}
 	internal static InvalidOperationException MissingCollider(CastActor actor) => new($"actor {actor.Id} is awaiting its collider layout");
 
 	internal sealed class UnavailableActorRead(string reason) : InvalidOperationException(reason)

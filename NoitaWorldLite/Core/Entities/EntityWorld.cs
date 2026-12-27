@@ -329,9 +329,9 @@ public partial class EntityWorld
 				HitboxVersion++;
 				NotifyHitboxDirtied(entity);
 			}
-			if (component.TypeName == "GameEffectComponent" && entity.Parent is { HitboxCount: > 0 } parent && parent.World is { } pw) {
-				pw.HitboxVersion++;
-				pw.NotifyHitboxDirtied(parent);
+			if (component.TypeName == "GameEffectComponent" && entity.Root is { HitboxCount: > 0 } root && root != entity && root.World is { } rw) {
+				rw.HitboxVersion++;
+				rw.NotifyHitboxDirtied(root);
 			}
 		}
 		_components[component.Id] = component;
@@ -372,9 +372,9 @@ public partial class EntityWorld
 				HitboxVersion++;
 				NotifyHitboxDirtied(owner);
 			}
-			if (component.TypeName == "GameEffectComponent" && component.Entity?.Parent is { HitboxCount: > 0 } parent && parent.World is { } pw) {
-				pw.HitboxVersion++;
-				pw.NotifyHitboxDirtied(parent);
+			if (component.TypeName == "GameEffectComponent" && component.Entity?.Root is { HitboxCount: > 0 } root && root != component.Entity && root.World is { } rw) {
+				rw.HitboxVersion++;
+				rw.NotifyHitboxDirtied(root);
 			}
 		}
 		if (component is AudioLoopComponent audio)

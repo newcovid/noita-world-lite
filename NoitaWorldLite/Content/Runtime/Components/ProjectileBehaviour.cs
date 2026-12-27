@@ -591,8 +591,9 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 
 	private bool HasAnyEntityHitThreadSafe(SpellWorld spellWorld, Vector2 from, Vector2 to, in HotConfig hot)
 	{
-		var ray = new TileRay.HitboxRay(NoitaScale.FromWorld(from), NoitaScale.FromWorld(to));
 		string tag = hot.CollideWithTag, excluded = hot.ExcludedTag;
+		if (tag.Length == 0) return false;
+		var ray = new TileRay.HitboxRay(NoitaScale.FromWorld(from), NoitaScale.FromWorld(to));
 		bool hasExcluded = excluded.Length > 0;
 		bool firstRegistered = tag == "hittable";
 		bool playerHerdFastPath = !hot.FriendlyFire && firstRegistered &&
@@ -672,7 +673,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 				if (box.Contains(fromPt) || TileRay.SegmentBox(from, to, box) >= 0)
 					return true;
 			}
-			if (!hot.NeverHitPlayer && !(playerHerdFastPath && BerserkCopies == 0)) {
+			if (!hot.NeverHitPlayer && !(playerHerdFastPath && BerserkCopies == 0 && tw.AllActivePlayersPurePlayerHerd)) {
 				var players = tw.ActiveHostPlayers;
 				for (int i = 0; i < players.Count; i++) {
 					Player p = players[i];
@@ -903,11 +904,9 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 				forcePoint = NoitaScale.ToWorld(cell.X, cell.Y);
 			else if (BodyDamage.HasShotForce(v, F("physics_impulse_coeff", 300), ShotMass))
 				forcePoint = BodyDamage.ProjectileForcePoint(struckBody, from, bodySweepEnd, hit, bodySweepClipped);
-			// An impact on a body can also hit its active damage model when native herd/friendly-fire rules allow it.
-			if (BodyDamage.OwnerOf(struckBody)?.First<MortalBehaviour>() is { Armed: true, Dead: false, Entity: var owner } &&
-				owner != Entity && owner.Root != Entity.Root && CanHitNativeBox(owner) &&
-				(!B("penetrate_entities") || (_penetrated ??= new()).Add(owner.Id)))
-				OnHitEntity(owner, v, push: false, hitPoint: NoitaScale.FromWorld(hit));
+			// An impact on a body can also hit its active damage model when collision, tag, and native herd rules allow it.
+			if (CanHitStruckBodyOwner(struckBody, in hot, out NoitaEntity bodyOwner))
+				OnHitEntity(bodyOwner, v, push: false, hitPoint: NoitaScale.FromWorld(hit));
 			BodyDamage.PushProjectile(struckBody, forcePoint, v, F("physics_impulse_coeff", 300), ShotMass);
 		}
 
@@ -1251,7 +1250,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 
 	internal static bool NativeActor(NoitaEntity entity) => entity is PlayerProxy or CastActor { PlayerActor: true } or CastActor { NativeNpc: true } || entity is NpcProxy { Npc.ModNPC:
 		global::NoitaWorld.Content.Creatures.NoitaCreature or global::NoitaWorld.Content.Creatures.PhysicsCreature };
-	private static bool HasAnyGameEffect(NoitaEntity entity)
+	internal static bool HasAnyGameEffect(NoitaEntity entity)
 	{
 		if (!entity.Alive || entity.Dying) return false;
 		var comps = entity.Components;
@@ -1321,9 +1320,22 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 	{
 		// Movement and the spent dodge charge belong to the formal player.
 		if (World.IsPrivateCast || !Perks.LitePerkPlayer.CanIntercept(this) || !Core.Multiplayer.Authority.Write()) return;
-		foreach (Player player in Main.ActivePlayers)
-			if (player.GetModPlayer<LitePerkTactics>() is { DodgeReady: true } tactics && CanHitPlayer(player))
-				tactics.TryDodge(to);
+		ref readonly var hot = ref Hot();
+		if (!hot.CollideWithEntities) return;
+		string tag = hot.CollideWithTag, excluded = hot.ExcludedTag;
+		if (tag.Length == 0) return;
+		bool hasExcluded = excluded.Length > 0;
+		var tw = World as TWorld;
+		foreach (Player player in Main.ActivePlayers) {
+			if (player.GetModPlayer<LitePerkTactics>() is not { DodgeReady: true } tactics || !CanHitPlayer(player))
+				continue;
+			if (tw != null) {
+				var proxy = tw.PlayerEntity(player);
+				if (!proxy.HasTag(tag) || hasExcluded && proxy.HasTag(excluded))
+					continue;
+			}
+			tactics.TryDodge(to);
+		}
 	}
 
 	// The native pass gates the whole overlap batch by mLastFrameDamaged. Only penetrate_entities keeps a lifetime set
@@ -1444,11 +1456,11 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 	{
 		Contact best = default;
 		ref readonly var hot = ref Hot();
-		bool penetrating = hot.PenetrateEntities, firstRegistered = hot.CollideWithTag == "hittable";
-		if (penetrating && !firstRegistered) (_passThrough ??= new()).Clear();
-		if (unchecked((int)World.Frame - hot.LastFrameDamaged) < hot.DamageEveryFrames) return best;
-		var ray = new TileRay.HitboxRay(NoitaScale.FromWorld(from), NoitaScale.FromWorld(to));
 		string tag = hot.CollideWithTag, excluded = hot.ExcludedTag;
+		bool penetrating = hot.PenetrateEntities, firstRegistered = tag == "hittable";
+		if (penetrating && !firstRegistered) (_passThrough ??= new()).Clear();
+		if (tag.Length == 0 || unchecked((int)World.Frame - hot.LastFrameDamaged) < hot.DamageEveryFrames) return best;
+		var ray = new TileRay.HitboxRay(NoitaScale.FromWorld(from), NoitaScale.FromWorld(to));
 		bool hasExcluded = excluded.Length > 0;
 		var spellWorld = World as SpellWorld;
 		bool playerHerdFastPath = spellWorld != null && !hot.FriendlyFire && firstRegistered &&
@@ -1546,12 +1558,14 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 		float segMinY = Math.Min(from.Y, to.Y), segMaxY = Math.Max(from.Y, to.Y);
 		if (local != null) {
 			foreach (var actor in local.Actors) {
-				bool candidate=!actor.NativeNpc && CanHitSample(actor);
+				bool tagMatches = !actor.ProjectilePartsReady ||
+					actor.HasTag(tag) && (!hasExcluded || !actor.HasTag(excluded));
+				bool candidate = !actor.NativeNpc && tagMatches && CanHitSample(actor);
 				// Independent Noita hitboxes on a transformed actor may still be hittable even when its host rejects this shot.
-				bool unknownParts=!actor.ProjectilePartsReady && actor.Collider.HasParts;
-				bool unsettled=actor.PendingCollisionStatus;
+				bool unknownParts = !actor.ProjectilePartsReady && actor.Collider.HasParts;
+				bool unsettled = actor.PendingCollisionStatus;
 				if (!candidate && !unknownParts && !unsettled) continue;
-				OwnerSpellWorld.RequireActorGeometry(actor,from,to,candidate || unsettled);
+				OwnerSpellWorld.RequireActorGeometry(actor, from, to, candidate || unsettled);
 				if (!candidate) continue;
 				var box = actor.Bounds;
 				if (!actor.PlayerActor) box.Inflate(inflate, inflate);
@@ -1559,8 +1573,8 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 				if (entry >= 0) ConsiderContact(new(actor, entry, Vector2.Lerp(from, to, entry)), firstRegistered, penetrating, ref best);
 			}
 		}
-		else {
-			var npcs = ((TWorld)World).OrdinaryHostNpcs;
+		else if (World is TWorld hostWorld) {
+			var npcs = hostWorld.OrdinaryHostNpcs;
 			for (int i = 0; i < npcs.Count; i++) {
 				NPC npc = npcs[i];
 				if (!npc.active) continue;
@@ -1571,11 +1585,12 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 				box.Inflate(inflate, inflate);
 				float t = box.Contains(fromPt) ? 0 : TileRay.SegmentBox(from, to, box);
 				if (t < 0 || !CanHitNpc(npc)) continue;
-				ConsiderContact(new(((TWorld)World).NpcEntity(npc), t, Vector2.Lerp(from, to, t)), firstRegistered, penetrating, ref best);
+				var target = hostWorld.NpcEntity(npc);
+				if (!target.HasTag(tag) || hasExcluded && target.HasTag(excluded)) continue;
+				ConsiderContact(new(target, t, Vector2.Lerp(from, to, t)), firstRegistered, penetrating, ref best);
 			}
 		}
-		if (local == null && !hot.NeverHitPlayer && !(playerHerdFastPath && BerserkCopies == 0)) {
-			var tw = (TWorld)World;
+		if (local == null && World is TWorld tw && !hot.NeverHitPlayer && !(playerHerdFastPath && BerserkCopies == 0 && tw.AllActivePlayersPurePlayerHerd)) {
 			var players = tw.ActiveHostPlayers;
 			for (int i = 0; i < players.Count; i++) {
 				Player p = players[i];
@@ -1586,6 +1601,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 				float t = pbox.Contains(fromPt) ? 0 : TileRay.SegmentBox(from, to, pbox);
 				if (t < 0 || !CanHitPlayer(p)) continue;
 				var target = tw.PlayerEntity(p);
+				if (!target.HasTag(tag) || hasExcluded && target.HasTag(excluded)) continue;
 				ConsiderContact(new(target, t, Vector2.Lerp(from, to, t)), firstRegistered, penetrating, ref best);
 			}
 		}
@@ -1763,26 +1779,77 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 			knockback: Math.Min(12, F("knockback_force") * 2), scaled: true, damageType: type, projectile: this, blow: delivery, cause: message);
 	}
 
+	private bool CanHitStruckBodyOwner(Body struckBody, in HotConfig hot, out NoitaEntity owner)
+	{
+		owner = null;
+		if (!hot.CollideWithEntities || hot.CollideWithTag.Length == 0 ||
+			unchecked((int)World.Frame - hot.LastFrameDamaged) < hot.DamageEveryFrames)
+			return false;
+		NoitaEntity candidate = BodyDamage.OwnerOf(struckBody);
+		if (candidate == null || !candidate.Alive || candidate == Entity || candidate.Root == Entity.Root)
+			return false;
+		if (candidate is CastActor actor) {
+			bool bodyIsMortal = actor.Combat?.Has(CastCombatProfile.Traits.NativeMortal) == true ||
+				actor.First("DamageModelComponent") != null ||
+				OwnerBodies.Current?.TryBody(struckBody, out var rigid) == true && rigid.Mortal;
+			if (!bodyIsMortal || actor.Combat?.Has(CastCombatProfile.Traits.Dead) == true)
+				return false;
+			if (!actor.ProjectilePartsReady || actor.PendingCollisionStatus) {
+				if (CanHitNativeBox(actor, in hot))
+					throw OwnerSpellWorld.MissingCollider(actor);
+				return false;
+			}
+			if (actor.First("DamageModelComponent") == null)
+				return false;
+		}
+		else if (candidate.First<MortalBehaviour>() is not { Armed: true, Dead: false })
+			return false;
+		string tag = hot.CollideWithTag, excluded = hot.ExcludedTag;
+		// Hitboxless mortal props such as lantern_small.xml omit "hittable" in data.wak and take body-cell hits from
+		// default "hittable" projectiles, while explicit non-default tags and hitbox entities require a tag match.
+		bool hasHitbox = candidate.First("HitboxComponent") != null;
+		if (tag == "hittable" ? hasHitbox && !candidate.HasTag("hittable") : !candidate.HasTag(tag))
+			return false;
+		if (excluded.Length > 0 && candidate.HasTag(excluded))
+			return false;
+		if (!CanHitNativeBox(candidate, in hot))
+			return false;
+		if (hot.PenetrateEntities && !(_penetrated ??= new()).Add(candidate.Id))
+			return false;
+		owner = candidate;
+		return true;
+	}
+
 	/// <summary>Dispatches the area contact and reports a hit that retires the projectile.</summary>
 	internal bool AreaHit(NoitaEntity target, NoitaComponent hitbox = null)
 	{
-		if (_dying || !Entity.Alive || !target.Alive || target.Dying || hitbox?.F("damage_multiplier", 1) < .0001f) return false;
+		if (_dying || !Entity.Alive || target == null || !target.Alive || target.Dying || target == Entity ||
+			hitbox?.F("damage_multiplier", 1) < .0001f)
+			return false;
+		ref readonly var hot = ref Hot();
 		bool allowed = target switch {
 			PlayerProxy player => CanHitPlayer(player.Player),
 			CastActor sample => CanHitSample(sample),
-			_ => CanHitNativeBox(target),
+			_ => CanHitNativeBox(target, in hot),
 		};
 		if (!allowed) return false;
+		if (target is CastSampleNode && target.Root is CastActor { ProjectilePartsReady: false } unhydrated)
+			throw OwnerSpellWorld.MissingCollider(unhydrated);
+		if (target is CastSampleNode && target.Root is CastActor { PendingCollisionStatus: true } unsettled)
+			throw OwnerSpellWorld.MissingCollider(unsettled);
+		// The native pass feeds area overlaps into, which enforces dont_collide_with_tag.
+		if (hot.ExcludedTag.Length > 0 && target.HasTag(hot.ExcludedTag))
+			return false;
 		int key = target is NpcProxy np ? np.Npc.whoAmI + 1000 : target is PlayerProxy pp ? pp.Player.whoAmI : target.Id;
-		int every = I("damage_every_x_frames", -1);
+		int every = hot.DamageEveryFrames;
 		if (_hitFrames != null) {
 			if (_hitFrames.TryGetValue(key, out long last) && (every <= 0 || World.Frame - last < every)) return false;
 		}
 		else if (_firstHitKey == key && (every <= 0 || World.Frame - _firstHitFrame < every)) {
 			return false;
 		}
-		if (!OnHitEntity(target, Vector2.Zero, push: false, hitbox: hitbox) || B("penetrate_entities") || !B("on_collision_die", true)) return false;
-		Die(B("on_death_explode"));
+		if (!OnHitEntity(target, Vector2.Zero, push: false, hitbox: hitbox) || hot.PenetrateEntities || !hot.OnCollisionDie) return false;
+		Die(hot.OnDeathExplode);
 		return true;
 	}
 

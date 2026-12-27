@@ -225,7 +225,7 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 	{
 		if (!Armed || _dead || Entity == null || !Entity.Alive || Entity == projectile || Entity.Root == projectile.Root)
 			return false;
-		if (!Entity.HasTag(string.IsNullOrEmpty(collideWithTag) ? "hittable" : collideWithTag))
+		if (collideWithTag is { Length: 0 } || !Entity.HasTag(collideWithTag ?? "hittable"))
 			return false;
 		bool prop = Entity.First("ExplodeOnDamageComponent", includeDisabled: true) != null;
 		return prop || !shooterIsPlayer || !(Entity.HasTag("projectile_player") || Entity.HasTag("summon_player"));

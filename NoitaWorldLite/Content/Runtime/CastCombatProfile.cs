@@ -201,9 +201,10 @@ internal sealed class CastCombatProfile
 			defense = n.defense; taken = n.takenDamageMultiplier;
 			effectiveness = n.GetIncomingStrikeModifiers(DamageClass.Magic, 1).DefenseEffectiveness.Value;
 		}
-		else if (actor.First<MortalBehaviour>() != null)
+		else if (actor.First<MortalBehaviour>() is { } mortal)
 		{
 			flags |= Traits.NativeMortal;
+			if (mortal.Dead) flags |= Traits.Dead;
 			if (NaturalPropState.IsWorldOwned(actor)) flags |= Traits.WorldOwnedProp;
 		}
 		var data = new Data(flags, team, Damage.OwnerOf(actor)?.whoAmI ?? -1, Progression.Tier(), ward, effects, statusMask, defense, effectiveness, endurance, taken,

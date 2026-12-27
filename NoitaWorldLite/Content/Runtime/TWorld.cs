@@ -229,12 +229,50 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 	private long _ordinaryHostNpcsFrame = long.MinValue;
 	private readonly List<Player> _activeHostPlayers = new();
 	private long _activeHostPlayersFrame = long.MinValue;
+	private long _purePlayersFrame = long.MinValue;
+	private uint _purePlayersHitboxVersion = uint.MaxValue;
+	private bool _allPlayersPurePlayerHerd;
 
 	internal void InvalidateHostActorRegistration()
 	{
 		_livingHostActorsFrame = long.MinValue;
 		_ordinaryHostNpcsFrame = long.MinValue;
 		_activeHostPlayersFrame = long.MinValue;
+		_purePlayersFrame = long.MinValue;
+	}
+
+	internal bool AllActivePlayersPurePlayerHerd
+	{
+		get {
+			long frame = Frame;
+			uint hv = HitboxVersion;
+			if (frame > 0 && _purePlayersFrame == frame && _purePlayersHitboxVersion == hv && LastCharmFrame != frame)
+				return _allPlayersPurePlayerHerd;
+			bool pure = ComputeAllActivePlayersPurePlayerHerd();
+			if (frame > 0 && LastCharmFrame != frame) {
+				_purePlayersFrame = frame;
+				_purePlayersHitboxVersion = hv;
+				_allPlayersPurePlayerHerd = pure;
+			}
+			return pure;
+		}
+	}
+
+	private bool ComputeAllActivePlayersPurePlayerHerd()
+	{
+		if (LastCharmFrame == Frame) return false;
+		int playerHerd = PlayerHerdId;
+		if (playerHerd < 0) return false;
+		var relations = HerdRelations;
+		if (relations == null) return false;
+		var players = ActiveHostPlayers;
+		for (int i = 0; i < players.Count; i++) {
+			if (PlayerEntityIfAny(players[i]) is not { } pp) continue;
+			if (ProjectileBehaviour.HasAnyGameEffect(pp)) return false;
+			string raw = pp.FastGenomeDataComponent?.S("herd_id", "-1") ?? "-1";
+			if (relations.IdOf(relations.Resolve(raw)) != playerHerd) return false;
+		}
+		return true;
 	}
 
 	internal List<NPC> OrdinaryHostNpcs

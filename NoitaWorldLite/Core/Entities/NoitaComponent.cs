@@ -95,9 +95,9 @@ public class NoitaComponent
 				w.HitboxVersion++;
 				w.NotifyHitboxDirtied(Entity);
 			}
-			if (TypeName == "GameEffectComponent" && Entity.Parent is { HitboxCount: > 0 } parent && parent.World is { } pw) {
-				pw.HitboxVersion++;
-				pw.NotifyHitboxDirtied(parent);
+			if (TypeName == "GameEffectComponent" && Entity.Root is { HitboxCount: > 0 } root && root != Entity && root.World is { } rw) {
+				rw.HitboxVersion++;
+				rw.NotifyHitboxDirtied(root);
 			}
 		}
 	}

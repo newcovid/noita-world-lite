@@ -228,9 +228,14 @@ public static partial class NoitaApi
 		lua.Register("EntityRemoveFromParent", (ctx, a) => {
 			NoitaEntity e = W().GetForQuery(Id(a, 0));
 			if (e?.Parent != null) {
-				if (e.Parent.HasChildren)
-					e.Parent.Children.Remove(e);
+				NoitaEntity oldParent = e.Parent;
+				if (oldParent.HasChildren)
+					oldParent.Children.Remove(e);
 				e.Parent = null;
+				if (oldParent.HitboxCount > 0)
+					oldParent.NotifyHitboxDirty();
+				if (e.HitboxCount > 0)
+					e.NotifyHitboxDirty();
 			}
 			return DynValue.Nil;
 		});

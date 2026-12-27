@@ -1328,6 +1328,7 @@ public abstract partial class SpellWorld : EntityWorld
 				if (this is TWorld tw) {
 					_ = tw.OrdinaryHostNpcs;
 					_ = tw.ActiveHostPlayers;
+					_ = tw.AllActivePlayersPurePlayerHerd;
 				}
 				Content.World.NoitaBiomeModifiers.AtNoita(0, 0);
 				long tParallel0 = Profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;

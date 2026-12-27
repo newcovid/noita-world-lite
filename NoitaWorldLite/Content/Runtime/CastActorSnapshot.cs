@@ -45,6 +45,8 @@ internal static class CastActorSnapshot
 	private sealed class Probe
 	{
 		internal long Frame = -1;
+		internal uint TagVersion;
+		internal uint HitboxVersion;
 		internal Signature Value;
 		internal Rectangle PartBounds;
 	}
@@ -104,11 +106,26 @@ internal static class CastActorSnapshot
 	internal static Signature Measure(NoitaEntity root)
 	{
 		var cached = Probes.GetOrCreateValue(root);
-		long frame = root.World?.Frame ?? -1;
-		if (cached.Frame == frame && frame >= 0) return cached.Value;
+		var world = root.World;
+		long frame = world?.Frame ?? -1;
+		uint tagVer = world?.TagVersion ?? 0, hbVer = world?.HitboxVersion ?? 0;
+		if (cached.Frame == frame && frame >= 0 && cached.TagVersion == tagVer && cached.HitboxVersion == hbVer) return cached.Value;
 		ulong layout = NoitaHashing.Fnv64OffsetBasis, geometry = layout, scripts = layout, parts = layout;
 		Rectangle bounds=default;
 		void Mix(ref ulong h, int v) => h = NoitaHashing.Fnv1a64Step(h, (uint)v);
+		ulong rootTagXor = 0, rootTagSum = 0;
+		int rootTagCount = 0;
+		foreach (var tag in root.Tags) {
+			ulong th = NoitaHashing.Fnv1a64Step(NoitaHashing.Fnv64OffsetBasis, (uint)tag.GetHashCode(StringComparison.Ordinal));
+			rootTagXor ^= th;
+			rootTagSum = unchecked(rootTagSum + th);
+			rootTagCount++;
+		}
+		Mix(ref parts, rootTagCount);
+		Mix(ref parts, (int)rootTagXor);
+		Mix(ref parts, (int)(rootTagXor >> 32));
+		Mix(ref parts, (int)rootTagSum);
+		Mix(ref parts, (int)(rootTagSum >> 32));
 		void Fields(ref ulong h, Dictionary<string, object> fields, bool fast, string type = null) {
 			foreach (var pair in fields) {
 				if (!TransfersActorField(type, pair.Key, pair.Value) || fast && FastField(pair.Key)) continue;
@@ -171,6 +188,8 @@ internal static class CastActorSnapshot
 		}
 		Visit(root,0);
 		cached.Frame = frame;
+		cached.TagVersion = tagVer;
+		cached.HitboxVersion = hbVer;
 		var herd=CastActorCollider.HerdOf(root);
 		cached.PartBounds=bounds;
 		return cached.Value = new(layout,geometry,scripts,new(parts,!bounds.IsEmpty,herd.Herd,herd.Base));

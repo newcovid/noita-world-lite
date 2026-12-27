@@ -481,14 +481,31 @@ public sealed class GameAreaEffectBehaviour() : NoitaComponent("GameAreaEffectCo
 		if (World is not SpellWorld w)
 			return;
 		EnsureCachedFields();
+		if (_collideTag.Length == 0) return;
 		ProjectileBehaviour pb = Entity.Root.First<ProjectileBehaviour>();
 		if (_files.Length == 0 && pb == null) return;
+		if (w is TWorld formal)
+			formal.EnsureLivingHostActorsRegistered();
 		bool friendly = pb?.B("friendly_fire") ?? false;
+		bool healingShot = pb?.OF("damage_by_type", "healing") < 0;
+		bool projectileBatchReady = pb?.HitBatchReady == true;
 		int every = _every;
 		int now = (int)w.Frame;
 		Vector2 centre = new(Entity.X, Entity.Y);
 		Vector2 extent = new(_radius);
 		Vector2 min = centre - extent, max = centre + extent;
+		if (w is OwnerSpellWorld local) {
+			foreach (var actor in local.Actors) {
+				if (actor.ProjectilePartsReady && !actor.PendingCollisionStatus) continue;
+				bool spared = Area.SpareOwner(actor, Entity, friendly) && !healingShot;
+				bool hostCandidate = !spared && (_files.Length > 0 || projectileBatchReady && pb.CanHitSample(actor));
+				bool unknownParts = !actor.ProjectilePartsReady && actor.Collider.HasParts &&
+					(_files.Length > 0 || projectileBatchReady);
+				bool unsettled = actor.PendingCollisionStatus && hostCandidate;
+				if (!hostCandidate && !unknownParts && !unsettled) continue;
+				OwnerSpellWorld.RequireActorAreaGeometry(actor, min, max, hostCandidate || unsettled);
+			}
+		}
 		_contacts.Clear();
 		// The native pass snapshots the tagged hitboxes overlapping the closed area rectangle.
 		if (_collideTag == "player_unit") {
@@ -499,11 +516,13 @@ public sealed class GameAreaEffectBehaviour() : NoitaComponent("GameAreaEffectCo
 			bool isTWorld = w is TWorld;
 			foreach (NoitaEntity target in w.RawWithTag(_collideTag)) {
 				if (isTWorld && target is PlayerProxy p && (!p.Player.active || p.Player.dead || p.Player.ghost)) continue;
+				if (isTWorld && target is NpcProxy n && (!n.Npc.active || n.Npc.life <= 0)) continue;
 				CollectOverlap(target);
 			}
 		}
 		void CollectOverlap(NoitaEntity target) {
 			if (!target.HasHitbox || target == Entity || target.Dying || w.IsMarkedForRemoval(target)) return;
+			if (target is CastSampleNode && target.Root is CastActor { ProjectilePartsReady: false }) return;
 			Vector2 position = new(target.X, target.Y);
 			foreach (var box in target.Components) {
 				if (!box.Enabled || box.TypeName != "HitboxComponent") continue;
@@ -512,6 +531,8 @@ public sealed class GameAreaEffectBehaviour() : NoitaComponent("GameAreaEffectCo
 				Vector2 low = position + new Vector2(minX, minY) + scaledOffset;
 				Vector2 high = position + new Vector2(maxX, maxY) + scaledOffset;
 				if (low.X <= max.X && low.Y <= max.Y && high.X >= min.X && high.Y >= min.Y) {
+					if (target is CastSampleNode && target.Root is CastActor { PendingCollisionStatus: true } unsettledPart)
+						throw OwnerSpellWorld.MissingCollider(unsettledPart);
 					_contacts.Add((target, box));
 					break;
 				}
@@ -521,17 +542,16 @@ public sealed class GameAreaEffectBehaviour() : NoitaComponent("GameAreaEffectCo
 			return;
 		try {
 			// The native pass sends one batch. The native pass checks the projectile's interval before visiting any recipient.
-			bool projectileBatchReady = pb?.HitBatchReady == true;
 			for (int i = 0; i < _contacts.Count; i++) {
 				var (m, box) = _contacts[i];
-				if (Area.SpareOwner(m, Entity, friendly) && !(pb?.OF("damage_by_type", "healing") < 0))
+				if (Area.SpareOwner(m, Entity, friendly) && !healingShot)
 					continue;
 				if (_applied.TryGetValue(m, out int at) && (every == -1 || now - at <= every))
 					continue;
-				_applied[m] = now;
 				// The native pass feeds the area candidates into projectile pass's real hit dispatch. This includes signed
 				// healing and HitEffect children, not only damage_game_effect_entities.
 				bool retired = projectileBatchReady && pb.AreaHit(m, box);
+				_applied[m] = now;
 				foreach (string f in _files)
 					GameEffects.ApplyFile(m, f, Entity);
 				if (retired) break;

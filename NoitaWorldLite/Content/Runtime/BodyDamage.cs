@@ -136,7 +136,8 @@ public static class BodyDamage
 					!_shot.Components.OfType<ProjectileBehaviour>().Any(static shot => shot.Enabled && shot.HasPendingContactPayload);
 				bool sameTeam = _fromPlayer && (actor.HasTag("projectile_player") || actor.HasTag("summon_player"));
 				bool hasHitbox = actor.First("HitboxComponent") != null || !actor.ProjectilePartsReady && actor.Collider.HasParts;
-				if (!worldOwnedProp && hasHitbox && actor.HasTag(string.IsNullOrEmpty(_tag) ? "hittable" : _tag) &&
+				if (!worldOwnedProp && hasHitbox && _tag is not { Length: 0 } &&
+					(!actor.ProjectilePartsReady || actor.HasTag(_tag ?? "hittable")) &&
 					(!sameTeam || actor.First("ExplodeOnDamageComponent", includeDisabled: true) != null)) return false;
 			}
 			if (rigid.Mortal && e is OwnerBodies.Mirror)
