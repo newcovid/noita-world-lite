@@ -430,26 +430,18 @@ public sealed class GroundBites : ModSystem
 	internal static Point MatterChunkAt(Point tile) => new(tile.X >> (CellChunk.Bits - WorldScale.TileBits),
 		tile.Y >> (CellChunk.Bits - WorldScale.TileBits));
 
-	/// <summary>Frames scattered tiles, refreshes affected and adjacent boundary matter chunks once, and disturbs adjacent host liquids.</summary>
+	/// <summary>Frames scattered tiles, incrementally refreshes affected tile solids and local wakes, and disturbs adjacent host liquids.</summary>
 	public static void SettleTiles(IEnumerable<Point> tiles, IReadOnlySet<Point> wakeChunks = null)
 	{
 		bool local = TerrainPrediction.Simulating;
 		if (!local && !Authority.Write()) return;
 		CellWorld world = local ? TerrainPrediction.SimulationMatter : MatterSystem.World;
-		var chunks = new HashSet<Point>();
+		var direct = new HashSet<Point>();
+		var refreshed = new HashSet<Point>();
 		var disturbed = local ? null : new HashSet<Point>();
 		foreach (Point p in tiles) {
 			if (!local) WorldGen.SquareTileFrame(p.X, p.Y);
-			for (int dy = -1; dy <= 1; dy++)
-				for (int dx = -1; dx <= 1; dx++) {
-					int nx = p.X + dx, ny = p.Y + dy;
-					if (!WorldGen.InWorld(nx, ny)) continue;
-					Point c = MatterChunkAt(new Point(nx, ny));
-					if (chunks.Add(c)) {
-						int x = c.X << CellChunk.Bits, y = c.Y << CellChunk.Bits;
-						world?.RefreshSolids(x, y, x + CellChunk.Mask, y + CellChunk.Mask, wakeChunks?.Contains(c) ?? true);
-					}
-				}
+			direct.Add(p);
 			if (!local && world != null) {
 				WakeHostLiquid(p.X, p.Y);
 				WakeHostLiquid(p.X - 1, p.Y);
@@ -459,6 +451,20 @@ public sealed class GroundBites : ModSystem
 			}
 			if (Main.netMode == NetmodeID.Server)
 				Multiplayer.WorldReplication.TileChanged(p.X, p.Y);
+		}
+		if (world != null) {
+			foreach (Point p in direct) {
+				for (int dy = -1; dy <= 1; dy++)
+					for (int dx = -1; dx <= 1; dx++) {
+						int nx = p.X + dx, ny = p.Y + dy;
+						if (!WorldGen.InWorld(nx, ny)) continue;
+						var np = new Point(nx, ny);
+						if (!refreshed.Add(np)) continue;
+						bool isDirect = direct.Contains(np);
+						bool wake = wakeChunks?.Contains(MatterChunkAt(np)) ?? true;
+						world.RefreshTileSolids(nx, ny, wake, forceWake: wake && isDirect);
+					}
+			}
 		}
 
 		void WakeHostLiquid(int x, int y)

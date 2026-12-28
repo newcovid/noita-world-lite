@@ -110,10 +110,11 @@ public static class NetworkWands
 				Accepted++; peer.LastWandCastFrame = NoitaWand.Frame;
 				if (shotRgb != 0) WandShotFlashReplica.Submit(peer, intent.Slot, wand.NetworkId, shotRgb, intent.Input);
 				var impulse = WandCaster.LastRecoil;
+				var applied = WandCaster.LastRecoilApplied;
 				bool changed = oldMotion != (player.position, player.velocity);
 				if (impulse != Vector2.Zero || changed) {
 					bool ownRecoil = impulse != Vector2.Zero && !player.dead && oldMotion.position == player.position &&
-						oldMotion.velocity + impulse == player.velocity;
+						Vector2.DistanceSquared(oldMotion.velocity + applied, player.velocity) <= 1e-6f;
 					NetworkDamage.Correct(player, player.statLife, changedMotion: changed,
 						recoil: ownRecoil ? intent.Key(peer.Guard) : null, impulse: impulse);
 				}

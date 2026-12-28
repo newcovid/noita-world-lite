@@ -24,6 +24,13 @@ public interface ILiquidHost
 
 	/// <summary>Native terrain that exchanges water through open pixels and retains its tile-wide transfer rules.</summary>
 	bool WaterPassage(int tx, int ty) => false;
+
+	/// <summary>
+	/// Whether native terrain openings at (<paramref name="tx"/>, <paramref name="ty"/>) participate in host-liquid
+	/// passage for <paramref name="kind"/> (1 water, 2 lava, 3 honey, 4 shimmer). Defaults to
+	/// <see cref="WaterPassage(int, int)"/> so test hosts and display copies retain uniform slope/aperture behavior.
+	/// </summary>
+	bool LiquidPassage(int tx, int ty, byte kind) => WaterPassage(tx, ty);
 }
 
 /// <summary>A private display copy of host liquids. A display-only cell world may advance this copy when it has

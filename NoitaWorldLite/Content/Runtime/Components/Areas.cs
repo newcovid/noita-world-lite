@@ -265,11 +265,17 @@ public sealed class BlackHoleBehaviour() : NoitaComponent("BlackHoleComponent"),
 			if (target.First("DieIfSpeedBelowComponent") is { Enabled: true }) continue;
 			var delta = Core.Physics.BlackHolePull.VelocityDelta(new System.Numerics.Vector2(dx, dy), rawRadius, force);
 			if (delta == System.Numerics.Vector2.Zero) continue;
-			if (target.TryGetFastVelocity(out float vx, out float vy))
+			if (float.IsFinite(delta.X) && float.IsFinite(delta.Y) && target.TryGetFastVelocity(out float vx, out float vy))
 				target.TrySetFastVelocity(vx + delta.X, vy + delta.Y);
 			if (target.First("CharacterDataComponent") is { } charComp) {
-				Vec2 v = charComp.V("mVelocity");
-				charComp.Set("mVelocity", new Vec2(v.X + delta.X, v.Y + delta.Y));
+				if (target is PlayerProxy pp)
+					NoitaImpulsePlayer.ApplyImpulse(pp.Player, NoitaScale.VelToWorld(new Vector2(delta.X, delta.Y)));
+				else if (target is NpcProxy np)
+					NoitaImpulsePlayer.AddNpcImpulse(np.Npc, NoitaScale.VelToWorld(new Vector2(delta.X, delta.Y)));
+				else if (float.IsFinite(delta.X) && float.IsFinite(delta.Y)) {
+					Vec2 v = charComp.V("mVelocity");
+					charComp.Set("mVelocity", new Vec2(v.X + delta.X, v.Y + delta.Y));
+				}
 			}
 		}
 		// The native pass rolls once per update and collects mortal points through before damage callbacks.
@@ -315,7 +321,7 @@ public sealed class BlackHoleBehaviour() : NoitaComponent("BlackHoleComponent"),
 			Vector2 offset = item.Center - centre;
 			var delta = Core.Physics.BlackHolePull.WorldVelocityDelta(new(offset.X, offset.Y), radius, force, NoitaScale.Dt);
 			if (delta == System.Numerics.Vector2.Zero) continue;
-			item.velocity += new Vector2(delta.X, delta.Y);
+			NoitaImpulsePlayer.AddItemImpulse(item, new Vector2(delta.X, delta.Y));
 			if (Main.netMode == NetmodeID.Server) BlackHoleItemSync.Queue(item);
 		}
 	}

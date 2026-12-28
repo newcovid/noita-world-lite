@@ -153,7 +153,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 			return;
 		}
 		bool foreign = false;
-		if (liftRequested && (!_world.Liquids.Sealed(tx, ty) || _world.Liquids.WaterPassage(tx, ty))) {
+		if (liftRequested && (!_world.Liquids.Sealed(tx, ty) || AllowsPassage(tx, ty, kind))) {
 			if (amt >= WorldScale.LiquidPerPixel) {
 				foreign = true;
 			}
@@ -174,7 +174,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 				}
 			}
 		// Host liquid in a native opening keeps its pixel position until it reaches an ordinary pool.
-		if (!foreign && kind > 0 && _world.Liquids.WaterPassage(tx, ty)) return;
+		if (!foreign && kind > 0 && AllowsPassage(tx, ty, kind)) return;
 		// the liquid's own cells join it only where nothing else is: with soil resting in a pond, joining them and lifting
 		// the pond back out every frame kept the block changing forever (2026-10-16, the blasted ponds that never slept)
 		if (!foreign && HasBarrelCandidate(c, bx, by, kind)) {
@@ -296,7 +296,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 				barrel |= c.BarrelGeneration(i) != 0;
 				n++;
 			}
-		if (n == 0 || kind > 0 && _world.Liquids.WaterPassage(tx, ty) || !Supported(tx, ty, kind))
+		if (n == 0 || kind > 0 && AllowsPassage(tx, ty, kind) || !Supported(tx, ty, kind))
 			return;
 		_ = CellCastOrigin.Current;
 		int amount = n * WorldScale.LiquidPerPixel;
@@ -682,7 +682,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 			int ny = ty + (d == 0 ? -1 : d == 3 ? 1 : 0);
 			if (!_world.InBounds(nx << WorldScale.TileBits, ny << WorldScale.TileBits))
 				continue;
-			if (_world.Liquids.Sealed(nx, ny) && !_world.Liquids.WaterPassage(nx, ny))
+			if (_world.Liquids.Sealed(nx, ny) && !AllowsPassage(nx, ny, kind))
 				continue;
 			byte nk = _world.Liquids.LiquidAt(nx, ny, out byte na);
 			if (nk != kind || na == 0 || na >= byte.MaxValue)
@@ -715,9 +715,9 @@ internal sealed partial class CellHostExchange(CellWorld world)
 		if (_world.Liquids == null || _world.Rules == null || (_world.DisplayOnly && !_world.DisplayLiquid))
 			return HostPlaceOutcome.Blocked;
 		int tx = x >> WorldScale.TileBits, ty = y >> WorldScale.TileBits;
-		if (_world.Liquids.Sealed(tx, ty) && !_world.Liquids.WaterPassage(tx, ty))
-			return HostPlaceOutcome.Blocked;
 		byte kind = _world.Liquids.LiquidAt(tx, ty, out byte amount);
+		if (_world.Liquids.Sealed(tx, ty) && !(kind > 0 && AllowsPassage(tx, ty, kind)))
+			return HostPlaceOutcome.Blocked;
 		if (kind == 0 || amount == 0 || kind >= _world.Rules.LiquidMaterial.Length || _world.Rules.LiquidMaterial[kind] == 0) {
 			HostChanged(tx, ty);
 			return HostPlaceOutcome.Clear;
@@ -770,7 +770,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 	{
 		if (cellCount <= 0 || _world.Liquids == null || _world.Rules == null || (_world.DisplayOnly && !_world.DisplayLiquid))
 			return 0;
-		if (_world.Liquids.Sealed(tx, ty) && !_world.Liquids.WaterPassage(tx, ty))
+		if (_world.Liquids.Sealed(tx, ty) && !AllowsPassage(tx, ty, kind))
 			return 0;
 		byte curKind = _world.Liquids.LiquidAt(tx, ty, out byte amount);
 		if (curKind != kind || amount == 0 || kind >= _world.Rules.LiquidMaterial.Length || _world.Rules.LiquidMaterial[kind] == 0)
@@ -1227,7 +1227,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 		if (kind == 0 || amount == 0 || kind >= _world.Rules.LiquidMaterial.Length || _world.Rules.LiquidMaterial[kind] == 0)
 			return 0;
 		ushort lm = _world.Rules.LiquidMaterial[kind];
-		bool passageSource = kind > 0 && _world.Liquids.WaterPassage(tx, ty);
+		bool passageSource = kind > 0 && AllowsPassage(tx, ty, kind);
 		if (!passageSource && _world.Liquids.Sealed(tx, ty))
 			return 0;
 		for (int d = 0; d < 4; d++) {
@@ -1235,7 +1235,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 			byte other = _world.Liquids.LiquidAt(nx, ny, out byte oa);
 			if (other == 0 || other == kind || oa == 0 || other >= _world.Rules.LiquidMaterial.Length || _world.Rules.LiquidMaterial[other] == 0)
 				continue;
-			if (_world.Liquids.Sealed(nx, ny) && !_world.Liquids.WaterPassage(nx, ny))
+			if (_world.Liquids.Sealed(nx, ny) && !AllowsPassage(nx, ny, other))
 				continue;
 			if (amount < WorldScale.LiquidPerPixel && oa < WorldScale.LiquidPerPixel)
 				continue;
@@ -1267,7 +1267,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 				int nx = x + (d == 1 ? -1 : d == 2 ? 1 : 0), ny = y + (d == 0 ? 1 : 0);
 				int nextX = nx >> WorldScale.TileBits, nextY = ny >> WorldScale.TileBits;
 				if (nextX == tx && nextY == ty) continue;
-				bool passageTarget = kind > 0 && _world.Liquids.WaterPassage(nextX, nextY);
+				bool passageTarget = kind > 0 && AllowsPassageTarget(tx, ty, nextX, nextY, kind, lm);
 				if (passageSource || passageTarget) {
 					if (!OpenForHostLiquid(nx, ny, passageTarget) ||
 						_world.Liquids.LiquidAt(tx, ty, out byte leftLiquid) != kind || leftLiquid < WorldScale.LiquidPerPixel ||
@@ -2315,7 +2315,8 @@ internal sealed partial class CellHostExchange(CellWorld world)
 		{
 			if (!_world.InBounds(x, y) || _world.Get(x, y) != 0) return false;
 			int xt = x >> WorldScale.TileBits, yt = y >> WorldScale.TileBits;
-			if (_world.Liquids.Sealed(xt, yt) && !(kind > 0 && _world.Liquids.WaterPassage(xt, yt))) return false;
+			ushort lm = _world.Rules != null && kind > 0 && kind < _world.Rules.LiquidMaterial.Length ? _world.Rules.LiquidMaterial[kind] : (ushort)0;
+			if (_world.Liquids.Sealed(xt, yt) && !(kind > 0 && (xt == tx && yt == ty ? AllowsPassage(xt, yt, kind) : AllowsPassageTarget(tx, ty, xt, yt, kind, lm)))) return false;
 			ulong? solid = SolidsAt(xt, yt);
 			if (!solid.HasValue) { unknown = true; return false; }
 			ulong bit = 1UL << ((y & WorldScale.TileMask) * WorldScale.NoitaPixelsPerTile + (x & WorldScale.TileMask));
@@ -2327,7 +2328,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 		if (kind == 0 || amount == 0) reason = "no_host_liquid";
 		else if (_world.Rules == null || kind >= _world.Rules.LiquidMaterial.Length || _world.Rules.LiquidMaterial[kind] == 0) reason = "unmapped_liquid";
 		else if (!simulated) reason = "outside_simulation";
-		else if (_world.Liquids.Sealed(tx, ty) && !(kind > 0 && _world.Liquids.WaterPassage(tx, ty))) reason = "sealed_host_tile";
+		else if (_world.Liquids.Sealed(tx, ty) && !(kind > 0 && AllowsPassage(tx, ty, kind))) reason = "sealed_host_tile";
 		else if (SolidsAt(tx, ty) is not { } solid) reason = "unknown_terrain";
 		else {
 			ulong occupied = HostLiquid.Occupied(solid, amount);
@@ -2354,7 +2355,7 @@ internal sealed partial class CellHostExchange(CellWorld world)
 	private bool MayFlow(int tx, int ty, byte kind, int amount)
 	{
 		if (_world.Liquids.Sealed(tx, ty))
-			return kind > 0 && amount >= WorldScale.LiquidPerPixel && _world.Liquids.WaterPassage(tx, ty);
+			return kind > 0 && amount >= WorldScale.LiquidPerPixel && AllowsPassage(tx, ty, kind);
 		byte below = _world.Liquids.LiquidAt(tx, ty + 1, out byte b);
 		bool belowDifferentHost = below != 0 && below != kind && b > 0 && (amount >= WorldScale.LiquidPerPixel || b >= WorldScale.LiquidPerPixel);
 		if (belowDifferentHost && !_world.Liquids.Sealed(tx, ty + 1))
@@ -2374,8 +2375,92 @@ internal sealed partial class CellHostExchange(CellWorld world)
 			if ((k != kind || s + WorldScale.LiquidPerPixel <= amount) && !SideColumnBlockedByForeignLiquid(tx, ty, side, kind))
 				return true;
 		}
-		return kind > 0 && amount >= WorldScale.LiquidPerPixel &&
-			(_world.Liquids.WaterPassage(tx, ty + 1) || _world.Liquids.WaterPassage(tx - 1, ty) || _world.Liquids.WaterPassage(tx + 1, ty));
+		if (kind == 0 || amount < WorldScale.LiquidPerPixel || _world.Rules == null || kind >= _world.Rules.LiquidMaterial.Length)
+			return false;
+		ushort lm = _world.Rules.LiquidMaterial[kind];
+		return lm != 0 &&
+			(AllowsPassageTarget(tx, ty, tx, ty + 1, kind, lm) ||
+				AllowsPassageTarget(tx, ty, tx - 1, ty, kind, lm) ||
+				AllowsPassageTarget(tx, ty, tx + 1, ty, kind, lm));
+	}
+
+	private bool AllowsPassage(int tx, int ty, byte kind) =>
+		kind > 0 && _world.Liquids.LiquidPassage(tx, ty, kind);
+
+	/// <summary>
+	/// Whether host liquid <paramref name="kind"/> at (<paramref name="srcTx"/>, <paramref name="srcTy"/>) may enter a
+	/// native passage tile (<paramref name="dstTx"/>, <paramref name="dstTy"/>). Inert passages and genuine through-flow
+	/// slopes/half-blocks pass normally; dead-end pockets inside a reactive solid bank (e.g. stone, snow, ice, mud, or
+	/// wax beside a resting pool) are refused so resting pools never pull live reactive cells into sealed shores.
+	/// </summary>
+	private bool AllowsPassageTarget(int srcTx, int srcTy, int dstTx, int dstTy, byte kind, ushort lm)
+	{
+		if (!AllowsPassage(dstTx, dstTy, kind))
+			return false;
+		if (lm == 0 || _world.Rules == null)
+			return true;
+		ushort solidMat = TileSolidMaterial(dstTx, dstTy);
+		if (solidMat == 0 || !_world.Rules.Reacts(lm, solidMat))
+			return true;
+		return HasExternalPassageExit(srcTx, srcTy, dstTx, dstTy, kind);
+	}
+
+	private ushort TileSolidMaterial(int tx, int ty)
+	{
+		int x = tx << WorldScale.TileBits, y = ty << WorldScale.TileBits;
+		if (!_world.InBounds(x, y))
+			return 0;
+		CellChunk c = _world.GetChunk(x >> CellChunk.Bits, y >> CellChunk.Bits);
+		if (c != null) {
+			int bx = x & CellChunk.Mask, by = y & CellChunk.Mask;
+			for (int ly = by; ly < by + WorldScale.NoitaPixelsPerTile; ly++) {
+				ulong row = c.Solid[ly];
+				if (row == 0) continue;
+				for (int lx = bx; lx < bx + WorldScale.NoitaPixelsPerTile; lx++)
+					if ((row >> lx & 1UL) != 0) {
+						ushort sm = c.SolidMatAt(ly << CellChunk.Bits | lx);
+						if (sm != 0) return sm;
+					}
+			}
+			return 0;
+		}
+		return _world.Solids?.SolidMaterial(tx, ty) ?? 0;
+	}
+
+	private bool HasExternalPassageExit(int srcTx, int srcTy, int dstTx, int dstTy, byte kind)
+	{
+		const ulong leftCol = WorldScale.FullTileMask / WorldScale.TileRowMask;
+		const ulong rightCol = leftCol << WorldScale.TileMask;
+		const ulong topRow = WorldScale.TileRowMask;
+		const ulong bottomRow = topRow << (WorldScale.TileArea - WorldScale.NoitaPixelsPerTile);
+		ulong open = ~TileSolids(dstTx, dstTy) & WorldScale.FullTileMask;
+		if (open == 0)
+			return false;
+		if ((open & bottomRow) != 0 && !(dstTx == srcTx && dstTy + 1 == srcTy) && CanReceivePassageExit(dstTx, dstTy + 1, kind)) {
+			ulong dstOpen = ~TileSolids(dstTx, dstTy + 1) & topRow;
+			if (((open >> (WorldScale.TileArea - WorldScale.NoitaPixelsPerTile)) & dstOpen) != 0)
+				return true;
+		}
+		if ((open & leftCol) != 0 && !(dstTx - 1 == srcTx && dstTy == srcTy) && CanReceivePassageExit(dstTx - 1, dstTy, kind)) {
+			ulong dstOpen = (~TileSolids(dstTx - 1, dstTy) & rightCol) >> WorldScale.TileMask;
+			if ((open & dstOpen) != 0)
+				return true;
+		}
+		if ((open & rightCol) != 0 && !(dstTx + 1 == srcTx && dstTy == srcTy) && CanReceivePassageExit(dstTx + 1, dstTy, kind)) {
+			ulong dstOpen = (~TileSolids(dstTx + 1, dstTy) & leftCol) << WorldScale.TileMask;
+			if ((open & dstOpen) != 0)
+				return true;
+		}
+		return false;
+	}
+
+	private bool CanReceivePassageExit(int tx, int ty, byte kind)
+	{
+		if (!_world.InBounds(tx << WorldScale.TileBits, ty << WorldScale.TileBits))
+			return false;
+		if (_world.Liquids.Sealed(tx, ty) && !AllowsPassage(tx, ty, kind))
+			return false;
+		return !(_world.Liquids.LiquidAt(tx, ty, out byte amount) == kind && amount > 255 - WorldScale.LiquidPerPixel);
 	}
 
 	private static void ClearBlock(CellChunk c, int bx, int by)

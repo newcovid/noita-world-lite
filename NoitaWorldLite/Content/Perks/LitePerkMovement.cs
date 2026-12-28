@@ -116,18 +116,27 @@ public sealed partial class LitePerkMovement : ModPlayer
 			return false;
 		bool down = Player.controlDown;
 		bool up = !down && (Player.controlUp || Player.controlJump);
+		int inputDirX = (Player.controlRight ? 1 : 0) - (Player.controlLeft ? 1 : 0);
 		// The installed perk reduces the idle/up/down coefficients of 1.2/.9/.7 to .72/.18/.14
-		// and raises both drag factors to 1.01. Remove the host's submerged gravity before that step.
-		float gravity = LevitationGravity();
-		float vy = Player.velocity.Y - Player.gravity * Player.gravDir;
-		if (up) {
-			float lift = NoitaScale.VelToWorld(new Vector2(0, BaseRiseSpeed)).Y;
-			vy = MathHelper.Lerp(vy, -lift * Player.gravDir, .25f);
-		}
-		float buoyancy = down ? .14f : up ? .18f : .72f;
-		const float drag = 1.01f;
-		Player.velocity.X *= drag * drag;
-		Player.velocity.Y = (vy + (1 - buoyancy) * gravity) * drag;
+		// and raises both drag factors to 1.01. Apply the boost only inside the swim speed envelope
+		// so high-speed water entry damps safely instead of diverging exponentially.
+		float maxSwimX = MathF.Max(MathF.Max(Player.maxRunSpeed, Player.accRunSpeed) * 1.15f, 8f);
+		const float maxSwimDown = 6f;
+		float lift = NoitaScale.VelToWorld(new Vector2(0, BaseRiseSpeed)).Y;
+		var next = Core.Physics.CharacterImpulseChannel.StepWaterBreathing(
+			NoitaImpulsePlayer.ToNumeric(Player.velocity),
+			Player.gravity,
+			MathF.Abs(LevitationGravity()),
+			lift,
+			maxSwimX,
+			maxSwimDown,
+			Player.gravDir,
+			up,
+			down,
+			inputDirX != 0,
+			inputDirX,
+			NoitaImpulsePlayer.HasHorizontalImpulse(Player));
+		Player.velocity = NoitaImpulsePlayer.ToXna(next);
 		return true;
 	}
 

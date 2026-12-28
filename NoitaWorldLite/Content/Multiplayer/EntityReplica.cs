@@ -971,8 +971,8 @@ public sealed partial class EntityReplica : ModSystem
 							if (c.IsSolidAt(lx, ly) || c.Mat[ly << CellChunk.Bits | lx] != 0)
 								continue;
 							ulong bit = 1UL << lx;
-							c.Solid[ly] |= bit;
-							Walls.Add((c, ly, bit, c.SolidVersion));
+							c.StampTempSolid(lx, ly);
+							Walls.Add((c, ly, bit, c.SolidRebuildVersion));
 						}
 			}
 		BodyWallsLaid = Walls.Count;
@@ -982,8 +982,8 @@ public sealed partial class EntityReplica : ModSystem
 	public static void UnstampBodies()
 	{
 		foreach (var (chunk, row, bit, version) in Walls)
-			if (chunk.SolidVersion == version)
-				chunk.Solid[row] &= ~bit;
+			if (chunk.SolidRebuildVersion == version)
+				chunk.UnstampTempSolid(row, bit);
 		Walls.Clear();
 	}
 

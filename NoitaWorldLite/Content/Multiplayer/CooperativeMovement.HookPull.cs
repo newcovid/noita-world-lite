@@ -86,7 +86,7 @@ internal sealed partial class CooperativeMovement
 		input.WorldSession == peer.Guard.World.Session && input.ActorSession == peer.Guard.ActorSession;
 
 	private static void ApplyHookVelocity(Player player, HookPullMotion motion) =>
-		player.velocity = NoitaScale.VelToWorld(new Vector2(motion.Velocity.X, motion.Velocity.Y));
+		NoitaImpulsePlayer.SetVelocity(player, NoitaScale.VelToWorld(new Vector2(motion.Velocity.X, motion.Velocity.Y)));
 
 	private static void ObserveHookPull(string stage, Player player, HookPullMotion motion, uint epoch, bool wrote) =>
 		RuntimeDiagnostics.Observer?.Event("cast_chain_hook_pull", new { stage, motion, epoch, wrote, host = Pose(player) });

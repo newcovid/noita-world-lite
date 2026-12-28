@@ -663,7 +663,8 @@ public sealed partial class MatterSystem : ModSystem
 				Multiplayer.WorldReplication.TileChanged(x, y);
 			return;
 		}
-		bool canFlow = world.Liquids is not { } liquids || !liquids.Sealed(x, y) || liquids.WaterPassage(x, y);
+		byte kind = (byte)(t.LiquidType + 1);
+		bool canFlow = world.Liquids is not { } liquids || !liquids.Sealed(x, y) || liquids.LiquidPassage(x, y, kind);
 		if (fromServerNet || (!t.CheckingLiquid && (canFlow || cacheChanged))) {
 			HostLiquidChanged(x, y);
 			world.Disturb(x, y);
@@ -677,17 +678,22 @@ public sealed partial class MatterSystem : ModSystem
 
 	private static void WakeAdjacentHostLiquids(CellWorld world, int x, int y)
 	{
-		if (world.Liquids is { } liquids && liquids.Sealed(x, y) && !liquids.WaterPassage(x, y))
-			return;
-		WakeHostLiquid(world, x - 1, y);
-		WakeHostLiquid(world, x + 1, y);
-		WakeHostLiquid(world, x, y - 1);
+		WakeHostLiquid(world, x, y, x - 1, y);
+		WakeHostLiquid(world, x, y, x + 1, y);
+		WakeHostLiquid(world, x, y, x, y - 1);
 	}
 
-	private static void WakeHostLiquid(CellWorld world, int x, int y)
+	private static void WakeHostLiquid(CellWorld world, int openedX, int openedY, int x, int y)
 	{
-		if (WorldGen.InWorld(x, y) && (uint)x < Main.tile.Width && (uint)y < Main.tile.Height && Main.tile[x, y].LiquidAmount > 0)
-			world.Disturb(x, y);
+		if (!WorldGen.InWorld(x, y) || (uint)x >= Main.tile.Width || (uint)y >= Main.tile.Height)
+			return;
+		Tile neighbor = Main.tile[x, y];
+		if (neighbor.LiquidAmount == 0)
+			return;
+		byte kind = (byte)(neighbor.LiquidType + 1);
+		if (world.Liquids is { } liquids && liquids.Sealed(openedX, openedY) && !liquids.LiquidPassage(openedX, openedY, kind))
+			return;
+		world.Disturb(x, y);
 	}
 
 	private static void ClearQueued(int x, int y)

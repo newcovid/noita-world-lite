@@ -171,7 +171,7 @@ public sealed class PlayerProxy : NoitaEntity
 			_ => null,
 		}, (f, v) => {
 			if (f == "mVelocity" && v is Vec2 vel)
-				Player.velocity = NoitaScale.VelToWorld(new Vector2(vel.X, vel.Y));
+				NoitaImpulsePlayer.SetVelocity(Player, NoitaScale.VelToWorld(new Vector2(vel.X, vel.Y)));
 		});
 		if (nativePlayer?.Components.FirstOrDefault(c => c.Type == "CharacterDataComponent") is { } nativeCharacter)
 			foreach (string field in new[] { "collision_aabb_min_x", "collision_aabb_min_y", "collision_aabb_max_x", "collision_aabb_max_y" })
@@ -326,7 +326,7 @@ public class NpcProxy : NoitaEntity
 			_ => null,
 		}, (f, v) => {
 			if (f == "mVelocity" && v is Vec2 vel)
-				Npc.velocity = NoitaScale.VelToWorld(new Vector2(vel.X, vel.Y));
+				NoitaImpulsePlayer.ClampNpcVelocity(Npc, NoitaScale.VelToWorld(new Vector2(vel.X, vel.Y)));
 		}));
 		if (!hasAuthoredDefinition)
 			Components.Add(new NoitaComponent("GenomeDataComponent") { Fields = { ["herd_id"] = npc.friendly ? "player" : "monster" } });

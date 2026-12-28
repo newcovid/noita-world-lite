@@ -23,6 +23,9 @@ public interface ISolidProvider
 
 	/// <summary>The material tile (tx, ty)'s solid cells stand for (0 inert), asked with <see cref="SolidCells"/>.</summary>
 	ushort SolidMaterial(int tx, int ty) => 0;
+
+	/// <summary>Refreshes a single tile's solid mask and material in <paramref name="chunk"/>; false falls back to <see cref="FillSolids"/>.</summary>
+	bool FillTileSolid(CellChunk chunk, int tx, int ty) => false;
 }
 
 public enum CellEventKind : byte
@@ -77,6 +80,7 @@ internal readonly record struct CellBlob(int X, int Y, ushort Out, int Radius, b
 	public CellCastSource CastSource { get; init; } = CellCastOrigin.Current;
 	public byte SourceFlags { get; init; } = CellOrigin.Flags;
 	public bool Fungal { get; init; }
+	public bool PairedNext { get; init; }
 }
 
 /// <summary>
@@ -612,8 +616,10 @@ public sealed partial class CellWorld
 		}
 		var k = Key(cx, cy);
 		// a fresh version, never equal to one a freed chunk here had (rigid-body terrain compares them)
+		int initialVersion = ++_chunkVersionSeed << 16;
 		c = new CellChunk(cx, cy, _poolClock, deferCells) {
-			SolidVersion = ++_chunkVersionSeed << 16,
+			SolidVersion = initialVersion,
+			SolidRebuildVersion = initialVersion,
 			CastWorld = this,
 			SlotOrder = _freeChunkSlots.TryPop(out int freedSlot) ? freedSlot : _nextChunkSlot++,
 		};
@@ -1408,6 +1414,7 @@ public sealed partial class CellWorld
 			bool compact = c.IsCompacted;
 			c.Solid.CopyTo(prevSolid);
 			Array.Clear(c.Solid);
+			c.ClearTempSolids();
 			c.ClearSolidMat();
 			Solids?.FillSolids(c);
 			bool solidsChanged = false;
@@ -1419,6 +1426,7 @@ public sealed partial class CellWorld
 			}
 			bool evicted = Evict(c);
 			c.SolidVersion++;
+			c.SolidRebuildVersion++;
 			c.InvalidatePools();
 			if ((solidsChanged || evicted) && c.Population > 0)
 				c.NextFull = true;
@@ -1442,10 +1450,12 @@ public sealed partial class CellWorld
 				if (c == null)
 					continue;
 				Array.Clear(c.Solid);
+				c.ClearTempSolids();
 				c.ClearSolidMat();
 				Solids?.FillSolids(c);
 				Evict(c);
 				c.SolidVersion++;
+				c.SolidRebuildVersion++;
 				c.InvalidatePools();
 				if (wake) {
 					if (c.Population > 0)
@@ -1468,6 +1478,135 @@ public sealed partial class CellWorld
 					nb.NextFull = true;
 					nb.WakeAll();
 				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Incrementally refreshes a single tile's solid mask and material inside its chunk without rescanning all 4,096
+	/// pixels or forcing <see cref="CellChunk.NextFull"/> / <see cref="CellChunk.WakeAll"/> across surrounding chunks.
+	/// </summary>
+	public bool RefreshTileSolids(int tx, int ty, bool wake = true, bool forceWake = false)
+	{
+		int x0 = tx << WorldScale.TileBits, y0 = ty << WorldScale.TileBits;
+		int x1 = x0 + WorldScale.TileMask, y1 = y0 + WorldScale.TileMask;
+		CellChunk c = GetChunk(x0 >> CellChunk.Bits, y0 >> CellChunk.Bits);
+		bool changed = false;
+		if (c != null) {
+			int lx0 = x0 & CellChunk.Mask, ly0 = y0 & CellChunk.Mask;
+			ulong prevSolid = 0;
+			Span<ushort> prevMat = stackalloc ushort[WorldScale.TileArea];
+			for (int b = 0; b < WorldScale.TileArea; b++) {
+				int lx = lx0 + (b & WorldScale.TileMask), ly = ly0 + (b >> WorldScale.TileBits);
+				if (c.IsSolidAt(lx, ly) && !c.IsTempSolidAt(lx, ly)) {
+					prevSolid |= 1UL << b;
+					prevMat[b] = c.SolidMatAt(ly << CellChunk.Bits | lx);
+				}
+			}
+			bool incremental = Solids != null && Solids.FillTileSolid(c, tx, ty);
+			if (!incremental && Solids?.SolidCells(tx, ty) is { } mask) {
+				ushort mat = Solids.SolidMaterial(tx, ty);
+				for (int b = 0; b < WorldScale.TileArea; b++)
+					c.SetHostSolid(lx0 + (b & WorldScale.TileMask), ly0 + (b >> WorldScale.TileBits), (mask >> b & 1) != 0, mat);
+				incremental = true;
+			}
+			if (!incremental) {
+				RefreshSolids(x0, y0, x1, y1, wake);
+				return true;
+			}
+			ulong nextSolid = 0;
+			for (int b = 0; b < WorldScale.TileArea; b++) {
+				int lx = lx0 + (b & WorldScale.TileMask), ly = ly0 + (b >> WorldScale.TileBits);
+				bool solid = c.IsSolidAt(lx, ly) && !c.IsTempSolidAt(lx, ly);
+				if (solid)
+					nextSolid |= 1UL << b;
+				ushort curMat = solid ? c.SolidMatAt(ly << CellChunk.Bits | lx) : (ushort)0;
+				if (curMat != prevMat[b])
+					changed = true;
+			}
+			if (nextSolid != prevSolid)
+				changed = true;
+			bool evicted = nextSolid != 0 && EvictTile(c, lx0, ly0);
+			if (changed || evicted) {
+				c.SolidVersion++;
+				changed = true;
+			}
+		}
+		if (wake && (changed || forceWake))
+			WakeLocalAroundSolids(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
+		return changed;
+	}
+
+	private bool EvictTile(CellChunk c, int lx0, int ly0)
+	{
+		if (c.Population <= 0 || _noEvict)
+			return false;
+		bool movedAny = false;
+		for (int dy = 0; dy < WorldScale.NoitaPixelsPerTile; dy++) {
+			int ly = ly0 + dy;
+			if (c.Solid[ly] == 0)
+				continue;
+			for (int dx = 0; dx < WorldScale.NoitaPixelsPerTile; dx++) {
+				int lx = lx0 + dx;
+				if (!c.IsSolidAt(lx, ly) || c.IsTempSolidAt(lx, ly))
+					continue;
+				int i = ly << CellChunk.Bits | lx;
+				ushort m = c.ReadMaterial(i);
+				if (m == 0)
+					continue;
+				movedAny = true;
+				if (DropInWalls) {
+					ClearCell(c, i);
+					continue;
+				}
+				int x = (c.CX << CellChunk.Bits) + lx, y = (c.CY << CellChunk.Bits) + ly;
+				if (Rules?.LiquidKind[m] > 0 || c.HasNaturalBoxHeat(i) || c.HasTerminalBoxHeat(i) ||
+					c.ChargeAt(i) != null || c.GroundSprite(i) != null) {
+					Displace(x, y);
+					continue;
+				}
+				using var origin = CellOrigin.Enter(c.Flags[i]);
+				using var cast = CellCastOrigin.EnterCell(c.CastAt(i));
+				if (!LiftForDisplacement(c, lx, ly, i, x, y, out LiftedCell lifted))
+					continue;
+				if (lifted.BarrelWater) {
+					Drop(x, y, lifted.Mat, false, barrelWater: true);
+					continue;
+				}
+				if (!PlaceNear(in lifted))
+					Particles.Add(x + 0.5f, y - 16.5f, 0, -0.5f, lifted.Mat);
+			}
+		}
+		return movedAny;
+	}
+
+	private void WakeLocalAroundSolids(int minX, int minY, int maxX, int maxY)
+	{
+		int cx0 = minX >> CellChunk.Bits, cx1 = maxX >> CellChunk.Bits;
+		int cy0 = minY >> CellChunk.Bits, cy1 = maxY >> CellChunk.Bits;
+		for (int cy = cy0; cy <= cy1; cy++) {
+			for (int cx = cx0; cx <= cx1; cx++) {
+				CellChunk t = GetChunk(cx, cy);
+				if (t == null || t.Population <= 0)
+					continue;
+				int ox = cx << CellChunk.Bits, oy = cy << CellChunk.Bits;
+				int lx0 = Math.Max(0, minX - ox), ly0 = Math.Max(0, minY - oy);
+				int lx1 = Math.Min(CellChunk.Mask, maxX - ox), ly1 = Math.Min(CellChunk.Mask, maxY - oy);
+				if (lx0 > lx1 || ly0 > ly1)
+					continue;
+				for (int ly = ly0; ly <= ly1; ly++) {
+					int row = ly << CellChunk.Bits;
+					for (int lx = lx0; lx <= lx1; lx++) {
+						int idx = row | lx;
+						ushort m = t.ReadMaterial(idx);
+						if (m == 0)
+							continue;
+						CellKind kind = M.Kind[m];
+						if ((kind == CellKind.Powder || kind == CellKind.Liquid) && t.Rest[idx] > 45)
+							t.Rest[idx] = Rules != null && Rules.LiquidKind[m] != 0 ? (byte)0 : (byte)45;
+					}
+				}
+				t.MarkNext(lx0, ly0, lx1, ly1);
 			}
 		}
 	}
@@ -1999,47 +2138,132 @@ public sealed partial class CellWorld
 	/// air too. The host's liquid stops a ray and keeps its place (Terraria compat: it stays the host's); a Terraria
 	/// tile's pixel that the output reaches changes through the host.
 	/// </summary>
-	private void WriteBlob(CellBlob b)
+	/// <summary>
+	/// Executes a paired reaction's two blobs symmetrically: if the first reactant's blob is blocked by host-owned
+	/// liquid (or already spent), the partner blob is proportionally capped instead of carving freely through solid tiles.
+	/// </summary>
+	private void WriteBlobPair(CellBlob first, CellBlob second)
 	{
+		if (second.Restrict && IsHostLiquidAt(second.X, second.Y)) {
+			BlobsAtHostLiquid++;
+			return;
+		}
+		int written = WriteBlob(first, int.MaxValue, out bool hitHost);
+		if (written == 0)
+			return;
+		int cap = hitHost ? ScalePairedBlobCap(written, first.Radius, second.Radius) : int.MaxValue;
+		WriteBlob(second, cap, out _);
+	}
+
+	private static int ScalePairedBlobCap(int written, int firstRadius, int secondRadius)
+	{
+		if (written <= 0)
+			return 0;
+		if (secondRadius <= firstRadius || firstRadius <= 0)
+			return written;
+		return Math.Max(1, (int)Math.Ceiling((double)written * secondRadius * secondRadius / (firstRadius * firstRadius)));
+	}
+
+	private bool IsHostLiquidAt(int x, int y)
+	{
+		if (!InBounds(x, y))
+			return false;
+		CellChunk c = GetChunk(x >> CellChunk.Bits, y >> CellChunk.Bits);
+		if (c == null)
+			return false;
+		int lx = x & CellChunk.Mask, ly = y & CellChunk.Mask, i = ly << CellChunk.Bits | lx;
+		return !c.IsSolidAt(lx, ly) && c.ReadMaterial(i) == 0 && c.HostAt(lx, ly) != 0;
+	}
+
+	private int WriteBlob(CellBlob b, int maxChanges = int.MaxValue) => WriteBlob(b, maxChanges, out _);
+
+	private int WriteBlob(CellBlob b, int maxChanges, out bool hitHost)
+	{
+		hitHost = false;
+		int written = 0;
+		if (maxChanges <= 0)
+			return 0;
 		using var cast = CellCastOrigin.EnterCell(ActiveSources(b.CastSource));
 		using var source = CellOrigin.Enter(b.SourceFlags);
 		int r = b.Radius;
 		if (!b.Restrict) {
-			for (int dy = -r; dy <= r; dy++)
-				for (int dx = -r; dx <= r; dx++)
-					if (dx * dx + dy * dy < r * r && BlobPut(b.X + dx, b.Y + dy, b.Out, false, b.Fungal))
+			for (int dy = -r; dy <= r && written < maxChanges; dy++)
+				for (int dx = -r; dx <= r && written < maxChanges; dx++)
+					if (dx * dx + dy * dy < r * r && BlobPut(b.X + dx, b.Y + dy, b.Out, false, b.Fungal, ref hitHost)) {
 						BlobParticle(b, b.X + dx, b.Y + dy);
-			return;
+						written++;
+					}
+			return written;
 		}
-		if (b.In == 0 || BlobOperand(b.X, b.Y, b.Fungal) != b.In)
-			return;
-		BlobPut(b.X, b.Y, b.Out, true, b.Fungal);
-		if (r == 0)
-			return;
+		if (b.In == 0 || BlobOperand(b.X, b.Y, b.Fungal, ref hitHost) != b.In)
+			return 0;
+		if (BlobPut(b.X, b.Y, b.Out, true, b.Fungal, ref hitHost))
+			written++;
+		if (r == 0 || written >= maxChanges)
+			return written;
 		int rays = (int)(r * 6.2831855f + 0.5f);
-		float turn = 6.2831855f / rays, angle = 0;
-		for (int k = 0; k < rays; k++) {
-			float cos = (float)Math.Cos(angle), sin = (float)Math.Sin(angle);
-			angle += turn;
-			float fx = b.X, fy = b.Y;
-			for (int step = 0; step < r; step++) {
-				fx += cos;
-				fy += sin;
-				int x = (int)fx, y = (int)fy;
-				int m = BlobOperand(x, y, b.Fungal);
-				if (m == b.In) {
-					if (BlobPut(x, y, b.Out, true, b.Fungal))
-						BlobParticle(b, x, y);
+		float turn = 6.2831855f / rays;
+		if (maxChanges == int.MaxValue) {
+			float angle = 0;
+			for (int k = 0; k < rays; k++) {
+				float cos = (float)Math.Cos(angle), sin = (float)Math.Sin(angle);
+				angle += turn;
+				float fx = b.X, fy = b.Y;
+				for (int step = 0; step < r; step++) {
+					fx += cos;
+					fy += sin;
+					int x = (int)fx, y = (int)fy;
+					int m = BlobOperand(x, y, b.Fungal, ref hitHost);
+					if (m == b.In) {
+						if (BlobPut(x, y, b.Out, true, b.Fungal, ref hitHost)) {
+							BlobParticle(b, x, y);
+							written++;
+						}
+					}
+					else if (m != b.Out)
+						break;
 				}
-				else if (m != b.Out)
-					break;
+			}
+			return written;
+		}
+		Span<float> fxArr = rays <= 64 ? stackalloc float[rays] : new float[rays];
+		Span<float> fyArr = rays <= 64 ? stackalloc float[rays] : new float[rays];
+		Span<float> cosArr = rays <= 64 ? stackalloc float[rays] : new float[rays];
+		Span<float> sinArr = rays <= 64 ? stackalloc float[rays] : new float[rays];
+		Span<bool> stopped = rays <= 64 ? stackalloc bool[rays] : new bool[rays];
+		float a = 0;
+		for (int k = 0; k < rays; k++) {
+			cosArr[k] = (float)Math.Cos(a);
+			sinArr[k] = (float)Math.Sin(a);
+			fxArr[k] = b.X;
+			fyArr[k] = b.Y;
+			a += turn;
+		}
+		for (int step = 0; step < r && written < maxChanges; step++) {
+			for (int k = 0; k < rays && written < maxChanges; k++) {
+				if (stopped[k])
+					continue;
+				fxArr[k] += cosArr[k];
+				fyArr[k] += sinArr[k];
+				int x = (int)fxArr[k], y = (int)fyArr[k];
+				int m = BlobOperand(x, y, b.Fungal, ref hitHost);
+				if (m == b.In) {
+					if (BlobPut(x, y, b.Out, true, b.Fungal, ref hitHost)) {
+						BlobParticle(b, x, y);
+						written++;
+					}
+				}
+				else if (m != b.Out) {
+					stopped[k] = true;
+				}
 			}
 		}
+		return written;
 	}
 
-	private int BlobOperand(int x, int y, bool fungal)
+	private int BlobOperand(int x, int y, bool fungal, ref bool hitHost)
 	{
-		int slot = BlobMaterial(x, y);
+		int slot = BlobMaterial(x, y, ref hitHost);
 		return fungal && slot >= 0 ? Rules.EffectiveOf((ushort)slot) : slot;
 	}
 
@@ -2047,7 +2271,7 @@ public sealed partial class CellWorld
 	public int BlobsAtHostLiquid;
 
 	/// <summary>What a blob sees at a cell: a tile's material, a cell's, or −1 where the host's liquid sits.</summary>
-	private int BlobMaterial(int x, int y)
+	private int BlobMaterial(int x, int y, ref bool hitHost)
 	{
 		if (!InBounds(x, y))
 			return -1;
@@ -2057,11 +2281,13 @@ public sealed partial class CellWorld
 		int lx = x & CellChunk.Mask, ly = y & CellChunk.Mask, i = ly << CellChunk.Bits | lx;
 		if (c.IsSolidAt(lx, ly))
 			return RigidAt(x, y)?.Material ?? c.SolidMatAt(i);
-		if (c.Mat[i] != 0)
-			return c.Mat[i];
+		ushort mat = c.ReadMaterial(i);
+		if (mat != 0)
+			return mat;
 		if (c.HostAt(lx, ly) == 0)
 			return 0;
 		BlobsAtHostLiquid++;
+		hitHost = true;
 		return -1;
 	}
 
@@ -2069,9 +2295,9 @@ public sealed partial class CellWorld
 	/// A blob's output at a cell: a cell changes now, a tile's pixel through the host. False where nothing changed. A
 	/// restricted blob converts the cells it takes (<see cref="Convert"/>); an unrestricted one writes over them.
 	/// </summary>
-	private bool BlobPut(int x, int y, ushort mat, bool converts, bool fungal)
+	private bool BlobPut(int x, int y, ushort mat, bool converts, bool fungal, ref bool hitHost)
 	{
-		int cur = BlobMaterial(x, y);
+		int cur = BlobMaterial(x, y, ref hitHost);
 		if (cur < 0) return false;
 		if (fungal) {
 			int output = converts ? Rules.FungalReactionOutput(mat, (ushort)cur) : Rules.FungalSlotOf(mat);
@@ -3528,8 +3754,13 @@ public sealed partial class CellWorld
 			}
 			c.Deferred.Clear();
 			CollectBarrelSoil(c);
-			foreach (CellBlob b in c.Blobs)
-				WriteBlob(b);
+			for (int bi = 0; bi < c.Blobs.Count; bi++) {
+				CellBlob b = c.Blobs[bi];
+				if (b.PairedNext && bi + 1 < c.Blobs.Count)
+					WriteBlobPair(b, c.Blobs[++bi]);
+				else
+					WriteBlob(b);
+			}
 			c.Blobs.Clear();
 			CommitGroundVegetation(c, ref engineRandom);
 			// The native pass submits this worker's blasts while the later workers' writes are still pending.

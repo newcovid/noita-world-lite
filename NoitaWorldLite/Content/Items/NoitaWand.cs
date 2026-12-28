@@ -432,6 +432,7 @@ public static class WandCaster
 {
 	public static CastResult LastResult { get; private set; }
 	internal static Vector2 LastRecoil { get; private set; }
+	internal static Vector2 LastRecoilApplied { get; private set; }
 	internal static readonly System.Collections.Generic.List<Core.Entities.NoitaEntity> LastProjectiles = new();
 
 	private static readonly HashSet<string> Noted = new();
@@ -466,6 +467,8 @@ public static class WandCaster
 	private static bool Cast(Player player, WandState state, int tier, Vector2 target, WandLook? look, OwnerCastMotion? ownerMotion, out uint shotRgb, Item heldItem = null)
 	{
 		shotRgb = 0;
+		LastRecoil = Vector2.Zero;
+		LastRecoilApplied = Vector2.Zero;
 		TWorld w = TWorld.Instance;
 		if (!Authority.Write() || w == null || NoitaRuntime.Engine == null || player.shimmering || PlayerCessation.IsAbsent(player) || ControlSuppressionPlayer.IsBlocked(player))
 			return false;
@@ -505,7 +508,7 @@ public static class WandCaster
 		if (!empty && player.whoAmI == Main.myPlayer)
 			Runtime.CameraShake.Kick(dir);
 		LastRecoil = RecoilImpulse(dir, r.Recoil);
-		player.velocity += LastRecoil;
+		LastRecoilApplied = NoitaImpulsePlayer.ApplyImpulse(player, LastRecoil);
 		if (r.Recoil > 70)
 			Note("recoil", "recoil over 70 marks the frame for Noita's camera, which then catches up with a player flung by two such shots; Terraria's camera follows the player without lag, so there is nothing to catch up");
 		money.Complete();
@@ -514,7 +517,7 @@ public static class WandCaster
 	}
 
 	internal static Vector2 RecoilImpulse(Vector2 direction, float recoil) =>
-		recoil > 0 ? -direction * recoil * NoitaScale.Dt * NoitaScale.Px : Vector2.Zero;
+		NoitaImpulsePlayer.ToXna(Core.Physics.CharacterImpulseChannel.RecoilImpulse(NoitaImpulsePlayer.ToNumeric(direction), recoil));
 
 	internal static CastResult Draw(CasterInventory inventory, WandEngine engine, WandState state, NoitaEntity shooter,
 		long frame, IReadOnlyList<string> modifiers, bool unlimited, Func<NoitaEntity, bool> canPayMoneyMagic = null,

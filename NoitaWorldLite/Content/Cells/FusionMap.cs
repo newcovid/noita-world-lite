@@ -15,6 +15,8 @@ namespace NoitaWorld.Content.Cells;
 public static class FusionMap
 {
 	public const string Obsidian = "fusion_obsidian", CrispyHoney = "fusion_crispy_honey", HoneyBlock = "fusion_honey_block", Aether = "fusion_aether";
+	/// <summary>Static solid terrain stand-ins for Terraria mud and soil blocks (preserve hp=2000, acid corrosion, and loose powder debris without passive lava/water erosion).</summary>
+	public const string Mud = "fusion_mud", Soil = "fusion_soil";
 	/// <summary>Terraria's honey and shimmer as matter: Noita's honey under its own name, and a liquid Noita doesn't have.</summary>
 	public const string Honey = "fusion_honey", Shimmer = "fusion_shimmer";
 
@@ -22,7 +24,7 @@ public static class FusionMap
 	public static readonly Dictionary<ushort, string> TileMaterial = new() {
 		[TileID.Stone] = "rock_static", [TileID.Ebonstone] = "rock_static", [TileID.Crimstone] = "rock_static",
 		[TileID.Pearlstone] = "rock_static", [TileID.Granite] = "rock_static_grey", [TileID.Marble] = "rock_static_grey",
-		[TileID.Dirt] = "soil", [TileID.ClayBlock] = "soil", [TileID.Ash] = "soil", [TileID.Mud] = "mud",
+		[TileID.Dirt] = Soil, [TileID.ClayBlock] = Soil, [TileID.Ash] = Soil, [TileID.Mud] = Mud,
 		[TileID.Grass] = "grass", [TileID.CorruptGrass] = "grass", [TileID.CrimsonGrass] = "grass", [TileID.HallowedGrass] = "grass",
 		[TileID.JungleGrass] = "grass", [TileID.MushroomGrass] = "grass",
 		[TileID.Sand] = "sand_static", [TileID.Ebonsand] = "sand_static", [TileID.Crimsand] = "sand_static", [TileID.Pearlsand] = "sand_static",
@@ -35,13 +37,14 @@ public static class FusionMap
 		[TileID.LeafBlock] = "plant_material", [TileID.LivingMahoganyLeaves] = "plant_material", [TileID.HayBlock] = "plant_material",
 		[TileID.Copper] = "copper", [TileID.Tin] = "copper", [TileID.Iron] = "metal", [TileID.Lead] = "metal",
 		[TileID.Silver] = "silver", [TileID.Tungsten] = "silver", [TileID.Gold] = "gold_static", [TileID.Platinum] = "gold_static",
-		[TileID.Obsidian] = Obsidian, [TileID.Glass] = "glass_static", [TileID.Meteorite] = "meteorite_static",
+		[TileID.Obsidian] = Obsidian, [TileID.ObsidianBrick] = "lavarock_static", [TileID.HellstoneBrick] = "lavarock_static",
+		[TileID.Glass] = "glass_static", [TileID.Meteorite] = "meteorite_static",
 		[TileID.BoneBlock] = "bone_static", [TileID.Hellstone] = "lavarock_static", [TileID.CrispyHoneyBlock] = CrispyHoney,
 		[TileID.HoneyBlock] = HoneyBlock, [TileID.ShimmerBlock] = Aether,
-		// the rest of vanilla's natural ground (dungeon, lihzahrd and obsidian bricks stay out: progression structures)
+		// the rest of vanilla's natural ground (dungeon and lihzahrd bricks are pickaxe-gated to rock_hard)
 		[TileID.CorruptHardenedSand] = "sand_static", [TileID.CrimsonHardenedSand] = "sand_static", [TileID.HallowHardenedSand] = "sand_static",
 		[TileID.CorruptSandstone] = "sand_static", [TileID.CrimsonSandstone] = "sand_static", [TileID.HallowSandstone] = "sand_static",
-		[TileID.Silt] = "soil", [TileID.Slush] = "snow_static", [TileID.AshGrass] = "soil",
+		[TileID.Silt] = Soil, [TileID.Slush] = "snow_static", [TileID.AshGrass] = Soil,
 		[TileID.CorruptJungleGrass] = "grass", [TileID.CrimsonJungleGrass] = "grass",
 		[TileID.GreenMoss] = "rock_static", [TileID.BrownMoss] = "rock_static", [TileID.RedMoss] = "rock_static",
 		[TileID.BlueMoss] = "rock_static", [TileID.PurpleMoss] = "rock_static", [TileID.LavaMoss] = "rock_static",
@@ -105,6 +108,7 @@ public static class FusionMap
 	/// </summary>
 	public static readonly Dictionary<string, string> LooseForm = new() {
 		["sand_static"] = "sand", ["snow_static"] = "snow", ["bone_static"] = "bone", ["coal_static"] = "coal",
+		[Mud] = "mud", [Soil] = "soil",
 	};
 
 	/// <summary>
@@ -131,9 +135,15 @@ public static class FusionMap
 			Durability: 10, Hp: 2000, Tags: fusionSolidTags));
 		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Aether, CellKind.Solid, 8, 0xFFF0C8E6,
 			Durability: 10, Hp: 2000, Tags: fusionSolidTags));
-		// Terraria's honey flows as Noita's; not among the materials transmutation and alchemy pick from
+		// Static earth stand-ins for Terraria mud/dirt/clay/ash/silt: keep hp=2000 and acid/dig/explosion feel,
+		// without [meltable_to_lava] or passive water->mud / lava-blob erosion; blasted debris loosens back to mud/soil.
+		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Mud, CellKind.Solid, 6, 0xFF213E36,
+			Durability: 8, Hp: 2000, Tags: fusionSolidTags));
+		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Soil, CellKind.Solid, 6, 0xFF1E3136,
+			Durability: 8, Hp: 2000, Tags: fusionSolidTags));
+		// Terraria's honey flows as Noita's; exclude alchemy/transmutation and fire/lava->lava melting tags
 		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Honey, CellKind.Powder, 10, 0xFF5ABDE8, Parent: "honey",
-			DropTags: new[] { "[chaotic_transmutation]", "[alchemy]" }));
+			DropTags: new[] { "[chaotic_transmutation]", "[alchemy]", "[meltable_by_fire]", "[meltable_to_lava_fast]" }));
 		// Terraria's shimmer: pale violet, lighter than water, non-conductive, gently luminous in pixel state, and protected
 		// against spell conversion or blast destruction (only explicit Terraria liquid merges turn it into aetherium).
 		spec.SyntheticMaterials.Add(new FusionSpec.Synthetic(Shimmer, CellKind.Liquid, 3, 0xC8F0B4DC,

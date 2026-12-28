@@ -38,11 +38,14 @@ internal sealed partial class CooperativeMovement : ModSystem
 
 	internal static bool ClientOwns => Main.netMode == NetmodeID.MultiplayerClient && NetworkSession.Client != null;
 	internal static bool Owns(NetworkPeer peer) => peer.Guard.Ready || peer.Projection.InitialReady;
+	internal static bool IsOwnedRemote(int slot) => Main.netMode == NetmodeID.Server &&
+		NetworkSession.Peers.TryGetValue(slot, out var peer) && Owns(peer);
 	internal static CastPlayerPose Pose(Player player) => new(player.position.X, player.position.Y, player.velocity.X, player.velocity.Y);
 	internal static void Apply(Player player, CastPlayerPose pose)
 	{
 		player.position = new(pose.X, pose.Y);
 		player.velocity = new(pose.VX, pose.VY);
+		Runtime.NoitaImpulsePlayer.SyncHostVelocity(player);
 	}
 
 	public override void Load()
@@ -100,8 +103,10 @@ internal sealed partial class CooperativeMovement : ModSystem
 		var before = Pose(player);
 		orig(player, destination, style, extraInfo);
 		if (Main.netMode != NetmodeID.MultiplayerClient) return;
-		if (style == TeleportationStyleID.RodOfDiscord && extraInfo == Runtime.TeleportProjectileBehaviour.ResetYVelocityMark)
+		if (style == TeleportationStyleID.RodOfDiscord && extraInfo == Runtime.TeleportProjectileBehaviour.ResetYVelocityMark) {
 			Runtime.TeleportProjectileBehaviour.ApplyYVelocityReset(player);
+			Runtime.NoitaImpulsePlayer.SyncHostVelocity(player);
+		}
 		if (player.whoAmI == Main.myPlayer && Pose(player) != before) {
 			ExpectRecoilEpoch(null);
 			SupersedeHookPull(player);
@@ -113,6 +118,7 @@ internal sealed partial class CooperativeMovement : ModSystem
 	private static void ObserveSpawn(On_Player.orig_Spawn orig, Player self, PlayerSpawnContext context)
 	{
 		orig(self, context);
+		Runtime.NoitaImpulsePlayer.Reset(self);
 		if (Main.netMode == NetmodeID.MultiplayerClient && self.whoAmI == Main.myPlayer) {
 			ExpectRecoilEpoch(null);
 			SupersedeHookPull(self);

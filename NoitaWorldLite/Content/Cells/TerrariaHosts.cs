@@ -63,6 +63,19 @@ public sealed class TileSolids : ISolidProvider, ISolidDurabilityProvider
 		}
 	}
 
+	public bool FillTileSolid(CellChunk c, int tx, int ty)
+	{
+		int lx0 = (tx - c.CX * CellChunk.TilesPerSide) * WorldScale.NoitaPixelsPerTile;
+		int ly0 = (ty - c.CY * CellChunk.TilesPerSide) * WorldScale.NoitaPixelsPerTile;
+		ulong px = SolidMask(tx, ty, out ushort chem);
+		c.SetThawableCarrier(lx0, ly0, px != 0 && chem != 0 && MatterSystem.Rules.WarmthMeltsTo[chem] != 0 &&
+			(Multiplayer.TerrainPrediction.Simulating && Multiplayer.TerrainPrediction.TryLocalChange(tx, ty, out var changed)
+				? changed.Look != null && changed.Material == chem : CrystallizedAppearance.MaterialOf(tx, ty, Main.tile[tx, ty].TileType) == chem));
+		for (int b = 0; b < WorldScale.TileArea; b++)
+			c.SetHostSolid(lx0 + (b & WorldScale.TileMask), ly0 + (b >> WorldScale.TileBits), (px >> b & 1) != 0, chem);
+		return true;
+	}
+
 	/// <summary>
 	/// Which of a tile's native cells are solid to matter (bit ly × side + lx), and the tile's Noita material. Noita ground
 	/// covers exactly its pixels (a plant tile's grass none), a bitten tile the pixels it has left, other solid tiles their
@@ -224,15 +237,21 @@ public sealed class TerrariaLiquids : ILiquidHost, IBarrelLiquidHost
 			!GroundBites.TryGetBite(tx, ty, out _);
 	}
 
-	public bool WaterPassage(int tx, int ty)
+	public bool WaterPassage(int tx, int ty) => LiquidPassage(tx, ty, 1);
+
+	public bool LiquidPassage(int tx, int ty, byte kind)
 	{
-		if (!WorldGen.InWorld(tx, ty)) return false;
+		if (kind == 0 || !WorldGen.InWorld(tx, ty)) return false;
+		// Full-block sprite corner apertures (NativeTerrainMasks) only exchange non-erosive water/shimmer;
+		// resting lava and honey pools keep full solid banks sealed (visual seams stay rendered by WaterSeamCoverage),
+		// while genuine slopes and half-blocks pass all four host liquids.
+		bool allowFullBlockAperture = kind is 1 or 4;
 		if (Multiplayer.TerrainPrediction.Simulating && Multiplayer.TerrainPrediction.ReadCollision(tx, ty, out var changed))
 			return changed.BlocksRay && (changed.Flags & PredictedTileFlags.Bitten) == 0 && Ordinary(changed.Type) &&
-				(changed.Shape != PixelMasks.Solid || TileSolids.NativeOpen(tx, ty, changed) != 0);
+				(changed.Shape != PixelMasks.Solid || allowFullBlockAperture && TileSolids.NativeOpen(tx, ty, changed) != 0);
 		Tile tile = Main.tile[tx, ty];
 		return tile.HasUnactuatedTile && Ordinary(tile.TileType) && !GroundBites.TryGetBite(tx, ty, out _) &&
-			(tile.BlockType != BlockType.Solid || NativeTerrainMasks.ForMatter(tx, ty, tile) != 0 && !CrystallizedAppearance.Draws(tx, ty));
+			(tile.BlockType != BlockType.Solid || allowFullBlockAperture && NativeTerrainMasks.ForMatter(tx, ty, tile) != 0 && !CrystallizedAppearance.Draws(tx, ty));
 
 		static bool Ordinary(ushort type) => Main.tileSolid[type] && !Main.tileSolidTop[type] && !Main.tileFrameImportant[type] &&
 			type != Terraria.ModLoader.ModContent.TileType<BarrierTile>() && !NoitaTileKinds.IsNoitaTile(type);

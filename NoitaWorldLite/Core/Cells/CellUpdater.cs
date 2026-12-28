@@ -2242,12 +2242,29 @@ internal struct CellUpdater
 			ChunkOf(cx3, cy3).CastAt(Index(cx3, cy3))) : CellCastOrigin.Current);
 		if (hasThird && ChunkOf(cx3, cy3).HostAt(cx3 & CellChunk.Mask, cy3 & CellChunk.Mask) == 0)
 			Apply(cx3, cy3, cr.Out3, 0, false, third, third, 0, fungal);
-		// The neighbour's blob queues before the cell's own, as in Noita.
-		if (!host || !fungal)
-			Apply(nx, ny, out2, def.BlobRadius2, def.BlobRestrict2, n, cr.In2, cr.Cosmetic, fungal, natural && leftFire ? n : (ushort)0);
 		int firstOperand = cr.In1 >= 0 ? cr.In1 : _r.EffectiveOf(self);
-		Apply(x, y, out1, def.BlobRadius1, def.BlobRestrict1, fungal ? m : self, firstOperand, cr.Cosmetic, fungal,
-			natural && rightFire ? m : (ushort)0, lifted);
+		ushort firstSlot = fungal ? m : self;
+		bool queuesBlob1 = def.BlobRadius1 > 0 && WillQueueBlob(out1, def.BlobRestrict1, firstSlot, firstOperand, fungal);
+		bool queuesBlob2 = (!host || !fungal) && def.BlobRadius2 > 0 && WillQueueBlob(out2, def.BlobRestrict2, n, cr.In2, fungal);
+		// Only pair strictly restricted disjoint two-sided blobs that can meet a host liquid; unrestricted,
+		// cross-writing, or pure Noita reactions keep Noita's native blob2-then-blob1 order so blob1 owns the center.
+		bool involvesHostLiquid = _r.LiquidKind[firstSlot] != 0 || _r.LiquidKind[n] != 0 || fungal;
+		bool canPair = involvesHostLiquid && queuesBlob1 && queuesBlob2 && def.BlobRestrict1 && def.BlobRestrict2 &&
+			firstSlot != n && out1 != n && out2 != firstSlot;
+		if (canPair) {
+			// Pair both blobs (reactant 1 first) so host-liquid blocking on side 1 caps side 2 symmetrically.
+			Apply(x, y, out1, def.BlobRadius1, def.BlobRestrict1, firstSlot, firstOperand, cr.Cosmetic, fungal,
+				natural && rightFire ? m : (ushort)0, lifted, pairedNext: true);
+			Apply(nx, ny, out2, def.BlobRadius2, def.BlobRestrict2, n, cr.In2, cr.Cosmetic, fungal,
+				natural && leftFire ? n : (ushort)0);
+		}
+		else {
+			// The neighbour's blob queues before the cell's own, as in Noita.
+			if (!host || !fungal)
+				Apply(nx, ny, out2, def.BlobRadius2, def.BlobRestrict2, n, cr.In2, cr.Cosmetic, fungal, natural && leftFire ? n : (ushort)0);
+			Apply(x, y, out1, def.BlobRadius1, def.BlobRestrict1, firstSlot, firstOperand, cr.Cosmetic, fungal,
+				natural && rightFire ? m : (ushort)0, lifted);
+		}
 		if (asFire) return;
 		if (def.Explosion != null && Volatile.Read(ref _w.BurnExplosionQueued) == 0 && R01() < def.ExplosionChance &&
 			Interlocked.CompareExchange(ref _w.BurnExplosionQueued, 1, 0) == 0) {
@@ -2321,14 +2338,21 @@ internal struct CellUpdater
 		output > 0 && (material == _r.Id("ice_static") && output == _w.Water ||
 			material == _r.Id("snow_static") && (output == _w.Water || output == _w.Steam));
 
+	private bool WillQueueBlob(int output, bool restrict, ushort slot, int operand, bool fungal)
+	{
+		ushort input = !fungal ? slot : operand >= 0 ? (ushort)operand : _r.EffectiveOf(slot);
+		ushort o = output < 0 ? input : (ushort)output;
+		return !restrict || o != input;
+	}
+
 	private void Apply(int x, int y, int output, int blob, bool restrict, ushort slot, int operand,
-		ushort cosmetic, bool fungal, ushort naturalExpected = 0, bool lifted = false)
+		ushort cosmetic, bool fungal, ushort naturalExpected = 0, bool lifted = false, bool pairedNext = false)
 	{
 		if (blob > 0) {
 			ushort input = !fungal ? slot : operand >= 0 ? (ushort)operand : _r.EffectiveOf(slot);
 			ushort o = output < 0 ? input : (ushort)output;
 			if (!restrict || o != input)
-				_c.Blobs.Add(new CellBlob(WorldX(x), WorldY(y), o, blob, restrict, input, cosmetic) { Fungal = fungal });
+				_c.Blobs.Add(new CellBlob(WorldX(x), WorldY(y), o, blob, restrict, input, cosmetic) { Fungal = fungal, PairedNext = pairedNext });
 			return;
 		}
 		if (fungal)

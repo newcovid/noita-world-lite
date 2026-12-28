@@ -464,9 +464,10 @@ internal static partial class BodyCells
 	public static void Unstamp()
 	{
 		foreach (var (chunk, rows) in Walls)
-			if (chunk.SolidVersion == rows.Version)
+			if (chunk.SolidRebuildVersion == rows.Version)
 				for (int row = 0; row < CellChunk.Size; row++)
-					chunk.Solid[row] &= ~rows.Bits[row];
+					if (rows.Bits[row] != 0)
+						chunk.UnstampTempSolid(row, rows.Bits[row]);
 		ResetWalls();
 		foreach (var (x, y, material, radius, source) in Blasts) {
 			using var origin = CellOrigin.Enter(source);
@@ -1550,15 +1551,15 @@ internal static partial class BodyCells
 	{
 		if (_lastWallChunk != c) {
 			if (!Walls.TryGetValue(c, out _lastWallRows)) {
-				_lastWallRows = new(c.SolidVersion);
+				_lastWallRows = new(c.SolidRebuildVersion);
 				Array.Clear(_lastWallRows.Bits, 0, CellChunk.Size);
 				Walls.Add(c, _lastWallRows);
 			}
 			_lastWallChunk = c;
 		}
-		if (_lastWallRows.Version != c.SolidVersion) {
-			// A host refresh replaced the old walls. Only remember the new temporary bits.
-			_lastWallRows.Version = c.SolidVersion;
+		if (_lastWallRows.Version != c.SolidRebuildVersion) {
+			// A full host refresh replaced the old walls. Only remember the new temporary bits.
+			_lastWallRows.Version = c.SolidRebuildVersion;
 			Array.Clear(_lastWallRows.Bits, 0, CellChunk.Size);
 		}
 		return _lastWallRows.Bits;
@@ -1568,7 +1569,7 @@ internal static partial class BodyCells
 	{
 		ulong[] wallBits = GetWallBits(c);
 		ulong bit = 1UL << lx;
-		c.Solid[ly] |= bit;
+		c.StampTempSolid(lx, ly);
 		wallBits[ly] |= bit;
 		Taken.Set(key, body, 0);
 		LastPixels++;

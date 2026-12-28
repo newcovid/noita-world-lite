@@ -53,7 +53,7 @@ internal sealed partial class CastMatter
 	{
 		_owner = owner;
 		_clockOffset = frame - (long)Main.GameUpdateCount;
-		_liquids = new(ReadLiquid, _host.Sealed, _host.WaterPassage);
+		_liquids = new(ReadLiquid, _host.Sealed, _host.WaterPassage, _host.LiquidPassage);
 		Cells = new(rules, Main.maxTilesX * WorldScale.NoitaPixelsPerTile, Main.maxTilesY * WorldScale.NoitaPixelsPerTile) {
 			Solids = new TileSolids(), Liquids = _liquids, Tiles = new TerrariaTiles(), DropInWalls = true, ExternalTemperatureReact = HostTemperature.React,
 			MadeColour = MatterSystem.MadeColour, ModifiersAt = Content.World.NoitaBiomeModifiers.CellRules,

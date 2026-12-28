@@ -82,7 +82,7 @@ internal static class HostTemperature
 			ulong remaining = TileSolids.SolidMask(tx, ty, out ushort current);
 			int lx = tx * WorldScale.NoitaPixelsPerTile & CellChunk.Mask, ly = ty * WorldScale.NoitaPixelsPerTile & CellChunk.Mask;
 			for (int b = 0; b < WorldScale.TileArea; b++)
-				chunk.SetSolid(lx + (b & WorldScale.TileMask), ly + (b >> WorldScale.TileBits), (remaining >> b & 1) != 0, current);
+				chunk.SetHostSolid(lx + (b & WorldScale.TileMask), ly + (b >> WorldScale.TileBits), (remaining >> b & 1) != 0, current);
 			chunk.SolidVersion++;
 			world.WakeAround(x, y, WorldScale.NoitaPixelsPerTile);
 		}

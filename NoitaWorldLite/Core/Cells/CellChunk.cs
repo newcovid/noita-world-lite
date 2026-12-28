@@ -217,6 +217,10 @@ public sealed partial class CellChunk
 	public ushort[] Stamp { get { if (_mat == null) EnsureCells(); return _stamp; } }
 	/// <summary>Row y, bit x: an external solid (tile) occupies the cell.</summary>
 	public readonly ulong[] Solid = new ulong[Size];
+	/// <summary>Row y, bit x: temporary body-wall bits currently stamped into <see cref="Solid"/>; incremental host
+	/// solid writes clear overwritten pixels here so unstamping preserves newly written tiles while still clearing
+	/// unrelated temporary body walls in the same chunk.</summary>
+	private ulong[] _tempSolid;
 	/// <summary>Material an external solid stands for (rock_static for stone...), 0 = unknown/inert.</summary>
 	private ushort[] _solidMat;
 	public ushort[] SolidMat => _solidMat ??= RentUshortArea();
@@ -410,6 +414,10 @@ public sealed partial class CellChunk
 	/// <summary>Bumped whenever this chunk's solids change (host tiles refreshed, solid matter made or gone): rigid-body
 	/// terrain is rebuilt when it differs.</summary>
 	public int SolidVersion;
+
+	/// <summary>Bumped only when <see cref="Solid"/> is cleared and rebuilt for the whole chunk: temporary body-wall
+	/// stampers compare this version so incremental tile refreshes never skip unstamping unrelated bodies.</summary>
+	public int SolidRebuildVersion;
 
 	/// <summary>Non-empty cells (exact between steps).</summary>
 	private long[] _naturalBoxHeat;
@@ -622,19 +630,55 @@ public sealed partial class CellChunk
 
 	public bool IsSolidAt(int lx, int ly) => (Solid[ly] >> lx & 1UL) != 0;
 
+	internal bool IsTempSolidAt(int lx, int ly) => _tempSolid != null && (_tempSolid[ly] >> lx & 1UL) != 0;
+
+	internal void StampTempSolid(int lx, int ly)
+	{
+		ulong bit = 1UL << lx;
+		Solid[ly] |= bit;
+		(_tempSolid ??= new ulong[Size])[ly] |= bit;
+	}
+
+	internal void UnstampTempSolid(int ly, ulong bits)
+	{
+		if (_tempSolid == null)
+			return;
+		ulong active = _tempSolid[ly] & bits;
+		if (active == 0)
+			return;
+		Solid[ly] &= ~active;
+		_tempSolid[ly] &= ~active;
+	}
+
+	internal void ClearTempSolids()
+	{
+		if (_tempSolid != null)
+			Array.Clear(_tempSolid);
+	}
+
+	internal void SetHostSolid(int lx, int ly, bool solid, ushort material = 0)
+	{
+		if (!solid && IsTempSolidAt(lx, ly))
+			return;
+		SetSolid(lx, ly, solid, material);
+	}
+
 	public void SetSolid(int lx, int ly, bool solid, ushort material = 0)
 	{
 		InvalidatePool(BlockOf(lx, ly));
 		int i = ly << Bits | lx;
+		ulong bit = 1UL << lx;
+		if (_tempSolid != null)
+			_tempSolid[ly] &= ~bit;
 		if (solid) {
-			Solid[ly] |= 1UL << lx;
+			Solid[ly] |= bit;
 			if (material != 0)
 				(_solidMat ??= RentUshortArea())[i] = material;
 			else if (_solidMat != null)
 				_solidMat[i] = 0;
 		}
 		else {
-			Solid[ly] &= ~(1UL << lx);
+			Solid[ly] &= ~bit;
 			if (_solidMat != null)
 				_solidMat[i] = 0;
 		}

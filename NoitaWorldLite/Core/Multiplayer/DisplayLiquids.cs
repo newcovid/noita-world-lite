@@ -22,6 +22,7 @@ public sealed class DisplayLiquids : IDisplayLiquidHost
 	private readonly Func<int, int, (byte Kind, byte Amount)> _outside;
 	private readonly Func<int, int, bool> _sealed;
 	private readonly Func<int, int, bool> _waterPassage;
+	private readonly Func<int, int, byte, bool> _liquidPassage;
 	internal Action<int, int> VolumeChanged = null;
 
 	/// <param name="outside">The level of a tile whose chunk has none here (the client's own tile).</param>
@@ -29,10 +30,19 @@ public sealed class DisplayLiquids : IDisplayLiquidHost
 	/// <param name="waterPassage">The native slopes that exchange water through their open pixels.</param>
 	public DisplayLiquids(Func<int, int, (byte Kind, byte Amount)> outside, Func<int, int, bool> sealedAt = null,
 		Func<int, int, bool> waterPassage = null)
+		: this(outside, sealedAt, waterPassage, null) { }
+
+	/// <param name="outside">The level of a tile whose chunk has none here (the client's own tile).</param>
+	/// <param name="sealedAt">The host's watertight blocks (<see cref="ILiquidHost.Sealed"/>).</param>
+	/// <param name="waterPassage">The native slopes that exchange water through their open pixels.</param>
+	/// <param name="liquidPassage">Optional per-liquid-kind passage predicate (<see cref="ILiquidHost.LiquidPassage"/>).</param>
+	public DisplayLiquids(Func<int, int, (byte Kind, byte Amount)> outside, Func<int, int, bool> sealedAt,
+		Func<int, int, bool> waterPassage, Func<int, int, byte, bool> liquidPassage)
 	{
 		_outside = outside;
 		_sealed = sealedAt;
 		_waterPassage = waterPassage;
+		_liquidPassage = liquidPassage;
 	}
 
 	public bool Holds(ChunkKey key) => _levels.ContainsKey(key);
@@ -77,7 +87,10 @@ public sealed class DisplayLiquids : IDisplayLiquidHost
 
 	public bool Sealed(int tx, int ty) => _sealed?.Invoke(tx, ty) ?? false;
 
-	public bool WaterPassage(int tx, int ty) => _waterPassage?.Invoke(tx, ty) ?? false;
+	public bool WaterPassage(int tx, int ty) => _waterPassage?.Invoke(tx, ty) ?? _liquidPassage?.Invoke(tx, ty, 1) ?? false;
+
+	public bool LiquidPassage(int tx, int ty, byte kind) =>
+		kind > 0 && (_liquidPassage != null ? _liquidPassage(tx, ty, kind) : _waterPassage?.Invoke(tx, ty) ?? false);
 
 	/// <summary>The chunk's levels as they read now (its own, else the outside's).</summary>
 	private byte[] Read(ChunkKey key)

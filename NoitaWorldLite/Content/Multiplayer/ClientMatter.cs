@@ -69,7 +69,7 @@ public sealed class ClientMatter : ModSystem
 				ModifiersAt = Content.World.NoitaBiomeModifiers.CellRules,
 				Cameras = MatterSystem.Cameras,
 				MadeColour = MatterSystem.MadeColour,
-			}, new DisplayLiquids((tx, ty) => (Tiles.LiquidAt(tx, ty, out byte amount), amount), Tiles.Sealed, Tiles.WaterPassage));
+			}, new DisplayLiquids((tx, ty) => (Tiles.LiquidAt(tx, ty, out byte amount), amount), Tiles.Sealed, Tiles.WaterPassage, Tiles.LiquidPassage));
 			Timeline.CurrentWorkerBasis = (key, revision) =>
 				ReferenceEquals(replica, NetworkSession.Replica) && replica.Get(key)?.Revision == revision;
 			// the server's electrified cells are laid over the copy (ElectricReplica); Terraria's water they run in is the client's tiles'

@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using NoitaWorld.Content.Diagnostics;
+using NoitaWorld.Content.Runtime;
 using NoitaWorld.Core.Multiplayer;
 using Terraria;
 
@@ -20,7 +21,7 @@ internal static class CastRecoil
 	}
 
 	private static readonly ConditionalWeakTable<NetworkPeer, Stream> Streams = new();
-	private static readonly Dictionary<CastInputKey, Vector2> LocalImpulses = new();
+	private static readonly Dictionary<CastInputKey, (Vector2 Requested, Vector2 Applied)> LocalImpulses = new();
 	private static readonly Queue<CastInputKey> ImpulseOrder = new();
 	internal static uint LocalThrough { get; private set; }
 
@@ -34,24 +35,25 @@ internal static class CastRecoil
 
 	internal static void Apply(Player player, CastInputKey key, Vector2 impulse)
 	{
-		if (impulse == Vector2.Zero || key.Input <= LocalThrough || !LocalImpulses.TryAdd(key, impulse)) return;
+		if (impulse == Vector2.Zero || key.Input <= LocalThrough || LocalImpulses.ContainsKey(key)) return;
 		var before = CooperativeMovement.Pose(player);
-		player.velocity += impulse;
+		var applied = NoitaImpulsePlayer.ApplyImpulse(player, impulse);
+		LocalImpulses.Add(key, (impulse, applied));
 		LocalThrough = key.Input;
 		ImpulseOrder.Enqueue(key);
 		while (ImpulseOrder.Count > WandUpdateQueue.RetainedResults) LocalImpulses.Remove(ImpulseOrder.Dequeue());
-		RuntimeDiagnostics.Observer?.Event("cast_chain_shooter_recoil", new { phase = "predicted", key, impulse, before, after = CooperativeMovement.Pose(player) });
+		RuntimeDiagnostics.Observer?.Event("cast_chain_shooter_recoil", new { phase = "predicted", key, impulse, applied, before, after = CooperativeMovement.Pose(player) });
 	}
 
 	internal static bool Confirm(DamageOutcome outcome)
 	{
 		var formal = new Vector2(outcome.ImpulseX, outcome.ImpulseY);
 		bool matched = LocalImpulses.Remove(outcome.RecoilCast, out var local) &&
-			Vector2.DistanceSquared(formal, local) <= .0001f;
-		if (!matched) Main.LocalPlayer.velocity += formal - local;
+			Vector2.DistanceSquared(formal, local.Requested) <= .0001f;
+		if (!matched) NoitaImpulsePlayer.ApplyImpulse(Main.LocalPlayer, formal - local.Applied);
 		LocalThrough = Math.Max(LocalThrough, outcome.RecoilCast.Input);
 		RuntimeDiagnostics.Observer?.Event("cast_chain_shooter_recoil", new { phase = "received", outcome.Event, key = outcome.RecoilCast,
-			matched, local, formal, owner = CooperativeMovement.Pose(Main.LocalPlayer),
+			matched, local = local.Requested, formal, owner = CooperativeMovement.Pose(Main.LocalPlayer),
 			official = new CastPlayerPose(outcome.PositionX, outcome.PositionY, outcome.VelocityX, outcome.VelocityY) });
 		return matched;
 	}

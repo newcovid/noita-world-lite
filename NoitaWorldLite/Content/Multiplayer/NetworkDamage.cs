@@ -246,7 +246,9 @@ public sealed class NetworkDamage : ModSystem
 				CastMovementReplica.NativeIdentityChanged(result.Player);
 			player.position = new(result.PositionX, result.PositionY);
 			player.velocity = new(result.VelocityX, result.VelocityY);
+			NoitaImpulsePlayer.SyncHostVelocity(player);
 		}
+		if (result.Dead) NoitaImpulsePlayer.Reset(player);
 		if (owner && (result.Motion != DamageMotion.None || result.Dead))
 			CooperativeMovement.ExpectRecoilEpoch(matched && ownerWasAlive && !result.Dead && result.Delta == 0 &&
 				CooperativeMovement.Pose(player) == beforeMotion ? result.RecoilCast : null);

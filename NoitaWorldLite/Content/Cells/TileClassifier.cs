@@ -30,8 +30,8 @@ public static class TileClassifier
 	public static string MaterialOf(Kind k) => k switch {
 		Kind.Sand => "sand_static",
 		Kind.Sandstone => "sandstone",
-		Kind.Soil => "soil",
-		Kind.Mud => "mud",
+		Kind.Soil => FusionMap.Soil,
+		Kind.Mud => FusionMap.Mud,
 		Kind.Snow => "snow_static",
 		Kind.Ice => "ice_static",
 		Kind.Grass => "grass",
@@ -90,7 +90,7 @@ public static class TileClassifier
 		("fungus", Kind.Fungus), ("fungal", Kind.Fungus), ("mycelium", Kind.Fungus), ("shroom", Kind.Fungus), ("mushroom", Kind.Fungus),
 		("slag", Kind.LavaRock), ("magma", Kind.LavaRock), ("basalt", Kind.LavaRock), ("scoria", Kind.LavaRock), ("pumice", Kind.LavaRock),
 		("cinder", Kind.LavaRock), ("brimstone", Kind.LavaRock), ("mantle", Kind.LavaRock), ("obsidian", Kind.LavaRock),
-		("molten", Kind.LavaRock), ("lava", Kind.LavaRock),
+		("hellstone", Kind.LavaRock), ("molten", Kind.LavaRock), ("lava", Kind.LavaRock),
 		("stone", Kind.Rock), ("rock", Kind.Rock), ("slate", Kind.Rock), ("shale", Kind.Rock), ("marble", Kind.Rock),
 		("granite", Kind.Rock), ("cobble", Kind.Rock), ("crag", Kind.Rock), ("coral", Kind.Rock), ("chalk", Kind.Rock),
 		("bedrock", Kind.Rock), ("boulder", Kind.Rock), ("cliff", Kind.Rock), ("crust", Kind.Rock), ("geode", Kind.Rock),
@@ -169,7 +169,11 @@ public static class TileClassifier
 			}
 		}
 		if (why != null) {
-			// brickwork, planks, plating, glass
+			// Volcanic/obsidian brickwork (e.g. ObsidianBrick, HellstoneBrick, BrimstoneBrick) stays lava-resistant.
+			if (kind == Kind.Brick && GroundWord(words, out Kind volcanic) && volcanic == Kind.LavaRock) {
+				kind = Kind.LavaRock;
+				why = "volcanic brickwork";
+			}
 		}
 		else if (GroundWord(words, out Kind byName)) {
 			kind = byName;

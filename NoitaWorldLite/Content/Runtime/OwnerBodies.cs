@@ -875,16 +875,16 @@ internal sealed partial class OwnerBodies : IDisposable
 			if (c.IsSolidAt(lx, ly) || c.Mat[(ly << CellChunk.Bits) | lx] != 0)
 				continue;
 			ulong bit = 1ul << lx;
-			c.Solid[ly] |= bit;
-			_walls.Add((c, ly, bit, c.SolidVersion));
+			c.StampTempSolid(lx, ly);
+			_walls.Add((c, ly, bit, c.SolidRebuildVersion));
 		}
 	}
 
 	internal void UnstampMatter()
 	{
 		foreach (var(chunk, row, bit, version)in _walls)
-			if (chunk.SolidVersion == version)
-				chunk.Solid[row] &= ~bit;
+			if (chunk.SolidRebuildVersion == version)
+				chunk.UnstampTempSolid(row, bit);
 		_walls.Clear();
 		foreach (var(key, p)in _placed)
 		{

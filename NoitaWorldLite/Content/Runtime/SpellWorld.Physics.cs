@@ -88,14 +88,15 @@ public abstract partial class SpellWorld
 
 	public override void ApplyForce(NoitaEntity entity, float fx, float fy)
 	{
+		if (!float.IsFinite(fx) || !float.IsFinite(fy)) return;
 		if (entity?.First<PhysicsBodyBehaviour>() is { Driven: true } body && body.ApplyForce(fx, fy)) return;
 		if (this is OwnerSpellWorld owner && owner.Bodies.Target(entity) is { } target) { owner.Bodies.PushTarget(target, fx, fy); return; }
 		switch (entity) {
 			case NpcProxy np when this is TWorld && np.Npc.knockBackResist > 0:
-				np.Npc.velocity += NoitaScale.VelToWorld(new Vector2(fx, fy)) * 0.05f * np.Npc.knockBackResist;
+				NoitaImpulsePlayer.AddNpcImpulse(np.Npc, NoitaScale.VelToWorld(new Vector2(fx, fy)) * (0.05f * np.Npc.knockBackResist));
 				break;
 			case PlayerProxy pp when this is TWorld:
-				pp.Player.velocity += NoitaScale.VelToWorld(new Vector2(fx, fy)) * 0.05f;
+				NoitaImpulsePlayer.ApplyImpulse(pp.Player, NoitaScale.VelToWorld(new Vector2(fx, fy)) * 0.05f);
 				break;
 			default:
 				// a rigid body (a prop, a mushroom's cap) takes it in Box2D; anything else as a push on its velocity
