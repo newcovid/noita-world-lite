@@ -1,6 +1,6 @@
 displayName = Noita World Lite
 author = newcovid
-version = 0.7.3
+version = 0.7.4
 homepage = https://wiki.mchaut.top/noita-world-lite/
 side = Both
 sortAfter = MagicStorage

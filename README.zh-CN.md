@@ -11,7 +11,7 @@ Noita World Lite 是面向普通 Terraria 世界的 tModLoader 模组，将 Noit
 - 原生 `gun.lua` 求值、随机法杖、法术卡、背包随地编排、独立法杖魔力池（衔接泰拉魔力备用）及随身背包内有限次法术的黎明自动刷新。
 - 像素物质模拟、液体化学、燃烧、爆炸、导电、逐像素破坏、物理刚体及通用实体组件行为。
 - 11 种可制作翡翠石板（入门石板在工作台用 30 石块、3 坠落之星和 10 凝胶制作；投掷石板可击碎原版罐子、滚刺球与蛛网，物理技巧击杀普通敌怪获得双倍基础钱币）；支持铁/铅砧合成与投掷的巴汗斯尔玛（`evil_eye`，显形附近幽灵与无形敌怪并射出等离子光束）；自然刷新幽灵配套绑定水晶；非卡物品、药瓶／粉末口袋与女巫长袍通过 [LiteItemAcquisition.json](NoitaWorldLite/Data/LiteItemAcquisition.json) 和 [LiteFlaskRecipes.json](NoitaWorldLite/Data/LiteFlaskRecipes.json) 定义。
-- 全部 422 种运行时法术在 [LiteAcquisition.json](NoitaWorldLite/Data/LiteAcquisition.json) 中逐项配置获取路线，按泰拉进度、敌怪家族与群系、Boss、宝藏袋、钓鱼匣、合成与 NPC 商店分配，并通过 [LiteWandRecipes.json](NoitaWorldLite/Data/LiteWandRecipes.json) 提供 5 档跨阶段法杖合成配方与 4 家 NPC 月相轮换法杖货架，普通腐化或猩红世界均可在同一存档集齐。完整图鉴与获取来源见 [公开 Wiki](https://wiki.mchaut.top/noita-world-lite/)。
+- 全部 422 种运行时法术在 [LiteAcquisition.json](NoitaWorldLite/Data/LiteAcquisition.json) 中逐项配置获取路线，按泰拉进度、敌怪家族与群系、Boss、宝藏袋、钓鱼匣、合成与 NPC 商店分配，并通过 [LiteWandRecipes.json](NoitaWorldLite/Data/LiteWandRecipes.json) 提供 6 档跨阶段法杖合成配方与 4 家 NPC 月相轮换法杖货架，普通腐化或猩红世界均可在同一存档集齐。完整图鉴与获取来源见 [公开 Wiki](https://wiki.mchaut.top/noita-world-lite/)。
 - 启用 Lite 新建世界（含普通与特殊种子）时，在天然宝箱空槽追加法杖与法术，并按地图面积与服务端配置 `NaturalPropDensity`（`0–3×`，默认 `1.0×`）在地下、洞穴、水体与地狱生成 26 类原装环境物件、27 液池分层天然魔药瓶与风化洞穴微据点；普通泰拉近战挥砍与远程弹体可直接命中环境刚体、召唤刚体与幽灵水晶。已有世界的宝箱保持原内容，安装后可通过敌怪、Boss、箱匣、商店和配方集齐装备。
 - 192 种 Noita 生物身份及其变体通过 [LiteSpawns.json](NoitaWorldLite/Data/LiteSpawns.json) 接入泰拉群系、事件与进度，具备独立怪物图鉴、击杀计数与旗帜；召唤与变形复用同一实体宿主。
 - 100 项 Noita 天赋实现为泰拉饰品、消耗品、法杖工艺、召唤道具与世界道具；19 个 Noita Boss 使用泰拉原生 Boss 标记与小地图头像。
@@ -20,7 +20,7 @@ Noita World Lite 是面向普通 Terraria 世界的 tModLoader 模组，将 Noit
 - 原版水、熔岩、蜂蜜和微光与全部 Noita 像素液体共享斜坡、半砖及天然岸块开口像素流动，支持角色与刚体接触、泼溅、微光染色及原版/模组抓钩锚定固体物质与刚体。法术破坏与化学作用默认保护玩家背景墙前的建筑、平台、绳索与火把，敌怪地形破坏默认关闭。
 - 多人联机由服务器统一裁定伤害、地形、法杖、物质与掉落，施法端提供顺滑的本地弹道与支持法术的地形切口反馈。
 
-当前版本为 **0.7.3**（联机协议 `257`）。
+当前版本为 **0.7.4**（联机协议 `257`）。
 
 ## 安装、运行时数据与存档
 
