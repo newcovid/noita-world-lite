@@ -193,7 +193,7 @@ public sealed partial class LitePerkMatter : ModPlayer
 				TerrariaPowderAndInstrumentBridge.ClearPlayerBuffs(p, ExtinguishPlayerBuffs);
 			}
 		foreach (NPC npc in Main.ActiveNPCs)
-			if (Explosion.Overlaps(npc.Hitbox, center, worldRadius) &&
+			if (!TWorld.IsTargetProxy(npc) && Explosion.Overlaps(npc.Hitbox, center, worldRadius) &&
 				(npc.onFire || NativeStatuses.Has(tw.NpcEntity(npc), "ON_FIRE"))) {
 				NativeStatuses.PutOut(tw.NpcEntity(npc));
 				if (npc.FindBuffIndex(BuffID.OnFire) is var b and >= 0)
@@ -259,7 +259,7 @@ public sealed partial class LitePerkMatter : ModPlayer
 		foreach (NPC npc in Main.ActiveNPCs)
 			if (Eligible(npc)) {
 				NoitaEntity target = tw.NpcEntity(npc);
-				if (Vector2.DistanceSquared(NoitaScale.ToWorld(target), center) > (64 * NoitaScale.Px) * (64 * NoitaScale.Px))
+				if (target == null || Vector2.DistanceSquared(NoitaScale.ToWorld(target), center) > (64 * NoitaScale.Px) * (64 * NoitaScale.Px))
 					continue;
 				threat = true;
 				break;

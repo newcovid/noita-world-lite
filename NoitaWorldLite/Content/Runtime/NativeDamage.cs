@@ -72,7 +72,8 @@ public static class NativeDamage
 	private static bool ApplyIngestionDamage(PlayerProxy target, double amount, string type, string message, bool lethal)
 	{
 		Player player = target.Player;
-		if (!Authority.Write() || !player.active || player.dead || player.creativeGodMode || PlayerCessation.IsAbsent(player) || !(amount > 0))
+		if (!Authority.Write() || !player.active || player.dead || player.creativeGodMode || PlayerCessation.IsAbsent(player) || !(amount > 0) ||
+			Multiplayer.NetworkDamage.IsDamageBlockedByHost(player))
 			return false;
 		player.GetModPlayer<WitchPlayer>().RevealSprite();
 		int whole;
@@ -83,10 +84,8 @@ public static class NativeDamage
 		}
 		else
 			Fractions[target] = Fractions.GetValueOrDefault(target).Add(amount * Units(target), flash, out whole, out flash);
-		if (whole > 0) {
-			Multiplayer.NetworkDamage.ApplyOverTime(player, whole, DeathMessages.For(player, type, cause: message), flash);
+		if (whole > 0 && Multiplayer.NetworkDamage.ApplyOverTime(player, whole, DeathMessages.For(player, type, cause: message), flash))
 			Damage.DealtToPlayers += whole;
-		}
 		return player.dead;
 	}
 
@@ -95,7 +94,8 @@ public static class NativeDamage
 	{
 		if (target?.Alive != true || target.World is not OwnerSpellWorld && !Authority.Write() || PlayerCessation.IsAbsent(target) ||
 			target is CastActor a && a.Combat.Has(CastCombatProfile.Traits.Dead | CastCombatProfile.Traits.Absent) ||
-			target is PlayerProxy p0 && (!p0.Player.active || p0.Player.dead || p0.Player.ghost) ||
+			target is PlayerProxy p0 && (!p0.Player.active || p0.Player.dead || p0.Player.ghost || p0.Player.creativeGodMode ||
+				Multiplayer.NetworkDamage.IsDamageBlockedByHost(p0.Player)) ||
 			target is NpcProxy n0 && (!n0.Npc.active || n0.Npc.life <= 0)) return;
 		RequireSettledHealth(target);
 		double hp = Hp(target), previous = effect.D("no_heal_max_hp_cap", float.MaxValue);
@@ -271,7 +271,9 @@ public static class NativeDamage
 		MortalBehaviour mortal = null;
 		if (target is PlayerProxy player) {
 			Player p = player.Player;
-			if (p.dead || !p.active || p.creativeGodMode || Perks.LitePerkCompanions.RatPacified(source, p) || owner == p && !NoitaWorldConfig.SelfDamage ||
+			if (p.dead || !p.active || p.creativeGodMode ||
+				!healing && type != "healing" && Multiplayer.NetworkDamage.IsDamageBlockedByHost(p) ||
+				Perks.LitePerkCompanions.RatPacified(source, p) || owner == p && !NoitaWorldConfig.SelfDamage ||
 				owner != null && owner != p && !Damage.Rivals(owner, p)) return;
 			if (p.GetModPlayer<Perks.LitePerkPlayer>().BlocksDamage(NewGamePlusRules.TypeName(type))) {
 				NativeDamageNumbers.Block(player);
@@ -406,10 +408,11 @@ public static class NativeDamage
 		}
 		switch (target) {
 			case PlayerProxy p:
-				Multiplayer.NetworkDamage.ApplyOverTime(p.Player, whole, DeathMessages.For(p.Player, type, owner, source, cause, material), flashKind,
-					Damage.PlayerHurtCue(type));
-				if (whole > 0 && hpBefore > Hp(target)) NotifyPlayerHealthLoss(p, owner, source, blow);
-				Damage.DealtToPlayers += Math.Max(0, whole);
+				if (Multiplayer.NetworkDamage.ApplyOverTime(p.Player, whole, DeathMessages.For(p.Player, type, owner, source, cause, material), flashKind,
+					Damage.PlayerHurtCue(type))) {
+					if (whole > 0 && hpBefore > Hp(target)) NotifyPlayerHealthLoss(p, owner, source, blow);
+					Damage.DealtToPlayers += Math.Max(0, whole);
+				}
 				break;
 			case NpcProxy n when whole < 0:
 				n.Npc.life = Math.Min(n.Npc.lifeMax, n.Npc.life - whole); n.Npc.netUpdate = true;

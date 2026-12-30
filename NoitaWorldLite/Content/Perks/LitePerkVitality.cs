@@ -208,6 +208,8 @@ public sealed class LitePerkVitality : ModPlayer
 
 	public override bool PreKill(double damage, int hitDirection, bool pvp, ref bool playSound, ref bool genGore, ref PlayerDeathReason damageSource)
 	{
+		if (NetworkDamage.SuppressVitalityPreKill)
+			return true;
 		bool fromClient = Main.netMode == NetmodeID.MultiplayerClient && Player.whoAmI == Main.myPlayer && NetworkSession.Ready;
 		if ((!Authority.IsOwner && !fromClient) || NetworkDamage.IsDeathReplica || Player.dead || Player.ghost)
 			return true;

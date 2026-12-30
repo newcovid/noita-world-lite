@@ -30,7 +30,7 @@ public static class Area
 		}
 		var w = (TWorld)world;
 		foreach (NPC npc in Main.ActiveNPCs)
-			if (box is { } b ? b.Intersects(npc.Hitbox) : Explosion.Overlaps(npc.Hitbox, worldCenter, worldRadius))
+			if (!TWorld.IsTargetProxy(npc) && (box is { } b ? b.Intersects(npc.Hitbox) : Explosion.Overlaps(npc.Hitbox, worldCenter, worldRadius)))
 				list.Add(w.NpcEntity(npc));
 		foreach (Player p in Main.ActivePlayers)
 			if (!p.dead && (box is { } b ? b.Intersects(p.Hitbox) : Explosion.Overlaps(p.Hitbox, worldCenter, worldRadius)))
@@ -254,7 +254,7 @@ public sealed class BlackHoleBehaviour() : NoitaComponent("BlackHoleComponent"),
 		// applies that delta to Body1 once mPrevVelocity becomes nonzero. Register host characters before the same native
 		// component query (the square includes its corners).
 		if (w is TWorld host) {
-			foreach (NPC npc in Main.ActiveNPCs) host.NpcEntity(npc);
+			foreach (NPC npc in Main.ActiveNPCs) if (!TWorld.IsTargetProxy(npc)) host.NpcEntity(npc);
 			foreach (Player player in Main.ActivePlayers) if (!player.dead) host.PlayerEntity(player);
 		}
 		float rawRadius = F("radius", 16);

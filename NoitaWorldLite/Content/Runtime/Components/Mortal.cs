@@ -237,18 +237,29 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 	/// may start leaking (<see cref="MaterialInventoryBehaviour.OnDamaged"/>).
 	/// </summary>
 	public void TakeDamage(float noitaDamage, NoitaEntity responsible, string message = "", Vector2? at = null, string damageType = "projectile",
-		NoitaComponent projectile = null, bool healing = false, bool critical = false, float knockback = 0, Damage.Blow? blow = null)
+		NoitaComponent projectile = null, bool healing = false, bool critical = false, float knockback = 0, Damage.Blow? blow = null) =>
+		TakeDamageCore(noitaDamage, responsible, message, at, damageType, projectile, healing, critical, knockback, blow, applyMultiplier: true);
+
+	internal void TakeHostDamage(float noitaDamage, NoitaEntity responsible, string message = "", Vector2? at = null,
+		string damageType = "projectile", bool critical = false, float knockback = 0, Damage.Blow? blow = null) =>
+		TakeDamageCore(noitaDamage, responsible, message, at, damageType, projectile: null, healing: false, critical: critical,
+			knockback: knockback, blow: blow, applyMultiplier: false);
+
+	private void TakeDamageCore(float noitaDamage, NoitaEntity responsible, string message, Vector2? at, string damageType,
+		NoitaComponent projectile, bool healing, bool critical, float knockback, Damage.Blow? blow, bool applyMultiplier)
 	{
 		if (_dead || noitaDamage <= 0)
 			return;
 		var incomingBlow = blow;
 		blow ??= Damage.Current;
 		var messageResponsible = blow is { Message: not null } messageHit ? messageHit.Responsible : responsible;
-		noitaDamage *= healing ? -Damage.Multiplier(Entity, damageType == "projectile" ? "healing" : damageType) : Damage.Multiplier(Entity, damageType, projectile, incomingBlow);
-		if (noitaDamage == 0) return;
-		if (noitaDamage < 0) {
-			NativeDamage.ReceiveHealing(Entity, -noitaDamage, blow?.Message ?? message, messageResponsible, projectile);
-			return;
+		if (applyMultiplier) {
+			noitaDamage *= healing ? -Damage.Multiplier(Entity, damageType == "projectile" ? "healing" : damageType) : Damage.Multiplier(Entity, damageType, projectile, incomingBlow);
+			if (noitaDamage == 0) return;
+			if (noitaDamage < 0) {
+				NativeDamage.ReceiveHealing(Entity, -noitaDamage, blow?.Message ?? message, messageResponsible, projectile);
+				return;
+			}
 		}
 		double accepted = EnemyPerkEffects.AdjustDamage(Entity, noitaDamage);
 		bool grace = accepted < noitaDamage && accepted > 0;
@@ -258,8 +269,12 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 		byte origin = naturalProp ? (byte)(TerrainProtection.OriginOf(responsible) | TerrainProtection.OriginOf(projectile?.Entity)) : CellOrigin.Flags;
 		using var hitOrigin = CellOrigin.Enter(origin);
 		double hpBefore = PreciseHp;
-		PreciseHp = grace ? EnemyPerkRules.GraceHp : hpBefore - noitaDamage;
-		bool isFatal = PreciseHp <= 0;
+		bool unkillableTarget = Entity.Host is NativePropTargetNpc { Killable: false };
+		double nextHp = grace ? EnemyPerkRules.GraceHp : hpBefore - noitaDamage;
+		if (unkillableTarget && nextHp <= 0)
+			nextHp = 1.0 / Balance.NoitaDamageUnit;
+		PreciseHp = nextHp;
+		bool isFatal = !unkillableTarget && PreciseHp <= 0;
 		EnemyPerkEffects.DamageReceived(Entity, noitaDamage);
 		if (NativeDamageNumbers.Reports(Entity))
 			NativeDamageNumbers.Record(Entity, noitaDamage, critical);
@@ -306,7 +321,7 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 		foreach (NoitaComponent c in Entity.ComponentsOf("ExplosionComponent"))
 			(c as ExplosionBehaviour)?.OnDamaged();
 		NoitaComponent eod = Entity.First("ExplodeOnDamageComponent");
-		if (PreciseHp <= 0) {
+		if (!unkillableTarget && PreciseHp <= 0) {
 			if (naturalProp) DeathOrigin = TerrainProtection.OriginOf(Entity);
 			DeathResponsibleId = messageResponsible?.Id ?? 0;
 			_dead = true;
@@ -317,6 +332,8 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 				_destroyOnUpdate = true;
 		}
 		else QueueExplosion(eod, "explode_on_damage_percent", damageType);
+		if (Entity.Host is NativePropTargetNpc targetNpc)
+			targetNpc.SyncLifeFromTarget();
 	}
 
 	/// <summary>
@@ -344,7 +361,7 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 			return false;
 		if (!_materialsDamage && _fireProb == 0f && !_fireTriedIgniting)
 			return true;
-		return Entity.Host != null || !NoitaWorld.Content.Cells.Matter.Active || CanSkipEmptyMatterScan();
+		return Entity.Host is not (null or NativePropTargetNpc) || !NoitaWorld.Content.Cells.Matter.Active || CanSkipEmptyMatterScan();
 	}
 
 	public override void Update()
@@ -362,7 +379,7 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 				(HasDirectFieldBagAccess && B("mFireTriedIgniting")) ||
 				Core.Physics.MaterialDamageScan.FireSampled != null ||
 				Core.Physics.MaterialDamageScan.Sampled != null) {
-				if (Entity.Host == null && NoitaWorld.Content.Cells.Matter.Active &&
+				if (Entity.Host is null or NativePropTargetNpc && NoitaWorld.Content.Cells.Matter.Active &&
 					!CanSkipEmptyMatterScan()) {
 					using var matterTerrain = TerrainProtection.Enter(Entity);
 					_lastMatterContactFrame = World.Frame;
@@ -455,7 +472,7 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 	}
 
 	private bool InBlast(EntityWorld world, Vector2 origin, float radius, NoitaEntity source) =>
-		Enabled && !_dead && Entity is { Alive: true, Dying: false, Host: null } && Entity.World == world &&
+		Enabled && !_dead && Entity is { Alive: true, Dying: false, Host: null or NativePropTargetNpc } && Entity.World == world &&
 		Entity != source && (world is not SpellWorld spells || !spells.IsMarkedForRemoval(Entity)) &&
 		ExplosionHitboxes.InRange(Entity.X - origin.X, Entity.Y - origin.Y, radius);
 
@@ -481,6 +498,8 @@ public sealed partial class MortalBehaviour() : NoitaComponent("DamageModelCompo
 			var blow = impact.At(new(m.Entity.X, m.Entity.Y)) with { Message = "$damage_explosion", Responsible = responsible, Recipient = m.Entity };
 			float factor = critical.Roll(m.Entity, 0, blow);
 			m.TakeDamage(noitaDamage * multiplier * factor, responsible, "$damage_explosion", damageType: "explosion", critical: factor > 1, blow: blow);
+			if (m.Entity?.Host is NativePropTargetNpc targetNpc)
+				targetNpc.SyncLifeFromTarget();
 		}
 	}
 

@@ -112,6 +112,24 @@ public sealed class NoitaImpulsePlayer : ModPlayer
 		Player.velocity = ToXna(host);
 	}
 
+	public override void PostUpdateRunSpeeds()
+	{
+		if (!Player.active || Player.dead || Player.ghost) {
+			_tracked = NumVector2.Zero;
+			return;
+		}
+		if (Main.netMode == NetmodeID.MultiplayerClient && Player.whoAmI != Main.myPlayer)
+			return;
+		if (CooperativeMovement.IsOwnedRemote(Player.whoAmI) || PlayerCessation.IsAbsent(Player))
+			return;
+		if (_tracked.Y == 0f)
+			return;
+
+		bool passiveSlowFallActive = Player.slowFall && !Player.controlUp && !(Player.wingsLogic > 0 && Player.controlJump);
+		Player.maxFallSpeed = CharacterImpulseChannel.ResolveMaxFallSpeed(
+			Player.maxFallSpeed, _tracked.Y, Player.gravDir, passiveSlowFallActive);
+	}
+
 	public override void OnEnterWorld() => _tracked = NumVector2.Zero;
 	public override void OnRespawn() => _tracked = NumVector2.Zero;
 	public override void UpdateDead() => _tracked = NumVector2.Zero;

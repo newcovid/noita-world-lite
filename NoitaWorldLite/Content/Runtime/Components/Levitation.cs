@@ -144,6 +144,8 @@ public sealed class LevitationPlayer : ModPlayer
 
 public sealed class LevitationNPC : GlobalNPC
 {
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
+
 	public override void PostAI(NPC npc)
 	{
 		if (LevitationBehaviour.TryHostVelocity(TWorld.Instance?.NpcEntityIfAny(npc), out var velocity)) {

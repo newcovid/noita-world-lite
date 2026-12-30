@@ -349,10 +349,11 @@ public sealed class LiteMovementKills : GlobalNPC
 	}
 	private Mark? _flight, _mana;
 	public override bool InstancePerEntity => true;
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
 
 	public override void SetDefaults(NPC entity) => _flight = _mana = null;
 
-	private static bool Eligible(NPC npc) => !npc.friendly && !npc.townNPC && !npc.SpawnedFromStatue &&
+	private static bool Eligible(NPC npc) => !TWorld.IsTargetProxy(npc) && !npc.friendly && !npc.townNPC && !npc.SpawnedFromStatue &&
 		!npc.CountsAsACritter && npc.lifeMax > 5 && (npc.realLife < 0 || npc.realLife == npc.whoAmI);
 
 	internal static void MarkForFlight(TWorld world, Player wearer) => MarkNearby(world, wearer, mana: false);

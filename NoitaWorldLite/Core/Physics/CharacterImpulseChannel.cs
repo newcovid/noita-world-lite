@@ -199,6 +199,32 @@ public static class CharacterImpulseChannel
 		return ClampMagnitude(target, MaxNpcSpeed);
 	}
 
+	/// <summary>
+	/// Resolves Terraria's <c>Player.maxFallSpeed</c> when an active downward Noita impulse is present,
+	/// raising the host terminal-fall ceiling additively up to <see cref="MaxDownwardSpeed"/> and applying
+	/// 3x pre-compensation when passive <c>Player.slowFall</c> division would otherwise truncate the impulse.
+	/// </summary>
+	public static float ResolveMaxFallSpeed(
+		float currentMaxFallSpeed,
+		float trackedVelocityY,
+		float gravDir,
+		bool passiveSlowFallActive)
+	{
+		if (!float.IsFinite(currentMaxFallSpeed) || currentMaxFallSpeed <= 0f)
+			currentMaxFallSpeed = 10f;
+		if (!float.IsFinite(trackedVelocityY) || trackedVelocityY == 0f)
+			return currentMaxFallSpeed;
+		float signG = gravDir < 0f ? -1f : 1f;
+		float downwardTracked = trackedVelocityY * signG;
+		if (downwardTracked <= 0f)
+			return currentMaxFallSpeed;
+		float target = MathF.Min(MaxDownwardSpeed, currentMaxFallSpeed + downwardTracked);
+		float resolved = MathF.Max(currentMaxFallSpeed, target);
+		if (passiveSlowFallActive)
+			resolved = MathF.Min(MaxDownwardSpeed * 3f, resolved * 3f);
+		return resolved;
+	}
+
 	public static Vector2 AddNpcImpulse(Vector2 current, Vector2 delta)
 	{
 		if (!IsFinite(current)) current = Vector2.Zero;

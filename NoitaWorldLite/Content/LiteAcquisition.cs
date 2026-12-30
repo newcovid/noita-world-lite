@@ -197,7 +197,7 @@ public sealed class LiteAcquisition : ModSystem
 
 	internal static bool IsEligibleEnemyDrop(NPC npc)
 	{
-		if (npc == null || npc.friendly || npc.townNPC || npc.CountsAsACritter || NPCID.Sets.CountsAsCritter[npc.type] ||
+		if (npc == null || TWorld.IsTargetProxy(npc) || npc.friendly || npc.townNPC || npc.CountsAsACritter || NPCID.Sets.CountsAsCritter[npc.type] ||
 			npc.lifeMax <= 5 || npc.SpawnedFromStatue || RuntimeTestHooks.IsDummy(npc))
 			return false;
 		bool eater = npc.type is NPCID.EaterofWorldsHead or NPCID.EaterofWorldsBody or NPCID.EaterofWorldsTail;

@@ -362,7 +362,7 @@ public sealed class VerletWeaponBehaviour() : NoitaComponent("VerletWeaponCompon
 			Vector2 at = chain.Points[i] * NoitaScale.Px;
 			var box = new Rectangle((int)(at.X - radius), (int)(at.Y - radius), (int)(radius * 2), (int)(radius * 2));
 			foreach (NPC npc in Main.ActiveNPCs) {
-				if (npc.life <= 0 || npc.dontTakeDamage || (npc.friendly && !npc.CountsAsACritter) || !npc.Hitbox.Intersects(box))
+				if (TWorld.IsTargetProxy(npc) || npc.life <= 0 || npc.dontTakeDamage || (npc.friendly && !npc.CountsAsACritter) || !npc.Hitbox.Intersects(box))
 					continue;
 				if (_hitAt.TryGetValue(npc.whoAmI, out long last) && frame - last < 10)
 					continue;

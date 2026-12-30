@@ -83,7 +83,7 @@ public sealed partial class StainIndicatorNPC : GlobalNPC
 {
 	public override bool InstancePerEntity => true;
 	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => lateInstantiation &&
-		entity.ModNPC is NoitaCreature or PhysicsCreature;
+		!TWorld.IsTargetProxy(entity) && entity.ModNPC is NoitaCreature or PhysicsCreature;
 
 	public override void PostDraw(NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
 	{

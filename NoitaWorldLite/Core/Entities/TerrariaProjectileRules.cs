@@ -93,6 +93,24 @@ public static class TerrariaProjectileRules
 		return isFriendly == isHostile;
 	}
 
+	public static bool IsMeleeStrike(bool isWhip, bool countsAsSummonMeleeSpeed, bool countsAsMelee,
+		bool isOwnerHeldProj, bool usesOwnerMeleeHitCd, bool ownerHitCheck, bool tileCollide, int aiStyle)
+	{
+		if (isWhip || countsAsSummonMeleeSpeed)
+			return true;
+		if (!countsAsMelee)
+			return false;
+		if (isOwnerHeldProj || usesOwnerMeleeHitCd || (ownerHitCheck && !tileCollide))
+			return true;
+		return aiStyle is 13 or 15 or 19 or 20 or 69 or 75 or 99 or 117 or 140 or 141 or 142 or 161 or 168 or 182 or 188 or 189 or 190;
+	}
+
+	public static string ClassifyDamageChannel(bool isWhip, bool countsAsSummonMeleeSpeed, bool countsAsMelee,
+		bool isOwnerHeldProj, bool usesOwnerMeleeHitCd, bool ownerHitCheck, bool tileCollide, int aiStyle) =>
+		IsMeleeStrike(isWhip, countsAsSummonMeleeSpeed, countsAsMelee, isOwnerHeldProj, usesOwnerMeleeHitCd, ownerHitCheck, tileCollide, aiStyle)
+			? "melee"
+			: "projectile";
+
 	public static bool CanReflect(int currentCooldownTicks, int currentTeam, int shieldTeam) =>
 		shieldTeam != TeamNone && currentCooldownTicks <= 0 && currentTeam != shieldTeam;
 

@@ -64,7 +64,8 @@ public sealed partial class LitePerkMovement
 		file?.StartsWith(Leggy, StringComparison.Ordinal) == true;
 
 	private static bool Enemy(NPC npc) => npc.active && !npc.friendly && !npc.townNPC &&
-		!npc.CountsAsACritter && npc.life > 0 && !npc.dontTakeDamage && !npc.immortal;
+		!npc.CountsAsACritter && npc.life > 0 && !npc.dontTakeDamage && !npc.immortal &&
+		npc.CanBeChasedBy() && !TWorld.IsTargetProxy(npc);
 
 	private Vector2 Direction(Vector2 aim, Vector2? origin = null)
 	{

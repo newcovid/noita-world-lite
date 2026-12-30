@@ -118,7 +118,7 @@ public sealed class LitePerkTactics : ModPlayer
 		NPC best = null;
 		float bestSq = 640f * 640f;
 		foreach (NPC npc in Main.ActiveNPCs) {
-			if (npc.friendly || npc.townNPC || npc.CountsAsACritter || npc.dontTakeDamage || npc.life <= 0)
+			if (TWorld.IsTargetProxy(npc) || npc.friendly || npc.townNPC || npc.CountsAsACritter || npc.dontTakeDamage || npc.life <= 0)
 				continue;
 			float distSq = Vector2.DistanceSquared(npc.Center, fromWorld);
 			if (distSq < bestSq) {

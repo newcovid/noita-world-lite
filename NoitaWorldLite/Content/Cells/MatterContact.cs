@@ -91,7 +91,7 @@ public sealed class MatterContact : ModSystem
 		var cursor = new ILCursor(il);
 		cursor.GotoNext(MoveType.After, i => i.MatchLdfld<NPC>(nameof(NPC.lavaImmune)));
 		cursor.Emit(OpCodes.Ldarg_0);
-		cursor.EmitDelegate<Func<bool, NPC, bool>>((immune, npc) => immune || HasNativeLavaModel(npc));
+		cursor.EmitDelegate<Func<bool, NPC, bool>>((immune, npc) => immune || HasNativeLavaModel(npc) || TWorld.IsTargetProxy(npc));
 	}
 
 	public override void PostSetupContent() => Build();
@@ -188,8 +188,8 @@ public sealed class MatterContact : ModSystem
 			Apply(p, null, hot, lava, water, dmg);
 		}
 		foreach (NPC n in Main.ActiveNPCs) {
-			if (n.ModNPC is Creatures.NoitaCreature { PuppetOf: >= 0 })
-				continue; // a polymorphed character's shape: the character itself touches the matter
+			if (TWorld.IsTargetProxy(n) || n.ModNPC is Creatures.NoitaCreature { PuppetOf: >= 0 })
+				continue; // a polymorphed character's shape: the character itself touches the matter; target proxies defer to their entity
 			NoitaComponent data = n.ModNPC switch { Creatures.NoitaCreature c => c.DamageData, Creatures.PhysicsCreature c => c.DamageData, _ => null };
 			if (n.life <= 0) continue;
 			if (data?.Entity is { } actor) UpdateNativeDamage(data, actor.X, actor.Y);
@@ -203,6 +203,7 @@ public sealed class MatterContact : ModSystem
 	private static bool UpdatePlayerDamage(CellWorld world, Player player, ushort coldMaterial)
 	{
 		if (!Authority.IsOwner || player.dead || player.ghost || player.creativeGodMode || PlayerCessation.IsAbsent(player) ||
+			NetworkDamage.IsDamageBlockedByHost(player) ||
 			Main.netMode == NetmodeID.Server && !NetworkSession.Peers.ContainsKey(player.whoAmI)) return true;
 		var host = TWorld.Instance;
 		if (host == null) return false;
@@ -234,7 +235,7 @@ public sealed class MatterContact : ModSystem
 		}
 		if (state.ColdUsesHitbox)
 			return false;
-		if (player.ghost || player.creativeGodMode || PlayerCessation.IsAbsent(player)) {
+		if (player.ghost || player.creativeGodMode || PlayerCessation.IsAbsent(player) || NetworkDamage.IsDamageBlockedByHost(player)) {
 			state.Cold?.DiscardPending();
 			return true;
 		}
@@ -260,8 +261,8 @@ public sealed class MatterContact : ModSystem
 				int life = player.statLife;
 				var reason = whole >= life ? DeathMessages.For(player, "material", material: MatterSystem.Rules.Table.Name(_cold.Material))
 					: NetworkDamage.Reason(player);
-				NetworkDamage.ApplyOverTime(player, whole, reason, flash);
-				Damage.DealtToPlayers += Math.Min(life, whole);
+				if (NetworkDamage.ApplyOverTime(player, whole, reason, flash))
+					Damage.DealtToPlayers += Math.Min(life, whole);
 			}
 		}
 		return ordinary;
@@ -411,7 +412,7 @@ public sealed class MatterContact : ModSystem
 		foreach (var (key, entry) in NpcAcc.ToArray()) {
 			NpcAcc.Remove(key);
 			NPC n = Main.npc[key];
-			if (entry.total != 0 && n.active && n.life > 0 && ReferenceEquals(entry.owner, n.GetGlobalNPC<MatterContactNpc>().Life))
+			if (entry.total != 0 && n.active && n.life > 0 && !TWorld.IsTargetProxy(n) && ReferenceEquals(entry.owner, n.GetGlobalNPC<MatterContactNpc>().Life))
 				Deal(null, n, entry.total);
 		}
 	}
@@ -460,6 +461,7 @@ public sealed class MatterContact : ModSystem
 public sealed class MatterContactNpc : GlobalNPC
 {
 	public override bool InstancePerEntity => true;
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
 	internal object Life = new();
 	public override void SetDefaults(NPC npc) => Life = new object();
 	public override void OnSpawn(NPC npc, IEntitySource source) => Life = new object();

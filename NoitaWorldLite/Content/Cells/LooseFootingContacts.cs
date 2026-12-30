@@ -114,9 +114,11 @@ public sealed class LooseFootingFrameHook : ModSystem
 /// <summary>Walking creatures on loose matter, as players (<see cref="LooseFootingPlayer"/>): where their next move takes them.</summary>
 public sealed class LooseFootingNPC : GlobalNPC
 {
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !Runtime.TWorld.IsTargetProxy(entity);
+
 	public override void PostAI(NPC npc)
 	{
-		if (npc.noGravity || npc.noTileCollide || LooseFootingContacts.World is not { } w)
+		if (npc.noGravity || npc.noTileCollide || Runtime.TWorld.IsTargetProxy(npc) || LooseFootingContacts.World is not { } w)
 			return;
 		// after its AI set this frame's velocity, before it moves: where it would be
 		Vector2 pos = npc.position + npc.velocity, vel = npc.velocity;

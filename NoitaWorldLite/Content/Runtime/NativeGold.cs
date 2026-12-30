@@ -153,7 +153,7 @@ public sealed class NativeGold : ModSystem
 					}
 				}
 			}
-			if (entity.Alive && state.Explosive && !state.Exploded && Main.npc.Any(npc => npc.active && !npc.friendly && npc.lifeMax > 5 &&
+			if (entity.Alive && state.Explosive && !state.Exploded && Main.npc.Any(npc => npc.active && !npc.friendly && npc.lifeMax > 5 && !TWorld.IsTargetProxy(npc) &&
 				Vector2.DistanceSquared(npc.Center, new Vector2(entity.X, entity.Y) * NoitaScale.Px) < 6 * 6 * NoitaScale.Px * NoitaScale.Px)) {
 				Detonate(entity, state);
 				if (entity.Alive) world.Kill(entity);

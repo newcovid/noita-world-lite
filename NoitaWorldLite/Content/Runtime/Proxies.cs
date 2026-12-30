@@ -131,8 +131,8 @@ public sealed class PlayerProxy : NoitaEntity
 			if (f != "hp")
 				return;
 			int life = Math.Clamp((int)Math.Round(NoitaComponent.ToFloat(v) * 25), 1, Player.statLifeMax2);
-			// a script setting hp is a heal or a hurt: journey's god mode takes no hurt, as Player.Hurt does
-			if (life < Player.statLife && Player.creativeGodMode)
+			// a script setting hp is a heal or a hurt: journey's god mode or external host immunity takes no hurt, as Player.Hurt does
+			if (life < Player.statLife && (Player.creativeGodMode || Multiplayer.NetworkDamage.IsDamageBlockedByHost(Player)))
 				return;
 			Player.statLife = life;
 			NativeDamage.Forget(this);

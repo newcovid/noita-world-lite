@@ -19,7 +19,7 @@ public static class TerrariaStatusSync
 {
 	internal static bool IsSpecialControlExcluded(NPC npc)
 	{
-		if (npc == null)
+		if (npc == null || TWorld.IsTargetProxy(npc))
 			return true;
 		bool shouldBeCountedAsBoss = (uint)npc.type < (uint)NPCID.Sets.ShouldBeCountedAsBoss.Length &&
 			NPCID.Sets.ShouldBeCountedAsBoss[npc.type];
@@ -113,6 +113,7 @@ public sealed class TerrariaStatusSyncNpc : GlobalNPC
 	private volatile byte _syncedControlFlags;
 
 	public override bool InstancePerEntity => true;
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
 
 	internal bool SyncedPlayerCharmed => (_syncedControlFlags & FlagPlayerCharmed) != 0;
 	internal bool SyncedBerserkHostEnemy => (_syncedControlFlags & FlagBerserkHostEnemy) != 0;

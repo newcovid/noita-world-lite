@@ -4,7 +4,7 @@ Items: {
 		Tooltip:
 			'''
 			A warm sigil etched with buried scales.
-			Summons the Dragon in Jungle caverns after any mechanical boss.
+			Summons the Dragon anywhere, anytime.
 			'''
 	}
 
@@ -13,7 +13,7 @@ Items: {
 		Tooltip:
 			'''
 			A sand-worn stone carved with many legs.
-			Summons the Pyramid Boss on the Desert surface after Skeletron.
+			Summons the Pyramid Boss anywhere, anytime.
 			'''
 	}
 
@@ -22,7 +22,7 @@ Items: {
 		Tooltip:
 			'''
 			An ancient seal scored with forbidden glyphs, still humming faintly.
-			Summons the High Alchemist deep in the Dungeon after Plantera.
+			Summons the High Alchemist anywhere, anytime.
 			'''
 	}
 
@@ -31,7 +31,7 @@ Items: {
 		Tooltip:
 			'''
 			A dim seal reflecting a world beside this one.
-			Summons the Shadow Alchemist deep in the Dungeon after Plantera.
+			Summons the Shadow Alchemist anywhere, anytime.
 			'''
 	}
 
@@ -40,7 +40,7 @@ Items: {
 		Tooltip:
 			'''
 			A deep-carved mark that answers only to wands.
-			Summons the Wand Connoisseur in Corruption or Crimson caverns after any mechanical boss.
+			Summons the Wand Connoisseur anywhere, anytime.
 			'''
 	}
 
@@ -49,7 +49,7 @@ Items: {
 		Tooltip:
 			'''
 			Still beating faintly in your palm.
-			Summons the Meat Core deep in the Corruption or Crimson after Plantera.
+			Summons the Meat Core anywhere, anytime.
 			'''
 	}
 
@@ -58,7 +58,7 @@ Items: {
 		Tooltip:
 			'''
 			Cold lettering no one remembers writing.
-			Summons The Forgotten on the surface at night after Plantera.
+			Summons The Forgotten anywhere, anytime.
 			'''
 	}
 
@@ -67,7 +67,7 @@ Items: {
 		Tooltip:
 			'''
 			Interlocking metal and runes, cold to the touch.
-			Summons Mecha-Kolmi on the surface after Golem.
+			Summons Mecha-Kolmi anywhere, anytime.
 			'''
 	}
 
@@ -76,7 +76,7 @@ Items: {
 		Tooltip:
 			'''
 			A moss-bound mark of an older bargain.
-			Summons the Forest Spirit in Space after Golem.
+			Summons the Forest Spirit anywhere, anytime.
 			'''
 	}
 
@@ -85,7 +85,7 @@ Items: {
 		Tooltip:
 			'''
 			A tiny stone carrying the weight of a mountain.
-			Summons Kivi in Space after Golem.
+			Summons Kivi anywhere, anytime.
 			'''
 	}
 
@@ -94,7 +94,7 @@ Items: {
 		Tooltip:
 			'''
 			Damp with salt and abyssal currents.
-			Summons the Leviathan in or beside Ocean water after Golem.
+			Summons the Leviathan anywhere, anytime.
 			'''
 	}
 
@@ -103,7 +103,7 @@ Items: {
 		Tooltip:
 			'''
 			Something deep beneath the rock refuses to sit still.
-			Summons Tiny in Jungle caverns after Golem.
+			Summons Tiny anywhere, anytime.
 			'''
 	}
 
@@ -112,7 +112,7 @@ Items: {
 		Tooltip:
 			'''
 			A mirrored mark tangled in restless tendrils.
-			Summons the Shadow Connoisseur in Corruption or Crimson caverns after Golem.
+			Summons the Shadow Connoisseur anywhere, anytime.
 			'''
 	}
 
@@ -121,7 +121,7 @@ Items: {
 		Tooltip:
 			'''
 			Four wardens' runes cut into one stone.
-			Summons the four Gate Guardians in Hallow caverns after the Moon Lord.
+			Summons the four Gate Guardians anywhere, anytime.
 			'''
 	}
 
@@ -130,7 +130,7 @@ Items: {
 		Tooltip:
 			'''
 			A supreme crest governing every school of craft.
-			Summons the Master of Masters in Dungeon caverns after the Moon Lord.
+			Summons the Master of Masters anywhere, anytime.
 			'''
 	}
 
@@ -139,7 +139,7 @@ Items: {
 		Tooltip:
 			'''
 			Where three eyes watch, the Work awaits.
-			Summons Kolmisilmä in the Underworld after the Moon Lord.
+			Summons Kolmisilmä anywhere, anytime.
 			'''
 	}
 

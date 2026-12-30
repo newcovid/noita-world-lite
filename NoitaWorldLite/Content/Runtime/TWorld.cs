@@ -282,7 +282,7 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 			if (_ordinaryHostNpcsFrame != frame || frame <= 0) {
 				_ordinaryHostNpcs.Clear();
 				foreach (NPC npc in Main.ActiveNPCs) {
-					if (npc.active && npc.ModNPC is not (global::NoitaWorld.Content.Creatures.NoitaCreature or global::NoitaWorld.Content.Creatures.PhysicsCreature))
+					if (npc.active && npc.ModNPC is not (global::NoitaWorld.Content.Creatures.NoitaCreature or global::NoitaWorld.Content.Creatures.PhysicsCreature or NativePropTargetNpc))
 						_ordinaryHostNpcs.Add(npc);
 				}
 				_ordinaryHostNpcsFrame = frame > 0 ? frame : long.MinValue;
@@ -310,7 +310,7 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 		if (_livingHostActorsFrame == Frame && Frame > 0)
 			return;
 		foreach (NPC npc in Main.ActiveNPCs)
-			if (npc.life > 0) NpcEntity(npc);
+			if (npc.life > 0 && !IsTargetProxy(npc)) NpcEntity(npc);
 		foreach (Player player in Main.ActivePlayers)
 			if (!player.dead) PlayerEntity(player).DeadCleaned = false;
 		if (Frame > 0)
@@ -326,8 +326,12 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 		return proxy;
 	}
 
+	internal static bool IsTargetProxy(NPC npc) => npc?.ModNPC is NativePropTargetNpc;
+
 	public NpcProxy NpcEntity(NPC n)
 	{
+		if (IsTargetProxy(n))
+			return null;
 		// a creature with an entity of its own is that entity: a slot's earlier creature of the same type has another
 		NpcProxy own = n.ModNPC switch {
 			global::NoitaWorld.Content.Creatures.PhysicsCreature { Proxy: { Alive: true } p } when p.Npc == n => p,
@@ -435,8 +439,18 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 			PutItemInWorld(e, activateWorldTags: false);
 		beforeActivation?.Invoke(e);
 		Activate(e);
+		TryAttachNativePropTarget(e);
 		NativeGold.PublishBirth(e);
 		return e;
+	}
+
+	private static void TryAttachNativePropTarget(NoitaEntity e)
+	{
+		if (e is { Alive: true, Host: null } &&
+			NativePropTargetPolicy.TryGet(e.FilePath, out var spec) &&
+			e.First<MortalBehaviour>() != null) {
+			NativePropTargetNpc.Attach(e, spec);
+		}
 	}
 
 
@@ -564,6 +578,8 @@ public sealed partial class TWorld : SpellWorld, ILuaPostFxHost
 			_npcSyncScratch.Clear();
 		}
 		foreach (NPC n in Main.ActiveNPCs) {
+			if (IsTargetProxy(n))
+				continue;
 			if (!_npcs.ContainsKey(n.whoAmI))
 				NpcEntity(n);
 			if (n.ModNPC is global::NoitaWorld.Content.Creatures.NoitaCreature creature)

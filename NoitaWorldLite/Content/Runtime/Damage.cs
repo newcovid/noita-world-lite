@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using NoitaWorld.Core.Multiplayer;
 using NoitaWorld.Content.Multiplayer;
 using NoitaWorld.Content.Creatures;
@@ -447,6 +448,85 @@ public static class Damage
 		player.ApplyBannerOffenseBuff(target, ref modifiers);
 		return modifiers.TargetDamageMultiplier.Value;
 	}
+	[ThreadStatic] private static bool _pendingSmoothHostDefense;
+	[ThreadStatic] private static bool _pendingSmoothHostDefenseMarked;
+	private static bool _hostDefenseHookInstalled;
+	private static readonly MethodInfo ToHitInfoMethod = typeof(NPC.HitModifiers).GetMethod(
+		nameof(NPC.HitModifiers.ToHitInfo),
+		BindingFlags.Instance | BindingFlags.Public,
+		binder: null,
+		types: new[] { typeof(float), typeof(bool), typeof(float), typeof(bool), typeof(float) },
+		modifiers: null);
+	private static readonly FieldInfo ModifyHitInfoField = typeof(NPC.HitModifiers).GetField(
+		"ModifyHitInfo",
+		BindingFlags.Instance | BindingFlags.NonPublic);
+	private static readonly NPC.HitModifiers.HitInfoModifier SmoothHostDefenseMarker = (ref NPC.HitInfo _) => { };
+
+	private delegate NPC.HitInfo ToHitInfoOrig(ref NPC.HitModifiers self, float baseDamage, bool crit, float baseKnockback, bool damageVariation, float luck);
+	private delegate NPC.HitInfo ToHitInfoHook(ToHitInfoOrig orig, ref NPC.HitModifiers self, float baseDamage, bool crit, float baseKnockback, bool damageVariation, float luck);
+
+	internal static void InstallHostDefenseHook()
+	{
+		if (_hostDefenseHookInstalled)
+			return;
+		if (ToHitInfoMethod == null)
+			throw new InvalidOperationException("NPC.HitModifiers.ToHitInfo unavailable");
+		MonoModHooks.Add(ToHitInfoMethod, (ToHitInfoHook)HookToHitInfo);
+		_hostDefenseHookInstalled = true;
+	}
+
+	internal static void UninstallHostDefenseHook()
+	{
+		_hostDefenseHookInstalled = false;
+		ClearSmoothHostDefense();
+	}
+
+	internal static void ArmSmoothHostDefense()
+	{
+		_pendingSmoothHostDefense = true;
+		_pendingSmoothHostDefenseMarked = false;
+	}
+
+	internal static void ArmSmoothHostDefense(ref NPC.HitModifiers modifiers)
+	{
+		_pendingSmoothHostDefense = true;
+		if (ModifyHitInfoField != null) {
+			_pendingSmoothHostDefenseMarked = true;
+			modifiers.ModifyHitInfo += SmoothHostDefenseMarker;
+		}
+		else {
+			_pendingSmoothHostDefenseMarked = false;
+		}
+	}
+
+	internal static void ClearSmoothHostDefense()
+	{
+		_pendingSmoothHostDefense = false;
+		_pendingSmoothHostDefenseMarked = false;
+	}
+
+	private static bool HasSmoothHostDefenseMarker(ref NPC.HitModifiers self)
+	{
+		if (!_pendingSmoothHostDefenseMarked || ModifyHitInfoField == null)
+			return true;
+		object raw = ModifyHitInfoField.GetValueDirect(__makeref(self));
+		if (ReferenceEquals(raw, SmoothHostDefenseMarker))
+			return true;
+		if (raw is Delegate del)
+			return Array.IndexOf(del.GetInvocationList(), SmoothHostDefenseMarker) >= 0;
+		return false;
+	}
+
+	private static NPC.HitInfo HookToHitInfo(ToHitInfoOrig orig, ref NPC.HitModifiers self, float baseDamage, bool crit, float baseKnockback, bool damageVariation, float luck)
+	{
+		bool apply = _pendingSmoothHostDefense && HasSmoothHostDefenseMarker(ref self);
+		if (apply) {
+			ClearSmoothHostDefense();
+			ApplySmoothDefense(baseDamage, ref self);
+		}
+		return orig(ref self, baseDamage, crit, baseKnockback, damageVariation, luck);
+	}
+
 	internal static void ApplySmoothDefense(float baseDamage, ref NPC.HitModifiers modifiers)
 	{
 		if (modifiers.SuperArmor || !(baseDamage > 0f) || !float.IsFinite(baseDamage))
@@ -807,4 +887,11 @@ public static class Damage
 	/// <summary>The death message of a blow that could kill; a blow that can't takes the player's generic one unbuilt.</summary>
 	private static PlayerDeathReason Reason(Player p, float damage, bool healing, Func<PlayerDeathReason> death) =>
 		!healing && damage >= p.statLife ? death?.Invoke() ?? DeathMessages.For(p, "projectile") : NetworkDamage.Reason(p);
+}
+
+internal sealed class HostDefenseHookSystem : ModSystem
+{
+	public override void Load() => Damage.InstallHostDefenseHook();
+
+	public override void Unload() => Damage.UninstallHostDefenseHook();
 }

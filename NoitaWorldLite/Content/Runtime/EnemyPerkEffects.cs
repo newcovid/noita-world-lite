@@ -177,6 +177,9 @@ public static class EnemyPerkEffects
 /// <summary>The host tick updates native air for both creature representations; Terraria NPCs keep their own rules.</summary>
 public sealed class EnemyPerkAirSystem : GlobalNPC
 {
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) =>
+		lateInstantiation && !TWorld.IsTargetProxy(entity) && entity.ModNPC is NoitaCreature or PhysicsCreature;
+
 	public override void PostAI(NPC npc)
 	{
 		NpcProxy proxy = npc.ModNPC switch {

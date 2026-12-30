@@ -43,7 +43,8 @@ public sealed class WormAttractorBehaviour() : NoitaComponent("WormAttractorComp
 				detract.Add(new WormLure(id, p.Center.X / px, p.Center.Y / px, WormLures.DetractorEffectRadius));
 		}
 		foreach (NPC n in Main.ActiveNPCs) {
-			var effects = n.GetGlobalNPC<NoitaEffectsNPC>();
+			if (TWorld.IsTargetProxy(n) || !n.TryGetGlobalNPC(out NoitaEffectsNPC effects))
+				continue;
 			bool to = effects.Has(null, "WORM_ATTRACTOR"), from = effects.Has(null, "WORM_DETRACTOR");
 			if (!to && !from)
 				continue;

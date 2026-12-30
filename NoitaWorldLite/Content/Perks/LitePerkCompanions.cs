@@ -273,9 +273,11 @@ public sealed class LitePerkCompanionRegions : ModSystem
 
 public sealed class LitePerkCompanionDeaths : GlobalNPC
 {
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
+
 	public override void OnKill(NPC npc)
 	{
-		if (npc.boss || npc.CountsAsACritter || npc.realLife >= 0 && npc.realLife != npc.whoAmI ||
+		if (TWorld.IsTargetProxy(npc) || npc.boss || npc.CountsAsACritter || npc.realLife >= 0 && npc.realLife != npc.whoAmI ||
 			PerkKillAttribution.IsSummon(npc)) return;
 		if (PerkKillAttribution.Owner(npc) is { } owner) owner.GetModPlayer<LitePerkCompanions>().OnEnemyDeath(npc);
 	}

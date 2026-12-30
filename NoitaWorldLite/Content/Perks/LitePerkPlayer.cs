@@ -59,7 +59,7 @@ public sealed partial class LitePerkPlayer : ModPlayer
 			// The client tooltip estimates availability from its current NPC positions. Shots use the server's script.
 			Vector2 origin = InheritTransformBehaviour.NativePlayerPosition(Player);
 			foreach (NPC npc in Main.ActiveNPCs)
-				if (!npc.friendly && npc.life > 0 && Vector2.DistanceSquared(npc.Center / NoitaScale.Px, origin) < 56 * 56)
+				if (!TWorld.IsTargetProxy(npc) && !npc.friendly && npc.life > 0 && Vector2.DistanceSquared(npc.Center / NoitaScale.Px, origin) < 56 * 56)
 					return true;
 			return false;
 		}

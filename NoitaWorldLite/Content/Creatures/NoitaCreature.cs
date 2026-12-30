@@ -1571,13 +1571,17 @@ public class NoitaCreature : ModNPC
 
 	public override void ModifyHitByProjectile(Projectile projectile, ref NPC.HitModifiers modifiers)
 	{
+		string channel = TerrariaProjectileFilter.ClassifyDamageChannel(projectile);
 		SpriteDamageFlash.BeginHostWeapon(Proxy, projectile);
 		_responsible = projectile.owner >= 0 && projectile.owner < Main.maxPlayers ? TWorld.Instance?.PlayerEntity(Main.player[projectile.owner]) : null;
-		_damageType = "projectile";
+		_damageType = channel;
 		_weapon = Blood.Weapon(projectile);
-		if (!Charmed && !NPC.friendly && HostWeaponDefense > 0)
+		if (!Charmed && !NPC.friendly && HostWeaponDefense > 0) {
 			modifiers.Defense.Base += HostWeaponDefense;
-		modifiers.FinalDamage *= Damage.Multiplier(Proxy, "projectile");
+			if (NoitaWorldConfig.SpellDefenseRule == SpellDefenseMode.BalancedTerraria)
+				Damage.ArmSmoothHostDefense(ref modifiers);
+		}
+		modifiers.FinalDamage *= Damage.Multiplier(Proxy, channel);
 	}
 
 	public override void ModifyHitByItem(Player player, Item item, ref NPC.HitModifiers modifiers)
@@ -1586,17 +1590,31 @@ public class NoitaCreature : ModNPC
 		_responsible = TWorld.Instance?.PlayerEntity(player);
 		_damageType = "melee";
 		_weapon = null;
-		if (!Charmed && !NPC.friendly && HostWeaponDefense > 0)
+		if (!Charmed && !NPC.friendly && HostWeaponDefense > 0) {
 			modifiers.Defense.Base += HostWeaponDefense;
+			if (NoitaWorldConfig.SpellDefenseRule == SpellDefenseMode.BalancedTerraria)
+				Damage.ArmSmoothHostDefense(ref modifiers);
+		}
 		modifiers.FinalDamage *= Damage.Multiplier(Proxy, "melee");
 	}
 
 	public override bool? CanBeHitByItem(Player player, Item item) =>
 		(Core.Multiplayer.Authority.IsOwner && Proxy == null) || Damage.Multiplier(Proxy, "melee") <= 0 ? false : null;
-	public override bool? CanBeHitByProjectile(Projectile projectile) =>
-		(Core.Multiplayer.Authority.IsOwner && Proxy == null) || Damage.Multiplier(Proxy, "projectile") <= 0 ? false : null;
-	public override void OnHitByItem(Player player, Item item, NPC.HitInfo hit, int damageDone) => SpriteDamageFlash.EndHostWeapon(Proxy, item, hit);
-	public override void OnHitByProjectile(Projectile projectile, NPC.HitInfo hit, int damageDone) => SpriteDamageFlash.EndHostWeapon(Proxy, projectile, hit);
+	public override bool? CanBeHitByProjectile(Projectile projectile)
+	{
+		string channel = TerrariaProjectileFilter.ClassifyDamageChannel(projectile);
+		return (Core.Multiplayer.Authority.IsOwner && Proxy == null) || Damage.Multiplier(Proxy, channel) <= 0 ? false : null;
+	}
+	public override void OnHitByItem(Player player, Item item, NPC.HitInfo hit, int damageDone)
+	{
+		Damage.ClearSmoothHostDefense();
+		SpriteDamageFlash.EndHostWeapon(Proxy, item, hit);
+	}
+	public override void OnHitByProjectile(Projectile projectile, NPC.HitInfo hit, int damageDone)
+	{
+		Damage.ClearSmoothHostDefense();
+		SpriteDamageFlash.EndHostWeapon(Proxy, projectile, hit);
+	}
 
 	public override void HitEffect(NPC.HitInfo hit)
 	{

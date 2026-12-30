@@ -147,7 +147,7 @@ public sealed partial class LitePerkMatter
 		}
 	}
 
-	private static bool ValidTarget(NPC npc) => !npc.friendly && !npc.townNPC && !npc.CountsAsACritter &&
+	private static bool ValidTarget(NPC npc) => npc != null && !TWorld.IsTargetProxy(npc) && !npc.friendly && !npc.townNPC && !npc.CountsAsACritter &&
 		!npc.SpawnedFromStatue && npc.lifeMax > 5 && (npc.realLife < 0 || npc.realLife == npc.whoAmI);
 
 	private static void Revenge(TWorld tw, PlayerProxy owner)
@@ -207,6 +207,8 @@ public sealed partial class LitePerkMatter
 
 internal sealed class LitePerkMatterNpc : GlobalNPC
 {
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
+
 	public override void OnHitByItem(NPC npc, Player player, Item item, NPC.HitInfo hit, int damageDone) =>
 		LitePerkMatter.OnAttack(player, npc, damageDone);
 

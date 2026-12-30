@@ -430,10 +430,12 @@ public sealed class NoitaEffectsPlayer : ModPlayer
 			?? Taken(type) * Player.GetModPlayer<LitePerkPlayer>().DamageTaken(type, native: false);
 	}
 
-	public override bool FreeDodge(Player.HurtInfo info) => !Damage.NoitaBlow && TerrariaTaken(info.DamageSource) == 0;
+	public override bool FreeDodge(Player.HurtInfo info) => !NetworkDamage.ProbingExternalImmunity && !Damage.NoitaBlow && TerrariaTaken(info.DamageSource) == 0;
 
 	public override void ModifyHurt(ref Player.HurtModifiers modifiers)
 	{
+		if (NetworkDamage.ProbingExternalImmunity)
+			return;
 		if (!Damage.NoitaBlow) {
 			modifiers.FinalDamage *= TerrariaTaken(modifiers.DamageSource);
 			return;
@@ -470,8 +472,11 @@ public sealed class NoitaEffectsPlayer : ModPlayer
 	{
 		// FASTER_LEVITATION (Noita's levitation is flight here): flying with wings and holding down, the character sinks
 		// up to 1.75 times as fast (its climb, NoitaEffectsWings)
-		if (Player.controlDown && Player.wingsLogic > 0 && Player.velocity.Y > 0 && Has("FASTER_LEVITATION"))
-			Player.maxFallSpeed *= Core.Entities.EffectMotion.FasterLevitation;
+		if (Player.controlDown && Player.wingsLogic > 0 && Player.velocity.Y > 0 && Has("FASTER_LEVITATION")) {
+			float cap = (Player.slowFall && !Player.controlUp && !(Player.wingsLogic > 0 && Player.controlJump))
+				? Core.Physics.CharacterImpulseChannel.MaxDownwardSpeed * 3f : 95f;
+			Player.maxFallSpeed = MathF.Min(cap, Player.maxFallSpeed * Core.Entities.EffectMotion.FasterLevitation);
+		}
 		var diet = Player.GetModPlayer<LitePerkDiet>();
 		float f = Core.Entities.EffectMotion.SpeedFactor(Has) * diet.ThermalSpeed();
 		if (diet.OverfullWarnings.Slow != 0)
@@ -675,6 +680,7 @@ public sealed class NoitaEffectsNPC : GlobalNPC
 	private bool _directHiddenOnRevealFrame;
 
 	public override bool InstancePerEntity => true;
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
 
 	private readonly Dictionary<string, EffectTeleport.Rule> _teleportRules = new();
 	private readonly Dictionary<string, EffectTeleport> _teleports = new();
@@ -765,7 +771,7 @@ public sealed class NoitaEffectsNPC : GlobalNPC
 	/// </summary>
 	public override void PostAI(NPC npc)
 	{
-		if (_until.Count == 0)
+		if (_until.Count == 0 || TWorld.IsTargetProxy(npc))
 			return;
 		if (Has(null, "BLOODY"))
 			PutOut(npc.FindBuffIndex, npc.DelBuff);

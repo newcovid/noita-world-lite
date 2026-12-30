@@ -196,30 +196,23 @@ public sealed class LiteNaturalSpawns : GlobalNPC
 		failKey = "Unavailable";
 		if (!Authority.Write() || !NoitaRuntime.Available || TWorld.Instance is not { } world ||
 			player is not { active: true, dead: false, ghost: false }) return false;
-		if (LiteEnemyRegistry.All.FirstOrDefault(enemy => enemy.Entry.Id == leaderId) is not { Entry: { Boss: true, Routes.Length: > 0 } entry } boss)
+		if (LiteEnemyRegistry.All.FirstOrDefault(enemy => enemy.Entry.Id == leaderId) is not { Entry: { Boss: true, Routes.Length: > 0 } } boss)
 			return false;
-		failKey = "StageLocked";
-		if (Progression.Tier() < entry.EarliestTier) return false;
 		failKey = "BossActive";
 		if (BossBusy(world)) return false;
 
-		var (biomes, layer) = LiteAcquisition.EnvironmentAt(player.Center, player);
-		var local = entry.Routes.Where(route => route.Layers.Contains(layer) &&
-			(route.Biomes.Contains("any") || route.Biomes.Any(biomes.Contains))).ToArray();
-		failKey = "WrongLocation";
-		if (local.Length == 0) return false;
-		string time = Main.dayTime ? "day" : "night";
-		var timely = local.Where(route => layer is not ("surface" or "sky") || route.Time == "any" || route.Time == time).ToArray();
-		failKey = "WrongTime";
-		if (timely.Length == 0) return false;
-		failKey = "WrongWater";
-		if (!timely.Any(route => route.Water != "wet") && !player.wet && !LiteSpawnPlacement.HasNearbyWater(player.Center))
-			return false;
-
 		failKey = "NoSpace";
 		var members = EncounterMembers(boss);
-		if (FreeSlots() < members.Length || !LiteSpawnPlacement.TryResolveSummonPlacements(
-			members.Select(member => member.Entry).ToArray(), members.Select(member => member.Definition).ToArray(), player.Center, out var origins))
+		int needed = members.Length;
+		int freeSlots = FreeSlots();
+		if (freeSlots < needed)
+			return false;
+		if (leaderId == "boss_wizard" && freeSlots < needed + 8)
+			NoitaWorldMod.Instance?.Logger.Debug($"Summoning boss_wizard with {freeSlots} free NPC slots (< {needed + 8}); remaining guard orbs will fall back to native entities.");
+		if (!LiteSpawnPlacement.TryResolveSummonPlacements(
+			members.Select(member => member.Entry).ToArray(),
+			members.Select(member => member.Definition).ToArray(),
+			player.Center, player.Hitbox, player.direction, out var origins))
 			return false;
 		failKey = "Unavailable";
 		if (!TryStartEncounter(world, members, origins)) return false;

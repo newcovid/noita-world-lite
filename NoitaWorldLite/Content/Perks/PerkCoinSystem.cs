@@ -209,7 +209,7 @@ public sealed class PerkCoinSystem : ModSystem
 	private static bool TouchesEnemy(Rectangle box)
 	{
 		foreach (NPC npc in Main.ActiveNPCs)
-			if (!npc.friendly && npc.lifeMax > 5 && box.Intersects(npc.Hitbox)) return true;
+			if (!TWorld.IsTargetProxy(npc) && !npc.friendly && npc.lifeMax > 5 && box.Intersects(npc.Hitbox)) return true;
 		return false;
 	}
 

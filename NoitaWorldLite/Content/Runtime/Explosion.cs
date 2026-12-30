@@ -570,7 +570,7 @@ public static partial class Explosion
 				}
 			}
 			else foreach (NPC npc in Main.ActiveNPCs) {
-				if (dontDamageShooter && npc == shooter) continue;
+				if (TWorld.IsTargetProxy(npc) || dontDamageShooter && npc == shooter) continue;
 				NpcProxy target = npc.ModNPC switch {
 					global::NoitaWorld.Content.Creatures.NoitaCreature creature => creature.Proxy,
 					global::NoitaWorld.Content.Creatures.PhysicsCreature creature => creature.Proxy,

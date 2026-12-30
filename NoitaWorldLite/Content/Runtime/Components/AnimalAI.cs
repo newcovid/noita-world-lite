@@ -33,7 +33,7 @@ public sealed class AnimalAIBehaviour(string type) : NoitaComponent(type), IOrde
 		else {
 			float best = range * range;
 			foreach (NPC npc in Main.ActiveNPCs) {
-				if (npc.life <= 0 || npc.friendly || npc.dontTakeDamage)
+				if (npc.life <= 0 || npc.friendly || npc.dontTakeDamage || !npc.CanBeChasedBy())
 					continue;
 				float d = Vector2.DistanceSquared(npc.Center, pos);
 				if (d < best) {

@@ -73,9 +73,10 @@ public sealed class ElectricContact : ModSystem
 		if (e.RegionCount == 0)
 			return;
 		foreach (NPC npc in Main.ActiveNPCs) {
-			if (npc.life <= 0 || npc.dontTakeDamage)
+			if (npc.life <= 0 || npc.dontTakeDamage || TWorld.IsTargetProxy(npc))
 				continue;
-			NpcProxy proxy = tw.NpcEntity(npc);
+			if (tw.NpcEntity(npc) is not { } proxy)
+				continue;
 			bool noita = npc.ModNPC is global::NoitaWorld.Content.Creatures.NoitaCreature or global::NoitaWorld.Content.Creatures.PhysicsCreature;
 			int px = (int)(noita ? proxy.X : npc.Center.X / NoitaScale.Px), py = (int)(noita ? proxy.Y : npc.Center.Y / NoitaScale.Px);
 			if (!Due(Get(Npcs, npc.whoAmI), now, px, py))

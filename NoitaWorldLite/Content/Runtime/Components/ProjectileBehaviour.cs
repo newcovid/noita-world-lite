@@ -1304,6 +1304,7 @@ public sealed partial class ProjectileBehaviour() : NoitaComponent("ProjectileCo
 
 	internal bool CanHitNpc(NPC npc)
 	{
+		if (TWorld.IsTargetProxy(npc)) return false;
 		if (Entity.HasTag("lite_thrown_tablet") && BodyCharacterContacts.IsBossNpc(npc)) return false;
 		if (!Perks.LitePerkMovement.TrailHitAllowed(Entity, Shooter, npc)) return false;
 		if (Entity is NpcProxy self && npc == self.Npc || npc.life <= 0 || npc.dontTakeDamage ||

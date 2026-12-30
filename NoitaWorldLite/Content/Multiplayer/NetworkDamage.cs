@@ -26,6 +26,8 @@ public sealed class NetworkDamage : ModSystem
 	[ThreadStatic] private static Player _actor;
 	[ThreadStatic] private static bool _deathReplica;
 	internal static bool IsDeathReplica => _deathReplica;
+	[ThreadStatic] internal static bool ProbingExternalImmunity;
+	[ThreadStatic] internal static bool SuppressVitalityPreKill;
 	[ThreadStatic] private static Player _controlsActor;
 	[ThreadStatic] private static Vector2 _position, _velocity;
 	private static bool _deathSound = true, _deathGore = true;
@@ -102,24 +104,93 @@ public sealed class NetworkDamage : ModSystem
 		Correct(player, before, player.dead && !healing ? reason : null, had, flashKind, changed);
 		return dealt;
 	}
+	internal static bool CanApplyOverTimeDamage(Player player, int amount, PlayerDeathReason reason, out int resolvedAmount)
+	{
+		if (amount <= 0) {
+			resolvedAmount = amount;
+			return true;
+		}
+		if (player == null || !player.active || player.dead || player.creativeGodMode || PlayerCessation.IsAbsent(player)) {
+			resolvedAmount = 0;
+			return false;
+		}
+		PlayerDeathReason probeReason = reason ?? Reason(player);
+		bool previousProbe = ProbingExternalImmunity;
+		ProbingExternalImmunity = true;
+		try {
+			if (PlayerLoader.ImmuneTo(player, probeReason, -1, dodgeable: false)) {
+				resolvedAmount = 0;
+				return false;
+			}
+			var modifiers = new Player.HurtModifiers {
+				DamageSource = probeReason,
+				PvP = false,
+				CooldownCounter = -1,
+				Dodgeable = false,
+				HitDirection = 0,
+			};
+			modifiers.ScalingArmorPenetration += 1f;
+			PlayerLoader.ModifyHurt(player, ref modifiers);
+			Player.HurtInfo info = modifiers.ToHurtInfo(amount, 0, 0f, 0f, knockbackImmune: true);
+			if (info.Cancelled || info.Damage <= 0 ||
+				modifiers.FinalDamage.ApplyTo(MathF.Max(1f, amount)) <= 0f ||
+				modifiers.IncomingDamageMultiplier.Value <= 0f ||
+				modifiers.SourceDamage.ApplyTo(MathF.Max(1f, amount)) <= 0f) {
+				resolvedAmount = 0;
+				return false;
+			}
+			resolvedAmount = Math.Max(1, Math.Min(amount, info.Damage));
+			return true;
+		}
+		finally {
+			ProbingExternalImmunity = previousProbe;
+		}
+	}
+
+	internal static bool IsDamageBlockedByHost(Player player, PlayerDeathReason reason = null) =>
+		player == null || !CanApplyOverTimeDamage(player, 1, reason ?? Reason(player), out _);
+
 	/// <summary>Native damage-over-time changes HP without hit immunity, knockback or random variation; death and vitals remain authoritative.</summary>
-	public static void ApplyOverTime(Player player, int amount, PlayerDeathReason reason, DamageFlashKind flashKind = DamageFlashKind.Ordinary,
+	public static bool ApplyOverTime(Player player, int amount, PlayerDeathReason reason, DamageFlashKind flashKind = DamageFlashKind.Ordinary,
 		string nativeHurtCue = null)
 	{
 		Authority.RequireOwner();
+		int resolvedAmount = amount;
+		if (amount > 0 && !CanApplyOverTimeDamage(player, amount, reason, out resolvedAmount))
+			return false;
 		int before = player.statLife;
 		Vector2 at = player.Center;
 		Player previous = _actor;
 		_actor = player; _deathSound = _deathGore = true;
 		try {
-			if (amount > 0) {
+			if (resolvedAmount > 0) {
 				player.lifeRegenTime = 0;
 				player.lifeRegenCount = Math.Min(0, player.lifeRegenCount);
 			}
-			player.statLife = (int)Math.Clamp((long)player.statLife - amount, int.MinValue + 1L, player.statLifeMax2);
+			player.statLife = (int)Math.Clamp((long)player.statLife - resolvedAmount, int.MinValue + 1L, player.statLifeMax2);
 			if (player.statLife <= 0) {
-				player.GetModPlayer<Perks.LitePerkVitality>().RecordNativeDeathStart(before);
-				player.KillMe(reason, Math.Max(1, amount), 0);
+				int lethalDamage = Math.Max(1, resolvedAmount);
+				PlayerDeathReason effectiveReason = reason ?? Reason(player);
+				bool preKillSound = true, preKillGore = true;
+				PlayerDeathReason preKillReason = effectiveReason;
+				bool allowKill;
+				bool previousSuppress = SuppressVitalityPreKill;
+				SuppressVitalityPreKill = true;
+				try {
+					allowKill = PlayerLoader.PreKill(player, lethalDamage, 0, false, ref preKillSound, ref preKillGore, ref preKillReason);
+				}
+				finally {
+					SuppressVitalityPreKill = previousSuppress;
+				}
+				if (!allowKill) {
+					player.statLife = Math.Max(1, before);
+				}
+				else {
+					player.GetModPlayer<Perks.LitePerkVitality>().RecordNativeDeathStart(before);
+					player.KillMe(effectiveReason, lethalDamage, 0);
+					if (!player.dead && player.statLife <= 0)
+						player.statLife = Math.Max(1, before);
+				}
 			}
 		}
 		finally { _actor = previous; }
@@ -129,6 +200,7 @@ public sealed class NetworkDamage : ModSystem
 			Damage.PlayPlayerHurt(nativeHurtCue, at);
 		}
 		Correct(player, before, player.dead ? reason : null, flashKind: flashKind);
+		return true;
 	}
 	/// <summary>
 	/// Sends each peer the player's vitals after a blow; a killing blow carries its death reason for the death message. The

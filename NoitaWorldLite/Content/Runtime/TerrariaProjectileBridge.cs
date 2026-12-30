@@ -27,6 +27,30 @@ public static class TerrariaProjectileFilter
 			isFriendly: p.friendly,
 			isHostile: p.hostile);
 
+	public static bool IsMeleeStrikeProjectile(Projectile p)
+	{
+		if (p == null)
+			return false;
+		int type = p.type;
+		bool isWhip = (uint)type < (uint)ProjectileID.Sets.IsAWhip.Length && ProjectileID.Sets.IsAWhip[type];
+		bool isOwnerHeldProj = p.owner >= 0 && p.owner < Main.maxPlayers &&
+			Main.player[p.owner] is { active: true } owner && owner.heldProj == p.whoAmI;
+		bool countsAsSummonMeleeSpeed = p.DamageType != null && p.CountsAsClass(DamageClass.SummonMeleeSpeed);
+		bool countsAsMelee = p.DamageType != null && p.CountsAsClass(DamageClass.Melee);
+		return TerrariaProjectileRules.IsMeleeStrike(
+			isWhip: isWhip,
+			countsAsSummonMeleeSpeed: countsAsSummonMeleeSpeed,
+			countsAsMelee: countsAsMelee,
+			isOwnerHeldProj: isOwnerHeldProj,
+			usesOwnerMeleeHitCd: p.usesOwnerMeleeHitCD,
+			ownerHitCheck: p.ownerHitCheck,
+			tileCollide: p.tileCollide,
+			aiStyle: p.aiStyle);
+	}
+
+	public static string ClassifyDamageChannel(Projectile p) =>
+		IsMeleeStrikeProjectile(p) ? "melee" : "projectile";
+
 	public static bool IsNativeCombatProjectile(Projectile p)
 	{
 		if (p == null || !p.active || p.damage <= 0)
@@ -43,6 +67,8 @@ public static class TerrariaProjectileFilter
 		if ((uint)type < (uint)ProjectileID.Sets.IsAWhip.Length && ProjectileID.Sets.IsAWhip[type])
 			return false;
 		if ((uint)type < (uint)ProjectileID.Sets.MinionShot.Length && ProjectileID.Sets.MinionShot[type])
+			return false;
+		if (p.friendly && !p.hostile && IsMeleeStrikeProjectile(p))
 			return false;
 		return true;
 	}

@@ -91,7 +91,7 @@ public sealed class LiteMovementDisplay : ModSystem
 			Vector2 center = Main.screenPosition + screen * .5f;
 			Vector2 half = screen / Main.GameViewMatrix.Zoom * .5f - new Vector2(4 * NoitaScale.Px);
 			foreach (NPC npc in Main.ActiveNPCs) {
-				if (npc.friendly || npc.townNPC || npc.CountsAsACritter || npc.life <= 0) continue;
+				if (TWorld.IsTargetProxy(npc) || npc.friendly || npc.townNPC || npc.CountsAsACritter || npc.life <= 0) continue;
 				NpcProxy proxy = npc.ModNPC switch {
 					NoitaCreature creature => creature.Proxy,
 					PhysicsCreature creature => creature.Proxy,

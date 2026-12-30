@@ -29,10 +29,11 @@ internal sealed class LitePerkOathKills : GlobalNPC
 {
 	private readonly Dictionary<Guid, Guid> _commitments = new();
 	public override bool InstancePerEntity => true;
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !Runtime.TWorld.IsTargetProxy(entity);
 
 	internal static void Observe(NPC npc, Player owner)
 	{
-		if (owner == null || !Authority.Write() || !npc.active || !PerkKillAttribution.Eligible(npc) || npc.dontTakeDamage)
+		if (owner == null || !Authority.Write() || !npc.active || Runtime.TWorld.IsTargetProxy(npc) || !PerkKillAttribution.Eligible(npc) || npc.dontTakeDamage)
 			return;
 		Guid character = NetworkPerkActions.CharacterId(owner);
 		if (character != Guid.Empty)
@@ -48,7 +49,7 @@ internal sealed class LitePerkOathKills : GlobalNPC
 
 	public override void OnKill(NPC npc)
 	{
-		if (!Authority.Write() || PerkKillAttribution.Owner(npc) is not { } player || !LitePerkOath.EditingBlocked(player))
+		if (!Authority.Write() || Runtime.TWorld.IsTargetProxy(npc) || PerkKillAttribution.Owner(npc) is not { } player || !LitePerkOath.EditingBlocked(player))
 			return;
 		Guid current = player.GetModPlayer<LitePerkOath>().Commitment;
 		if (current == Guid.Empty || !_commitments.TryGetValue(NetworkPerkActions.CharacterId(player), out Guid initial) ||

@@ -173,7 +173,7 @@ internal static class CastActorSamples
 		var caster = world.PlayerEntity(Main.player[peer.Guard.Sender]);
 		Add(caster, true);
 		foreach (Player player in Main.ActivePlayers) if (player != Main.player[peer.Guard.Sender]) Add(world.PlayerEntity(player));
-		foreach (NPC npc in Main.ActiveNPCs) Add(world.NpcEntity(npc));
+		foreach (NPC npc in Main.ActiveNPCs) if (!TWorld.IsTargetProxy(npc)) Add(world.NpcEntity(npc));
 		foreach (var mortal in MortalBehaviour.All) if (mortal.Entity?.Parent == null && mortal.Entity?.World == world) Add(mortal.Entity);
 		foreach (var root in ColliderRoots.Keys) Add(root);
 		void Add(NoitaEntity e, bool force = false) {

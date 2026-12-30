@@ -252,8 +252,11 @@ public sealed class FirstTipPlayer : ModPlayer
 /// <summary>Enemies drop spells and wands; a completed boss drops a wand, with expert spell rewards in its bag.</summary>
 public sealed class NoitaDropsNPC : GlobalNPC
 {
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
+
 	public override void OnKill(NPC npc)
 	{
+		if (TWorld.IsTargetProxy(npc)) return;
 		bool bagReward = LiteContainerLoot.TakeBagDrop(npc);
 		if (!Core.Multiplayer.Authority.IsOwner || !NoitaRuntime.Available || !LiteAcquisition.IsEligibleEnemyDrop(npc))
 			return;

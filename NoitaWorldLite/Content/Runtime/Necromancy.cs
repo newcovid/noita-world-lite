@@ -32,7 +32,7 @@ public static class Necromancy
 		return new Scope(old);
 	}
 
-	public static bool Eligible(NPC n, bool dying = false) => NecromancyRules.Eligible(
+	public static bool Eligible(NPC n, bool dying = false) => !TWorld.IsTargetProxy(n) && NecromancyRules.Eligible(
 		HostBossClassifier.IsBossOrPart(n), n.townNPC, n.friendly, n.realLife >= 0,
 		n.immortal, !dying && n.dontTakeDamage, HostBossClassifier.IsCountsAsCritter(n),
 		n.ModNPC is NoitaCreature { PuppetOf: >= 0 });
@@ -154,6 +154,7 @@ public static class Necromancy
 public sealed class NecromancyNPC : GlobalNPC
 {
 	public override bool InstancePerEntity => true;
+	public override bool AppliesToEntity(NPC entity, bool lateInstantiation) => !TWorld.IsTargetProxy(entity);
 	internal NecromancyRules.Mark Window = new();
 	internal string CorpseFile;
 	internal int Owner = -1;
