@@ -161,6 +161,48 @@ Items: {
 			Supports per-slot suspension and preserves stored perk prefixes.
 			'''
 	}
+
+	TestWand_Peak26: {
+		DisplayName: Test Wand (26-Slot Peak)
+		Tooltip:
+			'''
+			Test item: use or right-click to obtain an empty 26-slot non-shuffle endgame wand.
+			2000 max mana, 650 mana/sec recharge, fast cast delay and recharge.
+			'''
+	}
+
+	TestWand_Rapid26: {
+		DisplayName: Test Wand (26-Slot Rapid)
+		Tooltip:
+			'''
+			Test item: use or right-click to obtain an empty 26-slot non-shuffle rapid-fire wand.
+			3500 max mana, 1200 mana/sec recharge, built for high-rate testing.
+			'''
+	}
+
+	TestWand_ProceduralLv10: {
+		DisplayName: Test Wand (Lv.10 Random)
+		Tooltip: Test item: use or right-click to generate a random level 10 wand with its native spells intact.
+	}
+
+	TestWand_ProceduralLv6: {
+		DisplayName: Test Wand (Lv.6 Random)
+		Tooltip: Test item: use or right-click to generate a random level 6 wand with its native spells intact.
+	}
+
+	TestWand_Multi16: {
+		DisplayName: Test Wand (16-Slot 6-Cast)
+		Tooltip:
+			'''
+			Test item: use or right-click to obtain an empty 16-slot non-shuffle 6-cast wand.
+			Draws 6 spells per cast with 1200 max mana.
+			'''
+	}
+
+	TestFlask: {
+		DisplayNameFormat: "{0} (Test Flask)"
+		Tooltip: Test item: use or right-click to obtain a full flask of this material.
+	}
 }
 
 Configs: {

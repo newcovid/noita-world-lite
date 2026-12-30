@@ -39,6 +39,12 @@ public class NoitaWorldMod : Mod
 		if (NoitaRuntime.Available)
 			foreach (ThingInfo thing in NoitaThing.Scan(NoitaRuntime.Vfs, NoitaRuntime.Factory.Xml))
 				AddContent(new NoitaThing(thing));
+		if (NoitaRuntime.Available) {
+			foreach (NoitaWorld.Core.Lite.TestWandPreset preset in NoitaWorld.Core.Lite.TestItemCatalog.WandPresets)
+				AddContent(new TestWandItem(preset));
+			foreach (string material in NoitaWorld.Core.Lite.TestItemCatalog.FlaskMaterials)
+				AddContent(new TestFlaskItem(material));
+		}
 		Content.Perks.LitePerks.Register(this);
 #if NOITAWORLD_DEVTEST
 		LiteSmoke.Install(this);

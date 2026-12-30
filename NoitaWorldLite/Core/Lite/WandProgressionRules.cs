@@ -25,7 +25,7 @@ public static class WandProgressionRules
 	public const int MaxCraftedAlwaysCasts = 2;
 	public const int MaxExtraSlotsUpgradesPerWand = 2;
 	public const int ExtraSlotsPerUpgrade = 2;
-	public const int MaxWandCapacity = 25;
+	public const int MaxWandCapacity = 26;
 
 	private const byte ExtraSlotsShift = 2;
 	private const byte ExtraSlotsMask = 0x0C;

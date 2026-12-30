@@ -161,6 +161,48 @@ Items: {
 			支持单槽暂停并保留袋内天赋原有词缀。
 			'''
 	}
+
+	TestWand_Peak26: {
+		DisplayName: 测试法杖（26槽终局）
+		Tooltip:
+			'''
+			测试道具：使用或右键获得 26 槽非乱序终局空法杖。
+			法力上限 2000，回蓝 650/秒，低延迟与充能。
+			'''
+	}
+
+	TestWand_Rapid26: {
+		DisplayName: 测试法杖（26槽极速）
+		Tooltip:
+			'''
+			测试道具：使用或右键获得 26 槽非乱序极速空法杖。
+			法力上限 3500，回蓝 1200/秒，高频连射测试用。
+			'''
+	}
+
+	TestWand_ProceduralLv10: {
+		DisplayName: 测试法杖（10级随机）
+		Tooltip: 测试道具：使用或右键随机生成一把 10 级法杖，保留原生自带法术。
+	}
+
+	TestWand_ProceduralLv6: {
+		DisplayName: 测试法杖（6级随机）
+		Tooltip: 测试道具：使用或右键随机生成一把 6 级法杖，保留原生自带法术。
+	}
+
+	TestWand_Multi16: {
+		DisplayName: 测试法杖（16槽六重）
+		Tooltip:
+			'''
+			测试道具：使用或右键获得 16 槽非乱序六重施法空法杖。
+			每次施法抽取 6 张法术卡，法力上限 1200。
+			'''
+	}
+
+	TestFlask: {
+		DisplayNameFormat: "{0}（测试瓶）"
+		Tooltip: 测试道具：使用或右键获得满瓶对应药水。
+	}
 }
 
 Configs: {
